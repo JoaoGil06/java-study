@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 15 · Overloading vs overriding: quem escolhe o method que corre</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/dispatch-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 15 · ~40 min · Orientação a objetos · fase 2</p>
+  <h1>Overloading vs overriding: quem escolhe o method que corre</h1>
+  <p class="subtitle">No fim, sabes prever que method corre em qualquer chamada: o <strong>compiler</strong> escolhe a assinatura pelos tipos declarados, a <strong>JVM</strong> escolhe o corpo pela class do object. E conheces as regras que fazem um override virar, sem dares por isso, um method novo. "O que imprime este código?" com overloads e overrides misturados é uma pergunta clássica de entrevista.</p>
+  <p class="note inline">Já fizeste a lição? Vai direto ao <a href="#reforco">Reforço · a pergunta certa: quem escolheu?</a>, acrescentado depois do teu relatório.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="0.00 é um valor neutro que funciona: quem chama soma-o ou subtrai-o sem verificar nada. Chama-se null object (o NoDiscount da Lição 13 é um). O null rebenta com NullPointerException longe da causa; o -1 dá portes negativos a quem se esquecer de o tratar; a exception trata como erro um caso normal do negócio.">
+  <p class="q">1. O <code>PickupInStore</code> implementa <code>ShippingRule</code>: a Rita levanta a encomenda na loja, sem envio. O que deve devolver o <code>cost(subtotal)</code>?</p>
+  <div class="opts">
+    <button>0.00, um valor que quem chama usa sem verificar</button>
+    <button>null, porque nesta encomenda não há portes a cobrar</button>
+    <button>Uma exception, porque não há nenhum envio para calcular</button>
+    <button>-1, para quem chama perceber que não se aplica</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Uma exception não desfaz o que já correu: o field mudou na linha anterior e fica assim. Foi o bug do paid na Lição 14. A ordem certa: primeiro a operação que pode falhar (a transportadora), e só depois o estado.">
+  <p class="q">2. O <code>ship()</code> da encomenda faz <code>status = SHIPPED;</code> e a seguir chama a transportadora, que lança uma exception. Em que estado fica a encomenda?</p>
+  <div class="opts">
+    <button>SHIPPED, sem nenhum pacote ter saído do armazém</button>
+    <button>PAID, porque a exception desfaz a linha anterior</button>
+    <button>PAID: o estado só muda quando tudo termina</button>
+    <button>Nenhum: a encomenda fica apagada com a exception</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um email enviado já está na caixa da Rita: não há rollback possível, como nos 30 € do cartão-presente da Lição 14. Só há compensação, uma ação nova no sentido inverso (um segundo email a explicar). E tem de poder repetir-se sem mandar dez emails (idempotent).">
+  <p class="q">3. O email "A tua encomenda foi paga" já saiu e, logo a seguir, o banco estorna o pagamento. O que fazes ao email?</p>
+  <div class="opts">
+    <button>Uma compensação: envias um novo email a corrigir</button>
+    <button>Um rollback: o primeiro email deixa de existir</button>
+    <button>Nada: um simples email não tem efeito nenhum</button>
+    <button>Pedes ao serviço de email que o apague</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O valueOf compara o nome exato, com maiúsculas: IllegalArgumentException: No enum constant OrderStatus.shipped. Foi a Lição 12. Na fase 8 vais ver o Spring a transformar isto num 400 Bad Request.">
+  <p class="q">4. Um pedido traz <code>"status": "shipped"</code> e o código faz <code>OrderStatus.valueOf(status)</code>. O que acontece?</p>
+  <div class="opts">
+    <button>IllegalArgumentException: o nome tem de ser igual</button>
+    <button>Devolve SHIPPED, porque o valueOf ignora maiúsculas</button>
+    <button>Devolve null: nenhuma constante tem esse nome</button>
+    <button>Erro de compilação: valueOf só aceita literais</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: o mesmo cartão, duas linhas diferentes</h2>
+<p>O recibo da loja tem um <code>line</code> para pagamentos em geral e outro só para cartões. Lê o código e prevê as duas linhas antes de abrires a resposta.</p>
+<pre><code class="language-java">public class ReceiptPrinter {
+    public String line(Payment p)     { return "Payment " + p.amount(); }
+    public String line(CardPayment c) { return "Card " + c.amount(); }
+}
+
+void main() {
+    CardPayment card = new CardPayment(
+            new BigDecimal("100"), "4111111111111234");
+    Payment p = card;                       // the same object
+    ReceiptPrinter printer = new ReceiptPrinter();
+    IO.println(printer.line(card));
+    IO.println(printer.line(p));
+}</code></pre>
+<details>
+  <summary>O que imprime</summary>
+<pre class="out"><code>Card 100.00
+Payment 100.00</code></pre>
+  <p>É <strong>o mesmo object</strong>, e mesmo assim as linhas são diferentes. A única diferença está no tipo da variável. Na Lição 13 viste que é o object que decide qual
+  method corre. Aqui, quem decide é a variável. No fim desta lição sabes porquê, e o exercício é um recibo da loja com este bug e mais dois.</p>
+</details>
+
+<h2>1 · Overloading: o mesmo nome, parâmetros diferentes</h2>
+<p>
+Os dois <code>line</code> do <code>ReceiptPrinter</code> são um <strong>overloading</strong> (sobrecarga): vários methods com o mesmo nome na mesma class, com listas de parâmetros
+diferentes. O que os distingue é a <strong>method signature</strong> (assinatura do método): "the method's name and the parameter types"
+(<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/methods.html">Java Tutorials: Defining Methods</a>). O tipo de retorno não conta. Dois <code>line(Payment)</code>
+que só diferem no retorno não compilam:
+</p>
+<pre class="err wide"><code>ReceiptPrinter.java:3: error: method line(Payment) is already defined in class ReceiptPrinter
+    public int line(Payment p) { return 1; }
+               ^</code></pre>
+<p>
+Já usaste overloads sem lhes dar nome. Na <a href="0002-dinheiro-com-bigdecimal.html">Lição 2</a>, <code>new BigDecimal("0.1")</code> e <code>new BigDecimal(0.1)</code> chamam
+dois constructors diferentes do <code>BigDecimal</code>: um recebe uma <code>String</code>, o outro um <code>double</code>. Quem escolhe é o compiler, pelo tipo do que lhe passas. Com o
+<code>double</code>, o erro binário entra no valor.
+</p>
+<p>
+A regra que explica o problema do início: <strong>o compiler escolhe o overload pelos tipos <em>declarados</em> dos argumentos</strong>, não pelo object que lá vai estar. Com
+<code>card</code> (declarado <code>CardPayment</code>), os dois <code>line</code> servem, e o compiler escolhe o mais específico, <code>line(CardPayment)</code>
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.2.5">JLS §15.12.2.5</a>). Com <code>p</code> (declarado <code>Payment</code>), só
+<code>line(Payment)</code> serve, porque um <code>Payment</code> qualquer pode não ser um cartão.
+</p>
+
+<h2>2 · Duas escolhas, em dois momentos</h2>
+<p>Em cada chamada <code>x.m(argumentos)</code> há duas decisões, tomadas por duas entidades diferentes:</p>
+<ol>
+  <li><strong>Compile time</strong> (tempo de compilação): o <code>javac</code> olha para os tipos <em>declarados</em> de <code>x</code> e dos argumentos e escolhe a <strong>assinatura</strong>,
+  ou seja, qual dos overloads. Escreve-a no bytecode. A especificação chama a este passo "Compile-Time Step 2: Determine Method Signature"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.2">JLS §15.12.2</a>).</li>
+  <li><strong>Runtime</strong> (tempo de execução): a JVM olha para o object para onde <code>x</code> aponta e procura o <strong>corpo</strong> dessa assinatura. Começa na class do object e
+  sobe pelas superclasses até o encontrar: "The lookup procedure starts from class R, the actual run-time class of the target object"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.4.4">JLS §15.12.4.4</a>).</li>
+</ol>
+<p>
+Decidir em compile time chama-se <strong>static binding</strong> (ligação estática, também <em>early binding</em>). Decidir em runtime chama-se <strong>dynamic binding</strong>
+(ligação dinâmica, ou <em>late binding</em>), e é o dynamic dispatch da <a href="0013-interfaces-e-polymorphism.html">Lição 13</a>. Resumido: <strong>o overloading resolve-se em compile
+time, o overriding em runtime</strong>. O compiler decide <em>que</em> method; a JVM decide <em>qual versão</em> dele.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["printer.line(p)<br/>no código"] --> B["javac<br/>tipos declarados<br/>escolhe a assinatura"]
+  B --> C["bytecode<br/>invokevirtual<br/>line(Payment)"]
+  C --> D["JVM<br/>class do object<br/>escolhe o corpo"]
+  classDef compile fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef run fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class B,C compile
+  class D run
+</pre>
+<figcaption>Roxo: o que fica decidido ao compilar e escrito no bytecode. Verde: o que a JVM decide ao correr. A JVM nunca muda a assinatura que recebe, só procura o corpo dela.</figcaption>
+</figure>
+
+<p>Vê as duas decisões passo a passo, em quatro chamadas. As classes são as da <a href="0014-inheritance-e-abstract-class.html">Lição 14</a>, com um <code>static label()</code>
+acrescentado. Antes de cada "Seguinte", prevê o que vem a seguir.</p>
+
+<div class="dispatch-sim">
+<pre><code class="language-java">public class ReceiptPrinter {
+    public String line(Payment p) {
+        return "Payment " + p.amount();
+    }
+    public String line(CardPayment c) {
+        return "Card " + c.amount();
+    }
+}
+void main() {
+    Payment p = new CardPayment(
+            new BigDecimal("100"), "4111111111111234");
+    Payment m = new MbWayPayment(
+            new BigDecimal("40"), "912345678");
+    ReceiptPrinter printer = new ReceiptPrinter();
+    IO.println(p.summary());
+    IO.println(m.fee());
+    IO.println(printer.line(p));
+    IO.println(p.label());
+}</code></pre>
+<script type="application/json">
+{
+ "classes": [
+  {
+   "name": "Payment",
+   "tag": "abstract",
+   "methods": [
+    "summary()",
+    "fee()",
+    "static label()"
+   ]
+  },
+  {
+   "name": "CardPayment",
+   "parent": "Payment",
+   "methods": [
+    "summary()",
+    "fee()",
+    "static label()"
+   ]
+  },
+  {
+   "name": "MbWayPayment",
+   "parent": "Payment",
+   "methods": [
+    "summary()"
+   ]
+  },
+  {
+   "name": "ReceiptPrinter",
+   "methods": [
+    "line(Payment)",
+    "line(CardPayment)"
+   ]
+  }
+ ],
+ "steps": [
+  {
+   "line": 10,
+   "lens": "<code>p</code>: tipo declarado <code>Payment</code>, object <code>CardPayment</code><br><code>m</code>: tipo declarado <code>Payment</code>, object <code>MbWayPayment</code>",
+   "say": "Duas variáveis do tipo <code>Payment</code>, dois objects diferentes. Guarda esta diferença: o compiler só vê o tipo declarado, à esquerda do nome da variável; a JVM, ao correr, vê o object. Prevê: na linha 15, quem decide que <code>summary()</code> corre?"
+  },
+  {
+   "line": 15,
+   "phase": "compile",
+   "lens": "O <code>javac</code> vê: <code>p</code> é um <code>Payment</code>",
+   "tags": {
+    "Payment": "tipo declarado"
+   },
+   "walk": [
+    [
+     "Payment",
+     "summary()"
+    ]
+   ],
+   "bytecode": "invokevirtual Payment.summary:()Ljava/lang/String;",
+   "say": "O compiler procura <code>summary()</code> no tipo declarado, <code>Payment</code>. Existe, por isso a chamada compila, e ele escreve no bytecode a <strong>assinatura</strong>: <code>Payment.summary()</code>. Não sabe que object lá vai estar. Prevê: ao correr, é o <code>summary()</code> do <code>Payment</code> que corre?"
+  },
+  {
+   "line": 15,
+   "phase": "run",
+   "lens": "A JVM segue a reference de <code>p</code>: o object é um <code>CardPayment</code>",
+   "tags": {
+    "CardPayment": "object"
+   },
+   "walk": [
+    [
+     "CardPayment",
+     "summary()"
+    ]
+   ],
+   "out": "Payment of 100.00 by card ****1234",
+   "say": "Não. O <code>invokevirtual</code> manda a JVM procurar o corpo a partir da class do object, o <code>CardPayment</code>. Há lá um <code>summary()</code> que reescreve o de cima, e é esse que corre. O bytecode diz <em>que</em> method; o object diz <em>qual versão</em>."
+  },
+  {
+   "line": 16,
+   "phase": "compile",
+   "lens": "O <code>javac</code> vê: <code>m</code> é um <code>Payment</code>",
+   "tags": {
+    "Payment": "tipo declarado"
+   },
+   "walk": [
+    [
+     "Payment",
+     "fee()"
+    ]
+   ],
+   "bytecode": "invokevirtual Payment.fee:()Ljava/math/BigDecimal;",
+   "say": "O mesmo: <code>fee()</code> existe em <code>Payment</code>, a chamada compila e fica escrita como <code>Payment.fee()</code>. Prevê: o <code>MbWayPayment</code> não tem <code>fee()</code>. O que faz a JVM?"
+  },
+  {
+   "line": 16,
+   "phase": "run",
+   "lens": "O object de <code>m</code> é um <code>MbWayPayment</code>",
+   "tags": {
+    "MbWayPayment": "object"
+   },
+   "walk": [
+    [
+     "MbWayPayment"
+    ],
+    [
+     "Payment",
+     "fee()"
+    ]
+   ],
+   "out": "0.00",
+   "say": "A JVM começa no <code>MbWayPayment</code> e não encontra <code>fee()</code>. Sobe para a superclass, <code>Payment</code>, e encontra-o lá. É a regra: procurar na class do object e, se não estiver, na superclass, e assim por diante."
+  },
+  {
+   "line": 17,
+   "phase": "compile",
+   "lens": "O argumento <code>p</code> está declarado como <code>Payment</code>",
+   "tags": {
+    "ReceiptPrinter": "tipo declarado"
+   },
+   "skip": [
+    [
+     "ReceiptPrinter",
+     "line(CardPayment)"
+    ]
+   ],
+   "walk": [
+    [
+     "ReceiptPrinter",
+     "line(Payment)"
+    ]
+   ],
+   "bytecode": "invokevirtual ReceiptPrinter.line:(LPayment;)Ljava/lang/String;",
+   "say": "Dois <code>line</code>: é um overload, e quem escolhe é o compiler, pelos tipos <em>declarados</em> dos argumentos. Um <code>Payment</code> qualquer pode não ser um cartão, por isso o <code>line(CardPayment)</code> não serve. Fica <code>line(Payment)</code>, escrito no bytecode com o tipo do parâmetro: <code>(LPayment;)</code>. Prevê: ao correr, a JVM troca para o <code>line(CardPayment)</code>, já que o object é um cartão?"
+  },
+  {
+   "line": 17,
+   "phase": "run",
+   "lens": "A JVM olha só para o object à esquerda do ponto: <code>printer</code>",
+   "tags": {
+    "ReceiptPrinter": "object"
+   },
+   "walk": [
+    [
+     "ReceiptPrinter",
+     "line(Payment)"
+    ]
+   ],
+   "out": "Payment 100.00",
+   "say": "Não troca. A JVM procura o corpo da assinatura que o bytecode traz, <code>line(Payment)</code>, na class do object onde o method é chamado: o <code>printer</code>. A class do argumento (o cartão) não entra na escolha. O Java faz dispatch só pelo object à esquerda do ponto: <strong>single dispatch</strong>. Foi isto que estragou o recibo do início."
+  },
+  {
+   "line": 18,
+   "phase": "compile",
+   "lens": "<code>label()</code> é <code>static</code>: pertence à class, não ao object",
+   "tags": {
+    "Payment": "tipo declarado"
+   },
+   "walk": [
+    [
+     "Payment",
+     "static label()"
+    ]
+   ],
+   "bytecode": "invokestatic Payment.label:()Ljava/lang/String;",
+   "say": "Um method <code>static</code> não tem <code>this</code> (Lição 11). O compiler resolve-o pelo tipo declarado e escreve <code>invokestatic Payment.label()</code>: a decisão está toda tomada. Prevê: o que imprime, se o object é um cartão?"
+  },
+  {
+   "line": 18,
+   "phase": "run",
+   "lens": "<code>invokestatic</code>: sem object e sem procura",
+   "tags": {
+    "CardPayment": "object, ignorado"
+   },
+   "walk": [
+    [
+     "Payment",
+     "static label()"
+    ]
+   ],
+   "out": "Payment",
+   "say": "Imprime <code>Payment</code>. Um <code>invokestatic</code> não olha para object nenhum: corre o method que o compiler escolheu. O <code>static label()</code> do <code>CardPayment</code> não reescreve o do <code>Payment</code>, apenas o <strong>esconde</strong> quando a chamada é feita pelo tipo <code>CardPayment</code>. É a secção 4."
+  }
+ ]
+}
+</script>
+</div>
+
+<div class="callout">
+  <span class="label">Single dispatch</span>
+  <p>O Java escolhe o corpo só pelo object à esquerda do ponto. Os argumentos contam apenas em compile time, pelo tipo declarado. Por isso, quando o comportamento depende do tipo
+  real de um pagamento, esse comportamento tem de estar <strong>no pagamento</strong> (um override que a JVM encontra), e não em overloads de quem o recebe. Há linguagens que
+  escolhem também pelos argumentos (<em>multiple dispatch</em>); o Java não é uma delas.</p>
+</div>
+
+<h2>3 · Por baixo: o bytecode diz quem decidiu</h2>
+<p>
+Podes ver as decisões do compiler com o <code>javap</code>, que vem no JDK e mostra o bytecode de uma class. O <code>java Main.java</code> compila em memória e não deixa ficheiros, por
+isso compila para uma pasta à parte. No PowerShell, na pasta do exercício:
+</p>
+<pre><code class="language-bash">javac -d out *.java
+javap -c -cp out Main</code></pre>
+<p class="note inline">Quando acabares, apaga a pasta <code>out</code>: só serve para o <code>javap</code>.</p>
+<p>Este é o bytecode do <code>main</code> da animação, compilado no JDK 25 (só as linhas das quatro chamadas):</p>
+<pre class="out wide"><code>47: invokevirtual #31   // Method Payment.summary:()Ljava/lang/String;
+54: invokevirtual #43   // Method Payment.fee:()Ljava/math/BigDecimal;
+62: invokevirtual #47   // Method ReceiptPrinter.line:(LPayment;)Ljava/lang/String;
+68: aload_1
+69: pop
+70: invokestatic  #51   // Method Payment.label:()Ljava/lang/String;</code></pre>
+<ul>
+  <li>Entre parênteses estão os tipos dos parâmetros, e a seguir o tipo de retorno. <code>()</code> é "sem parâmetros"; <code>(LPayment;)</code> é "um parâmetro do tipo <code>Payment</code>".
+  O overload escolhido ficou gravado na class: <strong>a JVM não volta a escolhê-lo</strong>.</li>
+  <li>O bytecode diz <code>Payment.summary</code>, e no entanto correu o do <code>CardPayment</code>. É o <code>invokevirtual</code>: com a class do object, a JVM procura
+  "a declaration of an instance method that can override" o method pedido, começando nessa class e "continuing with the direct superclass of that class, and so forth"
+  (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-5.html#jvms-5.4.6">JVMS §5.4.6</a>).</li>
+  <li>O <code>invokestatic</code> não procura nada. Repara nas linhas 68 e 69: a JVM carrega o <code>p</code> (<code>aload_1</code>) e deita-o logo fora (<code>pop</code>). Numa chamada
+  <code>static</code>, o object não serve para nada.</li>
+</ul>
+<p class="note inline">No teu exercício vais ver também <code>invokedynamic</code> (é assim que o Java junta Strings com <code>+</code>) e <code>invokestatic String.valueOf</code>. Por agora, ignora-os.</p>
+
+<h2>4 · <code>static</code>: escondido, não reescrito</h2>
+<p>
+Um method <code>static</code> numa subclass, com a mesma assinatura de um <code>static</code> da superclass, não faz override: faz <strong>hiding</strong> (esconde-o). Os Java Tutorials dizem
+a diferença em duas frases: "The version of the overridden instance method that gets invoked is the one in the subclass. The version of the hidden static method that gets invoked depends
+on whether it is invoked from the superclass or the subclass" (<a href="https://docs.oracle.com/javase/tutorial/java/IandI/override.html">Overriding and Hiding Methods</a>).
+</p>
+<p>O compiler não deixa misturar os dois mundos:</p>
+<pre class="err wide"><code>CardPayment.java:2: error: label() in CardPayment cannot override label() in Payment
+    public static String label() { return "Card"; }
+                         ^
+  overriding method is static</code></pre>
+<p>
+Esse é o caso de um <code>static</code> em baixo e um method de instância em cima. Ao contrário dá <code>overridden method is static</code>, e um <code>@Override</code> num <code>static</code>
+dá <code>static methods cannot be annotated with @Override</code>.
+</p>
+<p>
+Chamar um <code>static</code> através de um object (<code>p.label()</code>) compila, mas engana quem lê, porque parece uma chamada ao object. O IntelliJ sublinha-a, e o
+<code>javac -Xlint:static</code> avisa: <code>static method should be qualified by type name, Payment, instead of by an expression</code>.
+</p>
+<div class="callout">
+  <span class="label">A regra que liga isto à Lição 11</span>
+  <p>Na <a href="0011-static-final-e-money.html">Lição 11</a> viste que um method que não usa o estado do object pode ser <code>static</code>. Há uma exceção: <strong>se a resposta
+  depende do tipo do object, tem de ser um method de instância</strong>, mesmo que não leia nenhum field. O nome de um método de pagamento ("Card", "MB WAY") não lê fields, mas muda
+  com a class, por isso precisa do dynamic binding.</p>
+</div>
+
+<h2>5 · As regras do override, e porque usar sempre <code>@Override</code></h2>
+<p>Para um method de instância reescrever outro, o compiler verifica estas regras (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.8.3">JLS §8.4.8.3</a>):</p>
+<table>
+  <tr><th>Regra</th><th>Exemplo</th><th>Se a falhares</th></tr>
+  <tr><td>Mesmo nome e mesmos tipos de parâmetros</td><td><code>fee(BigDecimal amount)</code> não reescreve <code>fee()</code></td><td>vira um method novo, <strong>em silêncio</strong></td></tr>
+  <tr><td>Retorno igual, ou um subtipo: <strong>covariant return type</strong> (tipo de retorno covariante)</td><td><code>Payment withAmount(...)</code> em cima, <code>CardPayment withAmount(...)</code> em baixo: compila</td><td><code>return type Object is not compatible with String</code></td></tr>
+  <tr><td>Acesso igual ou mais largo</td><td><code>protected</code> → <code>public</code> compila (o teu <code>authorize()</code> da Lição 14)</td><td><code>attempting to assign weaker access privileges; was public</code></td></tr>
+  <tr><td>Instância com instância</td><td>um <code>static</code> de um lado e não do outro</td><td><code>overriding method is static</code></td></tr>
+  <tr><td>Não pode ser <code>final</code> em cima</td><td>o <code>pay()</code> da Lição 14</td><td><code>overridden method is final</code></td></tr>
+</table>
+<p>
+Há ainda uma regra sobre exceptions, que só faz sentido com as <em>checked exceptions</em> da fase 5. A primeira linha da tabela é a perigosa. O compiler não sabe que querias
+reescrever: vê um method com outro nome ou outros parâmetros e aceita-o como method novo. Dois exemplos:
+</p>
+<pre><code class="language-java">// typo: Object's toString() is still the one that runs
+public String tostring() { ... }
+
+// overload: Object's equals(Object) is still the one that runs
+public boolean equals(GiftCard other) { ... }</code></pre>
+<p>
+Com o primeiro, <code>IO.println(card)</code> continua a imprimir <code>GiftCard@5c30a9b0</code> (o <code>toString()</code> do <code>Object</code>; o número muda de execução para
+execução). O segundo é o engano mais famoso do Java, porque as coleções chamam <code>equals(Object)</code>: fica para a fase 4. A defesa é pôr <code>@Override</code> em todos os methods
+que achas que reescrevem (<em>Effective Java</em>, Item 40). Com ele, o compiler confirma e recusa:
+</p>
+<pre class="err wide"><code>GiftCard.java:62: error: method does not override or implement a method from a supertype
+    @Override
+    ^</code></pre>
+
+<h2>6 · Porque é que estas regras existem: Liskov</h2>
+<p>
+As regras da tabela têm uma razão. Algures, o checkout tem código escrito para <code>Payment</code>, como <code>p.summary()</code>. Esse código tem de funcionar com qualquer subclass, sem
+saber qual é. Se o <code>CardPayment</code> pudesse tornar o <code>summary()</code> <code>protected</code>, deixava de cumprir a promessa do <code>Payment</code>: um <code>summary()</code> que qualquer código pode chamar. Alargar o acesso não estraga nada a
+ninguém, por isso o compiler deixa. Estreitá-lo estraga, por isso recusa.
+</p>
+<p>
+A esta ideia chama-se <strong>Liskov Substitution Principle</strong> (princípio da substituição de Liskov), o "L" do SOLID (fase 13). Barbara Liskov e Jeannette Wing deram-lhe a
+forma rigorosa em 1994: "Let φ(x) be a property provable about objects x of type T. Then φ(y) should be true for objects y of type S where S is a subtype of T"
+(<a href="https://www.cs.cmu.edu/~wing/publications/LiskovWing94.pdf"><em>A Behavioral Notion of Subtyping</em></a>, citado na
+<a href="https://en.wikipedia.org/wiki/Liskov_substitution_principle">Wikipedia</a>). Em português de código: <strong>onde serve um <code>Payment</code>, tem de servir qualquer
+subclass</strong>.
+</p>
+<p>O compiler só verifica a forma: assinatura, retorno e acesso. O comportamento fica a teu cargo, e resume-se a três regras:</p>
+<ul>
+  <li><strong>Não pedir mais.</strong> A subclass não pode exigir mais do que a superclass exigia (as <em>preconditions</em>, pré-condições). Um <code>fee()</code> que lança exception
+  para valores abaixo de 1 € rebenta no checkout, que soma as comissões de todos os pagamentos sem saber de que tipo são.</li>
+  <li><strong>Não entregar menos.</strong> Se o <code>Payment</code> promete um <code>BigDecimal</code>, nenhuma subclass devolve <code>null</code> (as <em>postconditions</em>,
+  pós-condições). Foi a tua resposta de Produto da Lição 13: devolver <code>null</code> num method de interface é exatamente isto.</li>
+  <li><strong>Manter o que é sempre verdade.</strong> Um pagamento pago nunca volta a "por pagar" (um <em>invariant</em>). Como o <code>paid</code> é <code>private</code> no
+  <code>Payment</code>, nenhuma subclass o consegue estragar: a encapsulation da Lição 10 protege o invariant.</li>
+</ul>
+<div class="callout">
+  <span class="label">Porque é que isto importa no backend</span>
+  <p>Num code review, "isto quebra o Liskov" diz-se de uma subclass que não serve onde a superclass serve. O sintoma típico é um <code>if (p instanceof X)</code> no código que
+  devia funcionar com qualquer <code>Payment</code>, para tratar a exceção dessa subclass. Cada <code>instanceof</code> desses é um sítio a mudar quando chegar um tipo novo.</p>
+</div>
+
+<h3>No caderno</h3>
+<p>Sem correr, preenche uma tabela com quatro colunas: a chamada, o method que o compiler escolhe, o corpo que a JVM corre, e o que imprime. Usa as classes da Lição 14 (comissão do cartão: 1,5 %).</p>
+<pre><code class="language-java">public class Receipt {
+    public String line(Payment p)     { return "P: " + p.summary(); }
+    public String line(CardPayment c) { return "C: " + c.summary(); }
+}
+
+Payment a = new CardPayment(new BigDecimal("10"), "4111111111119876");
+CardPayment b = new CardPayment(new BigDecimal("20"), "4111111111111111");
+Payment c = b;
+Receipt r = new Receipt();
+IO.println(r.line(a));
+IO.println(r.line(b));
+IO.println(r.line(c));
+IO.println(a.fee() + " / " + c.fee());</code></pre>
+<details>
+  <summary>Solução</summary>
+  <table>
+    <tr><th>Chamada</th><th>Compiler escolhe</th><th>JVM corre</th></tr>
+    <tr><td><code>r.line(a)</code></td><td><code>line(Payment)</code>: <code>a</code> é declarado <code>Payment</code></td><td><code>summary()</code> do <code>CardPayment</code></td></tr>
+    <tr><td><code>r.line(b)</code></td><td><code>line(CardPayment)</code>: os dois servem, ganha o mais específico</td><td><code>summary()</code> do <code>CardPayment</code></td></tr>
+    <tr><td><code>r.line(c)</code></td><td><code>line(Payment)</code>: o mesmo object que <code>b</code>, outro tipo declarado</td><td><code>summary()</code> do <code>CardPayment</code></td></tr>
+    <tr><td><code>a.fee()</code>, <code>c.fee()</code></td><td><code>Payment.fee()</code></td><td><code>fee()</code> do <code>CardPayment</code></td></tr>
+  </table>
+<pre class="out"><code>P: Payment of 10.00 by card ****9876
+C: Payment of 20.00 by card ****1111
+P: Payment of 20.00 by card ****1111
+0.15 / 0.30</code></pre>
+  <p>Repara na primeira linha: o overload é o "geral" (<code>P:</code>), mas o texto é o do cartão. Dentro do <code>line(Payment)</code>, o <code>p.summary()</code> volta a ser uma chamada
+  normal, decidida pelo object. As duas regras trabalham na mesma linha. (Corri isto no JDK 25.)</p>
+</details>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0015-overloading-overriding">
+  <li><label><input type="checkbox"><span>Escrevi dois <code>line(Payment)</code> que só diferem no retorno e li <code>method line(Payment) is already defined in class ReceiptPrinter</code></span></label></li>
+  <li><label><input type="checkbox"><span>Pus <code>@Override</code> num <code>tostring()</code> e li <code>method does not override or implement a method from a supertype</code></span></label></li>
+  <li><label><input type="checkbox"><span>Reescrevi um method <code>public</code> como <code>protected</code> e li <code>attempting to assign weaker access privileges; was public</code></span></label></li>
+  <li><label><input type="checkbox"><span>Fiz a animação da secção 2 a prever cada passo antes de carregar em "Seguinte"</span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: a tabela da secção 6, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: os 3 bugs do recibo, com o comparador a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span>Depois de corrigir: compilei para <code>out</code> e confirmei no <code>javap -c -cp out ReceiptPrinter</code> que já nenhum <code>label</code> é <code>invokestatic</code></span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: o cartão-presente no recibo, sem mudar o <code>ReceiptPrinter</code></span></label></li>
+</ul>
+
+<h3>Exercício · os 3 bugs do recibo</h3>
+<p>
+Desta vez o código já existe: criei-o em <code>exercicios\0015\</code> (<code>Payment.java</code>, <code>CardPayment.java</code>, <code>MbWayPayment.java</code>, <code>ReceiptPrinter.java</code>
+e <code>Main.java</code>). Corre com <code>java Main.java</code>. O recibo tem <strong>3 bugs, todos deste tema</strong>. Corrige-os; podes mudar qualquer ficheiro menos o
+<code>Main.java</code>. O recibo tem de cumprir estas regras:
+</p>
+<ul>
+  <li>Cada linha tem o formato <code>&lt;nome&gt; | &lt;valor&gt; | fee &lt;comissão&gt; | &lt;detalhe&gt;</code>, com o valor e a comissão com 2 casas decimais.</li>
+  <li><strong>Cartão</strong>: nome <code>Card</code>; comissão de 1,5 % do valor, como na Lição 14 (100.00 → <code>1.50</code>); detalhe <code>card ****</code> seguido dos 4 últimos algarismos
+  (<code>card ****1234</code>).</li>
+  <li><strong>MB WAY</strong>: nome <code>MB WAY</code>; comissão de 0,7 % do valor, arredondada a 2 casas com <code>HALF_EVEN</code>: 40.00 → <code>0.28</code>, 10.00 → <code>0.07</code>,
+  25.50 → <code>0.18</code>, 15.00 → <code>0.10</code>, 0.50 → <code>0.00</code>; detalhe <code>phone ******</code> seguido dos 3 últimos algarismos (912345678 → <code>phone ******678</code>).</li>
+  <li><strong>A linha de um pagamento não depende do tipo da variável que o guarda</strong>: o mesmo cartão dá a mesma linha numa variável <code>CardPayment</code> ou <code>Payment</code>, e o
+  mesmo vale para o MB WAY.</li>
+  <li><code>totalFees</code> devolve a soma das comissões, com 2 casas; com um array vazio, <code>0.00</code>.</li>
+  <li>Não mudam e não são testados: as validações dos constructors, o <code>pay()</code> e o <code>summary()</code>.</li>
+</ul>
+<p>Eu corro também, para além do <code>main</code>: MB WAY de 10.00, 25.50, 15.00 e 0.50 (as comissões acima); o mesmo MB WAY numa variável <code>MbWayPayment</code> e noutra <code>Payment</code> (a mesma linha); um array vazio.</p>
+<div class="output-check">
+<pre class="out"><code>Card | 100.00 | fee 1.50 | card ****1234
+--- receipt ---
+Card | 100.00 | fee 1.50 | card ****1234
+MB WAY | 40.00 | fee 0.28 | phone ******678
+Total fees: 1.78</code></pre>
+</div>
+
+<div class="callout win">
+  <span class="label">Desafio · o cartão-presente no recibo</span>
+  <p>Copia o teu <code>GiftCard.java</code> e o teu <code>GiftCardPayment.java</code> de <code>exercicios\0014\</code> para <code>exercicios\0015\</code>. Põe o cartão-presente no recibo
+  <strong>sem mudares uma linha do <code>ReceiptPrinter</code></strong>: nome <code>Gift card</code>, comissão <code>0.00</code>, detalhe <code>gift card</code> seguido do código do cartão
+  (<code>gift card XMAS-001</code>). No <code>Main</code>, troca só a linha do array por estas duas:</p>
+<pre><code class="language-java">GiftCard giftCard = new GiftCard("XMAS-001", new BigDecimal("30.00"));
+Payment[] payments = { card, mbway, new GiftCardPayment(new BigDecimal("12.5"), giftCard) };</code></pre>
+  <div class="output-check">
+<pre class="out"><code>Card | 100.00 | fee 1.50 | card ****1234
+--- receipt ---
+Card | 100.00 | fee 1.50 | card ****1234
+MB WAY | 40.00 | fee 0.28 | phone ******678
+Gift card | 12.50 | fee 0.00 | gift card XMAS-001
+Total fees: 1.78</code></pre>
+  </div>
+  <p>Repara no que o desafio pede: um tipo de pagamento novo, sem mexer em quem imprime. Com os overloads do início, cada tipo novo obrigava a acrescentar um <code>line(...)</code> ao
+  <code>ReceiptPrinter</code>. Quando cada pagamento traz o seu comportamento, a class que os usa não muda (é o "O" do SOLID, fase 13).</p>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): a loja quer aceitar pagamento contra-reembolso, em que a Rita paga ao estafeta quando recebe a encomenda. Um
+  <code>CashOnDeliveryPayment extends Payment</code> serve? Pensa no que o <code>pay()</code> devolveria no checkout, no que o <code>isPaid()</code> diria a seguir, e no que acontece ao
+  código que só envia encomendas pagas. Se não serve, o que muda no desenho, e porquê?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="O compiler só garante que fee() existe no tipo declarado (Payment) e escreve Payment.fee() no bytecode. Ao correr, a JVM procura o corpo a partir da class do object: o MbWayPayment não tem, sobe para o Payment. É dynamic binding.">
+  <p class="q">1. <code>Payment p = new MbWayPayment(...)</code>. Em <code>p.fee()</code>, quem decide que corpo do <code>fee()</code> corre, e como?</p>
+  <div class="opts">
+    <button>A JVM, ao correr, pela class do object</button>
+    <button>O compiler, ao compilar, pelo tipo da variável</button>
+    <button>A JVM, ao correr, pelo tipo da variável</button>
+    <button>O compiler, ao compilar, pela class do object</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Os overloads escolhem-se em compile time, pelos tipos declarados dos argumentos. O p está declarado como Payment, por isso só line(Payment) serve. Ao correr, a JVM só olha para o object à esquerda do ponto (o printer): single dispatch.">
+  <p class="q">2. O <code>ReceiptPrinter</code> tem <code>line(Payment)</code> e <code>line(CardPayment)</code>. Com <code>Payment p = new CardPayment(...)</code>, qual corre em <code>printer.line(p)</code>?</p>
+  <div class="opts">
+    <button>line(Payment): escolhido pelo tipo declarado</button>
+    <button>line(CardPayment): escolhido pelo object real</button>
+    <button>Nenhum: compilação falha por ambiguidade</button>
+    <button>Ambos, pela ordem de declaração</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="summary(GiftCard) tem outra assinatura: é um method novo, não reescreve o summary(). Quem chama p.summary() continua a receber o do Payment, e nada avisa. Com @Override, o compiler apanhava-o: method does not override or implement a method from a supertype.">
+  <p class="q">3. Queres reescrever o <code>summary()</code> no <code>GiftCardPayment</code>, mas escreves <code>summary(GiftCard card)</code>, sem <code>@Override</code>. O que acontece em <code>p.summary()</code>?</p>
+  <div class="opts">
+    <button>Corre o do Payment: o teu é um overload</button>
+    <button>Corre o teu, porque o nome é o mesmo</button>
+    <button>Não compila: a chamada tem de passar um GiftCard</button>
+    <button>Erro ao correr: a JVM não sabe qual escolher</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="attempting to assign weaker access privileges; was public. O código escrito para Payment conta poder chamar o method; se uma subclass o fechasse, esse código deixava de funcionar com ela. Alargar (protected → public) não estraga nada a ninguém, por isso compila (JLS §8.4.8.3).">
+  <p class="q">4. Na Lição 14, um <code>protected</code> do <code>Payment</code> foi reescrito como <code>public</code>, e compilou. E ao contrário: <code>public</code> em cima, <code>protected</code> em baixo?</p>
+  <div class="opts">
+    <button>Erro: pode alargar o acesso, nunca estreitar</button>
+    <button>Compila: cada class escolhe livremente o acesso</button>
+    <button>Compila, mas só a subclass o vê</button>
+    <button>Erro: tem de repetir o mesmo acesso</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um static não tem dynamic dispatch: o compiler escreve invokestatic Payment.label() e a JVM nem olha para o object. O label() do CardPayment só esconde o de cima (hiding). Compila, com um aviso no IntelliJ e no javac -Xlint:static.">
+  <p class="q">5. <code>static String label()</code> existe no <code>Payment</code> e no <code>CardPayment</code>. Com <code>Payment p = new CardPayment(...)</code>, <code>p.label()</code> devolve...</p>
+  <div class="opts">
+    <button>O do Payment, pelo tipo declarado de p</button>
+    <button>O do CardPayment, o object guardado em p</button>
+    <button>Erro de compilação: static não se chama assim</button>
+    <button>Erro ao correr: há dois label() para escolher</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O compiler só verifica a forma (assinatura, retorno, acesso). O comportamento é contigo: o Payment promete um BigDecimal, e o checkout que soma as comissões rebenta com NullPointerException. É uma pós-condição mais fraca, a violação de Liskov mais comum. Foi a tua resposta de Produto da Lição 13.">
+  <p class="q">6. Uma subclass nova de <code>Payment</code> devolve <code>null</code> no <code>fee()</code> enquanto a comissão não é conhecida. O que viola?</p>
+  <div class="opts">
+    <button>Liskov: quem usa Payment conta sempre com um valor</button>
+    <button>Nada: se o compiler aceita, o contrato está cumprido</button>
+    <button>A regra do acesso, que o compiler verifica sempre</button>
+    <button>A encapsulation, porque o fee() devia ser só private</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h3>Classifica: decide o compiler ou a JVM?</h3>
+<p>Para cada caso, pergunta: <em>a resposta depende do object que lá está ao correr?</em> Se sim, é a JVM. Se basta saber os tipos declarados, é o compiler, e a decisão fica escrita no
+bytecode. (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> ou <kbd>2</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para quem o decide.">
+  <div class="sd-bucket" data-key="compile">compile time · o javac decide</div>
+  <div class="sd-bucket" data-key="run">runtime · a JVM decide</div>
+  <div class="sd-item" data-key="compile" data-why="Os overloads escolhem-se pelos tipos declarados dos argumentos, e a escolha fica gravada no bytecode: line:(LPayment;).">Qual dos dois <code>line</code> corre em <code>printer.line(p)</code>, com <code>p</code> declarado como <code>Payment</code></div>
+  <div class="sd-item" data-key="run" data-why="Override: a JVM procura o corpo a partir da class do object (CardPayment). É dynamic binding.">Que <code>summary()</code> corre em <code>p.summary()</code>, com <code>p</code> a apontar para um <code>CardPayment</code></div>
+  <div class="sd-item" data-key="compile" data-why="Constructors com parâmetros diferentes são overloads. O argumento é um double, por isso o compiler escolhe BigDecimal(double), com o erro binário da Lição 2.">Que constructor do <code>BigDecimal</code> corre em <code>new BigDecimal(0.1)</code></div>
+  <div class="sd-item" data-key="run" data-why="O pay() chama this.authorize(), e o this é o object real (cartão, MB WAY). Template method mais dynamic dispatch.">Que <code>authorize()</code> corre dentro do <code>final pay()</code> do <code>Payment</code></div>
+  <div class="sd-item" data-key="compile" data-why="attempting to assign weaker access privileges: as regras do override são verificadas pelo compiler, antes de o programa correr.">Recusar um <code>protected summary()</code> que reescreve o <code>public summary()</code> do <code>Payment</code></div>
+  <div class="sd-item" data-key="compile" data-why="invokestatic Payment.label(): um static resolve-se pelo tipo declarado, sem olhar para o object.">Que <code>static label()</code> corre em <code>p.label()</code></div>
+  <div class="sd-item" data-key="run" data-why="Dentro do default method, this.discountFor(...) é decidido pelo object real: foi a pergunta 3 do quiz da Lição 13.">Que <code>discountFor</code> corre dentro do default <code>finalPrice</code> da <code>DiscountPolicy</code></div>
+  <div class="sd-item" data-key="run" data-why="Ao correr, a JVM começa na class do object e sobe: o GiftCardPayment não tem fee(), o Payment tem.">Usar o <code>fee()</code> do <code>Payment</code> quando o object é um <code>GiftCardPayment</code>, que não tem <code>fee()</code></div>
+</div>
+
+<h2 id="reforco">Reforço · a pergunta certa: quem escolheu?</h2>
+<p class="note inline">Acrescentado depois do teu relatório (4 de 8 na 1.ª verificação do drag and drop). ~15 min.</p>
+<p>
+Os quatro cartões que falharam caíram em quatro pistas falsas diferentes, mas o engano por trás é um só: classificar pelo <em>momento em que a coisa acontece</em>. Num programa que
+compilou, <strong>tudo acontece em runtime</strong>: o object nasce ao correr, o <code>authorize()</code> corre ao correr, o <code>fee()</code> do <code>Payment</code> corre ao correr.
+A pergunta que separa os dois lados é outra: <strong>quem escolheu?</strong>
+</p>
+<div class="callout">
+  <span class="label">A ideia que separa os dois</span>
+  <p>O <code>javac</code> faz escolhas e grava-as no <code>.class</code>: que overload, que constructor, que <code>static</code>. E antes disso decide se o código é sequer permitido. A
+  JVM executa o que lá está e só faz <strong>uma</strong> escolha sua: o corpo de um method de instância, a partir da class do object.</p>
+</div>
+<p>Daqui sai um teste que serve para qualquer cartão:</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  A{{"O código compila?"}} -->|"não"| J1["javac<br/>erro de compilação"]
+  A -->|"sim"| B{{"Com outro object,<br/>sem recompilar a chamada,<br/>a resposta muda?"}}
+  B -->|"não"| J2["javac<br/>escolha gravada no bytecode"]
+  B -->|"sim"| V["JVM<br/>class do object, e sobe"]
+  classDef compile fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef run fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class J1,J2 compile
+  class V run
+</pre>
+<figcaption>Roxo: decidido pelo javac. Verde: decidido pela JVM. "Outro object" quer dizer a mesma linha de código com um MB WAY em vez de um cartão, ou com uma subclass que
+ganhou um override.</figcaption>
+</figure>
+
+<h3>As quatro pistas falsas</h3>
+<table>
+  <tr><th>Cartão</th><th>Pista falsa</th><th>Quem decide, e porquê</th></tr>
+  <tr><td>1. Recusar um <code>protected summary()</code></td><td>"Fala de override, e o override é runtime."</td><td><strong>javac.</strong> Se não compila, o programa nem
+  existe, logo não há JVM nenhuma a correr. O javac verifica as <em>regras</em> do override (secção 5); a JVM só escolhe <em>qual</em> override corre, num programa que já compilou.</td></tr>
+  <tr><td>2. O <code>authorize()</code> dentro do <code>final pay()</code></td><td>"<code>final</code> quer dizer fixo."</td><td><strong>JVM.</strong> O <code>final</code> fixa o
+  <code>pay()</code>: nenhuma subclass o reescreve. Não fixa o que o <code>pay()</code> chama. Lá dentro está <code>this.authorize()</code>, e o <code>this</code> é o object real. Com um
+  MB WAY em vez de um cartão, corre outro <code>authorize()</code>.</td></tr>
+  <tr><td>3. O <code>fee()</code> herdado num <code>GiftCardPayment</code></td><td>"O javac vê que a subclass não tem <code>fee()</code> e escolhe o do <code>Payment</code>."</td><td><strong>JVM.</strong>
+  O javac só confirma que <code>fee()</code> existe no tipo declarado. Nem sequer escreve <code>Payment.fee</code> no bytecode (vês isso na experiência abaixo). Quem procura o corpo,
+  a partir da class do object e a subir, é a JVM. Se amanhã o <code>GiftCardPayment</code> ganhar um <code>fee()</code>, a mesma linha passa a correr esse.</td></tr>
+  <tr><td>4. O constructor em <code>new BigDecimal(0.1)</code></td><td>"O <code>new</code> cria o object ao correr."</td><td><strong>javac.</strong> O object nasce ao correr,
+  mas o constructor foi escolhido ao compilar, pelo tipo do argumento. O <code>javap</code> mostra <code>invokespecial java/math/BigDecimal."&lt;init&gt;":(D)V</code>: o
+  <code>D</code> é o <code>double</code>, gravado. Nenhum object muda isto.</td></tr>
+</table>
+<p class="note inline"><code>&lt;init&gt;</code> é o nome de um constructor no bytecode, e <code>invokespecial</code> é a instrução que o chama. Num constructor, a JVM corre exatamente o
+que lá está escrito, como num <code>invokestatic</code>: não olha para a class de object nenhum.</p>
+
+<h3>Prova com as tuas mãos: recompilar só uma class</h3>
+<p>
+Se o javac grava as escolhas dele no <code>Main.class</code>, então mudar outra class <em>sem recompilar o <code>Main</code></em> só pode mudar o que a JVM escolhe. Criei a pasta
+<code>exercicios\0015-experiencia\</code> com quatro ficheiros pequenos:
+</p>
+<pre><code class="language-java">// Payment.java
+import java.math.BigDecimal;
+
+public abstract class Payment {
+    public BigDecimal fee() {
+        return new BigDecimal("0.00");
+    }
+}
+
+// GiftCardPayment.java
+public class GiftCardPayment extends Payment {
+}
+
+// ReceiptPrinter.java
+public class ReceiptPrinter {
+    public String line(Payment p) {
+        return "Payment | fee " + p.fee();
+    }
+}
+
+// Main.java
+void main() {
+    GiftCardPayment gift = new GiftCardPayment();
+    ReceiptPrinter printer = new ReceiptPrinter();
+    IO.println(gift.fee());
+    IO.println(printer.line(gift));
+}</code></pre>
+
+<p><strong>Passo 1.</strong> No PowerShell, dentro dessa pasta, compila tudo, corre, e olha para o bytecode do <code>Main</code>:</p>
+<pre><code class="language-bash">javac -d out *.java
+java -cp out Main
+javap -c -cp out Main</code></pre>
+<details>
+  <summary>O que aparece</summary>
+<pre class="out"><code>0.00
+Payment | fee 0.00</code></pre>
+<pre class="out wide"><code>17: invokevirtual #13   // Method GiftCardPayment.fee:()Ljava/math/BigDecimal;
+25: invokevirtual #23   // Method ReceiptPrinter.line:(LPayment;)Ljava/lang/String;</code></pre>
+  <p>Olha para a primeira linha do bytecode: <code>GiftCardPayment.fee</code>. O <code>GiftCardPayment</code> não tem <code>fee()</code>, e mesmo assim o javac não escreveu
+  <code>Payment.fee</code>. Escreveu o tipo declarado de <code>gift</code> e deixou à JVM a tarefa de encontrar onde está o corpo. A segunda linha é o overload escolhido,
+  <code>(LPayment;)</code>: por agora é o único <code>line</code> que existe.</p>
+</details>
+
+<p><strong>Passo 2.</strong> Acrescenta um <code>fee()</code> ao <code>GiftCardPayment</code> e um overload ao <code>ReceiptPrinter</code>:</p>
+<pre><code class="language-java">// GiftCardPayment.java (whole file)
+import java.math.BigDecimal;
+
+public class GiftCardPayment extends Payment {
+    @Override
+    public BigDecimal fee() {
+        return new BigDecimal("0.25");
+    }
+}
+
+// ReceiptPrinter.java: add below line(Payment)
+public String line(GiftCardPayment g) {
+    return "Gift card | fee " + g.fee();
+}</code></pre>
+<p>Recompila <strong>só esses dois</strong>. O <code>-cp out</code> diz ao javac onde está o <code>Payment</code> já compilado. O <code>Main.class</code> fica igual, byte a byte:</p>
+<pre><code class="language-bash">javac -d out -cp out GiftCardPayment.java ReceiptPrinter.java</code></pre>
+<p><strong>Antes de correres <code>java -cp out Main</code>, escreve no caderno as duas linhas que prevês.</strong> Usa o teste do diagrama em cada uma.</p>
+<details>
+  <summary>O que aparece</summary>
+<pre class="out"><code>0.25
+Payment | fee 0.25</code></pre>
+  <ul>
+    <li><strong>O <code>fee()</code> mudou.</strong> O <code>Main.class</code> diz <code>invokevirtual GiftCardPayment.fee</code>, e a JVM procura o corpo ao correr: hoje encontra-o
+    logo no <code>GiftCardPayment</code>. Mudou sem o <code>Main</code> ser recompilado, logo foi a JVM que escolheu.</li>
+    <li><strong>O overload não mudou.</strong> O <code>Main.class</code> continua a dizer <code>line:(LPayment;)</code>. O <code>line(GiftCardPayment)</code> novo é mais específico,
+    mas ninguém o escolhe enquanto o javac não voltar a passar pelo <code>Main</code>.</li>
+    <li>E mesmo assim aparece <code>fee 0.25</code>: dentro do <code>line(Payment)</code>, o <code>p.fee()</code> é uma chamada nova, decidida pelo object. As duas regras na mesma
+    linha, como na tabela do caderno.</li>
+  </ul>
+  <p>A especificação descreve exatamente isto. Sobre os overloads: "The signature to be used for each invocation was determined when these existing binaries were compiled; therefore
+  newly added methods or constructors will not be used [...] because no overload resolution is done at execution time"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-13.html#jls-13.4.23">JLS §13.4.23</a>). Sobre os overrides: "the subclass method will be found by method
+  invocations in pre-existing binaries" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-13.html#jls-13.4.24">JLS §13.4.24</a>).</p>
+</details>
+
+<p><strong>Passo 3.</strong> Recompila tudo e corre outra vez:</p>
+<pre><code class="language-bash">javac -d out *.java
+java -cp out Main</code></pre>
+<details>
+  <summary>O que aparece</summary>
+<pre class="out"><code>0.25
+Gift card | fee 0.25</code></pre>
+  <p>Agora sim: o javac voltou a ler o <code>Main</code>, viu o <code>line(GiftCardPayment)</code> e gravou <code>line:(LGiftCardPayment;)</code>. Quando acabares, apaga a pasta
+  <code>out</code>.</p>
+</details>
+
+<div class="callout win">
+  <span class="label">O critério, em versão experimental</span>
+  <p>O que mudou <strong>sem recompilar o <code>Main</code></strong> foi escolhido pela JVM. O que só mudou <strong>depois de recompilar o <code>Main</code></strong> estava gravado
+  pelo javac.</p>
+</div>
+<div class="callout">
+  <span class="label">Porque é que isto importa no backend</span>
+  <p>A tua aplicação Spring vai usar dezenas de bibliotecas já compiladas (fase 6). Se uma biblioteca corrige o corpo de um override, a tua aplicação apanha a correção só por trocar o
+  <code>.jar</code>. Se acrescenta um overload, o teu código só o vê depois de recompilado, e pode passar a chamar outro method sem teres mudado uma linha. A isto chama-se
+  <strong>binary compatibility</strong> (compatibilidade binária), o capítulo 13 da JLS. Volta na fase 17, com as bibliotecas partilhadas e o semver.</p>
+</div>
+
+<h3>2.ª ronda: cartões novos, as mesmas armadilhas</h3>
+<p>Em cada cartão, faz as duas perguntas do diagrama: compila? E com outro object, sem recompilar a chamada, a resposta muda? (Com o teclado: seleciona o cartão e carrega em
+<kbd>1</kbd> ou <kbd>2</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para quem o decide.">
+  <div class="sd-bucket" data-key="compile">compile time · o javac decide</div>
+  <div class="sd-bucket" data-key="run">runtime · a JVM decide</div>
+  <div class="sd-item" data-key="compile" data-why="total() in B2bOrder cannot override total() in Order; return type int is not compatible with BigDecimal. É sobre um override, mas é um erro de compilação: o programa nem chega a existir. Pista falsa 1.">Recusar um <code>int total()</code> numa subclass do <code>Order</code>, que declara <code>BigDecimal total()</code></div>
+  <div class="sd-item" data-key="compile" data-why="cannot find symbol, location: variable p of type Payment. O javac só vê o tipo declarado, e o Payment não tem lastFour(). Que o object é um cartão só se saberia ao correr, e o programa nem compila.">Recusar <code>p.lastFour()</code>, com <code>p</code> declarado como <code>Payment</code>, mesmo a apontar para um <code>CardPayment</code></div>
+  <div class="sd-item" data-key="compile" data-why="Constructors com parâmetros diferentes são overloads. O 30 é um int, e o javac grava GiftCard(String, int) no bytecode (invokespecial, com I de int no descriptor). O object nasce ao correr; o constructor foi escolhido ao compilar. Pista falsa 4.">Que constructor do <code>GiftCard</code> corre em <code>new GiftCard("XMAS-001", 30)</code>, havendo <code>GiftCard(String, BigDecimal)</code> e <code>GiftCard(String, int)</code></div>
+  <div class="sd-item" data-key="compile" data-why="Mesmo nome, parâmetros diferentes: é um overload. O javac escolhe fee(BigDecimal) pelo argumento e grava a escolha. Nenhum object a muda.">Qual dos dois <code>fee</code> corre em <code>m.fee(new BigDecimal("40"))</code>, num <code>MbWayPayment</code> com <code>fee()</code> e <code>fee(BigDecimal)</code></div>
+  <div class="sd-item" data-key="run" data-why="O final fixa o checkout() (nenhuma subclass o reescreve), não o que ele chama. Lá dentro, this.validate() é decidido pelo object: corre o do B2bOrder. Pista falsa 2.">Que <code>validate()</code> corre dentro do <code>final checkout()</code> do <code>Order</code>, quando o object é uma subclass <code>B2bOrder</code></div>
+  <div class="sd-item" data-key="run" data-why="Dá GiftCard@5c30a9b0 (secção 5). A JVM começa no GiftCard, não encontra toString() e sobe até ao Object. Se amanhã o GiftCard ganhar um toString(), o mesmo programa passa a usá-lo sem o Main ser recompilado. Pista falsa 3.">Usar o <code>toString()</code> do <code>Object</code> em <code>IO.println(card)</code>, quando o <code>GiftCard</code> não reescreve <code>toString()</code></div>
+  <div class="sd-item" data-key="run" data-why="O javac só sabe que rule é uma ShippingRule. O corpo vem da class do object (o PickupInStore do aquecimento, ou outra regra): dynamic dispatch, Lição 13. No bytecode aparece invokeinterface, o equivalente do invokevirtual para interfaces.">Que <code>cost(subtotal)</code> corre em <code>rule.cost(subtotal)</code>, com <code>rule</code> declarado como a interface <code>ShippingRule</code></div>
+  <div class="sd-item" data-key="run" data-why="O javac escolheu o line(Payment) para a chamada de fora. Lá dentro, p.summary() é outra chamada, decidida pelo object: corre o do MbWayPayment. É o passo 2 da experiência.">Que <code>summary()</code> corre dentro do <code>line(Payment p)</code>, quando o recibo recebe um <code>MbWayPayment</code></div>
+</div>
+
+<ul class="checklist" data-key="0015-reforco">
+  <li><label><input type="checkbox"><span>Li as quatro pistas falsas e, em cada uma, apliquei o teste do diagrama</span></label></li>
+  <li><label><input type="checkbox"><span>Experiência: previ no caderno as duas linhas do passo 2 antes de correr</span></label></li>
+  <li><label><input type="checkbox"><span>2.ª ronda do drag and drop: anotei o resultado da 1.ª verificação para te dizer</span></label></li>
+</ul>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/IandI/override.html">Java Tutorials: Overriding and Hiding Methods</a> e a parte "Overloading Methods" de
+  <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/methods.html">Defining Methods</a> (~15 min, escritos para o JDK 8; o que dizem continua certo). Para ir mais fundo: a
+  <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12">JLS §15.12</a> (os três passos do compiler e o §15.12.4.4) e o <em>Effective Java</em>, Items 40
+  ("Consistently use the Override annotation") e 52 ("Use overloading judiciously").</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, do quiz e do drag and drop (1.ª verificação), a resposta
+  à pergunta de Produto e confirma o ✓ do comparador. Deixa os ficheiros em <code>exercicios\0015\</code>: eu corro os casos todos do enunciado.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0014-inheritance-e-abstract-class.html">← Lição 14</a>
+    <a href="../reference/java-basico.html#overloading-overriding">Referência: overloading vs overriding</a>
+    <a href="0016-packages-e-access-modifiers.html">Lição 16 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

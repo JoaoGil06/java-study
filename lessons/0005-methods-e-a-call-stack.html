@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 5 · Dar nome às regras: methods e a call stack</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 5 · ~30 min · Fundamentos</p>
+  <h1>Dar nome às regras: methods e a call stack</h1>
+  <p class="subtitle">No fim, a regra dos portes vive num único sítio com nome próprio, o teu programa testa os quatro valores-limite de uma só vez, e sabes desenhar no caderno o que a JVM faz quando chamas um método.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="BigDecimal é immutable (imutável): add devolve um novo valor, que aqui foi deitado fora. total continua 10.00. Revisão da Lição 2.">
+  <p class="q">O que imprime este código?</p>
+<pre><code class="language-java">BigDecimal total = new BigDecimal("10.00");
+total.add(new BigDecimal("5.00"));
+IO.println(total);</code></pre>
+  <div class="opts">
+    <button><code>10.00</code></button>
+    <button><code>15.00</code></button>
+    <button><code>5.00</code></button>
+    <button><code>15.0</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Base 0,01 (DOWN), resto 0,05 − 0,03 = 0,02: as duas primeiras voltas levam um cêntimo extra. Faz a trace table no caderno se tiveres dúvidas. Revisão da Lição 4.">
+  <p class="q">Com o algoritmo da Lição 4, como ficam 0,05 € em 3 prestações? <em>(Faz a trace table no caderno antes de responder.)</em></p>
+  <div class="opts">
+    <button><code>0.02 · 0.02 · 0.01</code></button>
+    <button><code>0.01 · 0.02 · 0.02</code></button>
+    <button><code>0.01 · 0.01 · 0.03</code></button>
+    <button><code>0.02 · 0.01 · 0.02</code></button>
+  </div>
+</div>
+
+<h2>O problema: para testar, editavas o ficheiro</h2>
+<p>
+No desafio da Lição 4 testaste quatro totais. Para isso mudaste o valor à mão e voltaste a correr, quatro vezes.
+E a regra dos portes ("acima de 100 € é grátis") está escrita no meio do resto do código: se a loja tiver portes
+na página do produto, no carrinho e na fatura, copias o mesmo <code>if</code> para três sítios. Quando o marketing
+mudar o limite para 120 € na Black Friday, alguém vai esquecer-se de um deles.
+</p>
+<p>
+A solução é dar um <strong>nome</strong> à regra e chamá-la sempre que for precisa. A isso chama-se um
+<strong>method</strong> (método).
+</p>
+
+<h2>1 · Anatomia de um method</h2>
+<pre><code class="language-java">BigDecimal shippingFor(BigDecimal total) {
+    if (total.compareTo(new BigDecimal("100")) &gt; 0) {
+        return new BigDecimal("0.00");
+    } else if (total.compareTo(new BigDecimal("50")) &gt; 0) {
+        return new BigDecimal("2.99");
+    }
+    return new BigDecimal("4.99");
+}</code></pre>
+<table>
+  <thead><tr><th>Parte</th><th>Aqui</th><th>O que é</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Return type</strong> (tipo de retorno)</td><td><code>BigDecimal</code></td><td>O tipo do valor que o método devolve. <code>void</code> se não devolver nada.</td></tr>
+    <tr><td>Nome</td><td><code>shippingFor</code></td><td>camelCase, começa com um verbo ou diz o que devolve.</td></tr>
+    <tr><td><strong>Parameters</strong> (parâmetros)</td><td><code>(BigDecimal total)</code></td><td>As entradas, cada uma com o seu tipo. <code>()</code> se não houver nenhuma.</td></tr>
+    <tr><td>Body (corpo)</td><td><code>{ … }</code></td><td>O código que corre em cada chamada.</td></tr>
+    <tr><td><code>return</code></td><td><code>return new BigDecimal("2.99");</code></td><td>Devolve o valor <em>e sai do método nesse instante</em>. Por isso não é preciso <code>else</code> no fim.</td></tr>
+  </tbody>
+</table>
+<p>
+O nome mais os tipos dos parâmetros formam a <strong>signature</strong> (assinatura) do método: aqui, <code>shippingFor(BigDecimal)</code>.
+Repara: o return type <em>não</em> faz parte da signature
+(<a href="https://dev.java/learn/language/oop/classes-objects/defining-methods/">dev.java: Defining Methods</a>).
+</p>
+<p>
+Para usar o método, <strong>chamas</strong> (<em>call</em>) o método e passas-lhe um <strong>argument</strong> (argumento), o valor concreto
+que entra no parâmetro:
+</p>
+<pre><code class="language-java">BigDecimal shipping = shippingFor(new BigDecimal("75.00"));   // shipping = 2.99</code></pre>
+<p class="note inline">
+Num compact source file (o teu <code>void main()</code> sem classe) escreves os métodos ao lado do <code>main</code>, por qualquer ordem.
+Por baixo, o ficheiro inteiro é uma classe com o nome do ficheiro e estes métodos pertencem-lhe
+(<a href="https://openjdk.org/jeps/512">JEP 512</a>). Vais ver os erros a dizer <code>location: class Scope</code>: é essa classe.
+Classes a sério, e a palavra <code>static</code>, chegam na fase 2.
+</p>
+
+<h2>2 · Um método chama outro</h2>
+<p>
+O programa completo: <code>printOrder</code> imprime um resumo e pede os portes a <code>shippingFor</code>.
+O <code>main</code> só tem de chamar <code>printOrder</code> uma vez por total. Os quatro valores-limite correm de uma só vez.
+</p>
+<pre><code class="language-java">void main() {
+    printOrder(new BigDecimal("20.00"));
+    printOrder(new BigDecimal("50.00"));
+    printOrder(new BigDecimal("100.00"));
+    printOrder(new BigDecimal("100.01"));
+}
+
+BigDecimal shippingFor(BigDecimal total) {
+    if (total.compareTo(new BigDecimal("100")) &gt; 0) {
+        return new BigDecimal("0.00");
+    } else if (total.compareTo(new BigDecimal("50")) &gt; 0) {
+        return new BigDecimal("2.99");
+    }
+    return new BigDecimal("4.99");
+}
+
+void printOrder(BigDecimal total) {
+    BigDecimal shipping = shippingFor(total);
+    IO.println("Order total: " + total + " €");
+    IO.println("Shipping: " + shipping + " €");
+    IO.println("To pay: " + total.add(shipping) + " €");
+    IO.println();
+}</code></pre>
+<p><code>printOrder</code> só imprime, não devolve nada: o return type é <code>void</code>. <code>IO.println()</code> sem argumento imprime uma linha em branco.</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+  participant M as main
+  participant P as printOrder
+  participant S as shippingFor
+  M->>P: printOrder(75.00)
+  P->>S: shippingFor(75.00)
+  S-->>P: return 2.99
+  P-->>M: fim (void)
+</pre>
+<figcaption>Cada chamada fica à espera da resposta. O <code>return</code> devolve o valor a quem chamou e a execução continua lá.</figcaption>
+</figure>
+
+<h2>3 · Por baixo: a call stack</h2>
+<h3>Primeiro: o que é uma thread?</h3>
+<p>
+Uma <strong>thread</strong> (fio de execução) é quem <em>executa</em> o código: segue as instruções uma a uma, como um funcionário a seguir uma receita.
+A documentação oficial define-a assim: <em>"A thread is a thread of execution in a program"</em>
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Thread.html">Javadoc: <code>Thread</code></a>).
+Quando corres um programa, a JVM cria uma thread chamada <code>main</code> e põe-na a executar o teu <code>void main()</code>.
+Até agora, <strong>todos os teus programas tiveram uma só thread</strong>. Confirma tu:
+</p>
+<pre><code class="language-java">void main() {
+    IO.println(Thread.currentThread().getName());
+}</code></pre>
+<pre class="out"><code>main</code></pre>
+<p>
+Porque é que isto importa para ti? Um servidor Spring (fase 9) atende muitos clientes ao mesmo tempo: o pedido da Rita e o pedido do João
+são executados por <strong>threads diferentes</strong>, em paralelo. Cada thread precisa de saber <em>onde ela própria</em> está e com que valores,
+por isso <strong>cada thread tem a sua própria stack</strong>: <em>"Each Java Virtual Machine thread has a private Java Virtual Machine stack, created at the same time as the thread"</em>
+(<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.2">JVMS §2.5.2</a>).
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  subgraph T1 ["thread 1 · pedido da Rita"]
+    direction BT
+    A1["main"] --> A2["shippingFor<br/>total = 75.00"]
+  end
+  subgraph T2 ["thread 2 · pedido do João"]
+    direction BT
+    B1["main"] --> B2["shippingFor<br/>total = 120.00"]
+  end
+  T1 ~~~ T2
+</pre>
+<figcaption>Duas threads a correr o mesmo método ao mesmo tempo, cada uma na sua stack: o <code>total</code> da Rita e o do João nunca se misturam. (Simplificado: num servidor real o frame de baixo não é <code>main</code>.)</figcaption>
+</figure>
+<p class="note inline">Threads a sério (criar várias, partilhar dados entre elas, <em>locks</em>) são as fases 20 e 25. Por agora basta isto: <strong>thread = quem executa; cada uma tem a sua stack</strong>.</p>
+
+<h3>A stack em movimento</h3>
+<p>
+A <strong>stack</strong> (pilha) é uma pilha de <strong>frames</strong> (quadros), como uma pilha de pratos: só se põe e tira pelo topo.
+Segundo a especificação da JVM, <em>"a new frame is created each time a method is invoked. A frame is destroyed when its method invocation completes"</em>,
+e cada frame tem o seu próprio array de <strong>local variables</strong> (variáveis locais)
+(<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6">JVMS §2.6</a>).
+Avança passo a passo (botões ou setas ← → do teclado) e, <strong>antes de cada clique, tenta prever</strong> o que vai mudar na stack:
+</p>
+<div class="stack-sim">
+<pre><code class="language-java">void main() {
+    printOrder(new BigDecimal("75.00"));
+    IO.println("Done");
+}
+
+void printOrder(BigDecimal total) {
+    BigDecimal shipping = shippingFor(total);
+    IO.println("Shipping: " + shipping + " €");
+}
+
+BigDecimal shippingFor(BigDecimal total) {
+    if (total.compareTo(new BigDecimal("100")) &gt; 0) {
+        return new BigDecimal("0.00");
+    } else if (total.compareTo(new BigDecimal("50")) &gt; 0) {
+        return new BigDecimal("2.99");
+    }
+    return new BigDecimal("4.99");
+}</code></pre>
+<script type="application/json">
+[
+ {
+  "line": 1,
+  "stack": [
+   {
+    "name": "main"
+   }
+  ],
+  "say": "O programa arranca. A JVM cria o frame de <code>main</code> e põe-no na stack. A thread <code>main</code> começa a executar, uma linha de cada vez."
+ },
+ {
+  "line": 2,
+  "stack": [
+   {
+    "name": "main"
+   }
+  ],
+  "say": "<code>main</code> chama <code>printOrder</code> com o argument <code>75.00</code>. A partir daqui, <code>main</code> fica <em>parado nesta linha</em> à espera."
+ },
+ {
+  "line": 6,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ]
+    ]
+   }
+  ],
+  "say": "<strong>Push:</strong> um frame novo para <code>printOrder</code> vai para o topo. O parameter <code>total</code> recebe uma cópia do argument. O frame de <code>main</code> guarda onde ficou: linha 2."
+ },
+ {
+  "line": 7,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "?"
+     ]
+    ]
+   }
+  ],
+  "say": "<code>printOrder</code> chama <code>shippingFor(total)</code>. Para saber o valor de <code>shipping</code>, tem de esperar pela resposta."
+ },
+ {
+  "line": 11,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "?"
+     ]
+    ],
+    "at": 7
+   },
+   {
+    "name": "shippingFor",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ]
+    ]
+   }
+  ],
+  "say": "<strong>Push:</strong> terceiro frame. Repara: há agora <em>dois</em> <code>total</code>, um em cada frame. São variáveis diferentes que por acaso têm o mesmo valor."
+ },
+ {
+  "line": 12,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "?"
+     ]
+    ],
+    "at": 7
+   },
+   {
+    "name": "shippingFor",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ]
+    ]
+   }
+  ],
+  "say": "<code>75.00 &gt; 100</code>? <strong>false</strong>. Salta este bloco."
+ },
+ {
+  "line": 14,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "?"
+     ]
+    ],
+    "at": 7
+   },
+   {
+    "name": "shippingFor",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ]
+    ]
+   }
+  ],
+  "say": "<code>75.00 &gt; 50</code>? <strong>true</strong>. Entra neste bloco."
+ },
+ {
+  "line": 15,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "?"
+     ]
+    ],
+    "at": 7
+   },
+   {
+    "name": "shippingFor",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ]
+    ]
+   }
+  ],
+  "say": "<code>return</code>: o método acaba aqui e o valor vai ser entregue a quem chamou.",
+  "ret": "2.99"
+ },
+ {
+  "line": 7,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "2.99"
+     ]
+    ]
+   }
+  ],
+  "say": "<strong>Pop:</strong> o frame de <code>shippingFor</code> desaparece, e o seu <code>total</code> com ele. A execução volta à linha 7, onde <code>printOrder</code> tinha ficado, e <code>shipping</code> recebe <code>2.99</code>."
+ },
+ {
+  "line": 8,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "2.99"
+     ]
+    ]
+   }
+  ],
+  "say": "<code>printOrder</code> imprime. Repara na consola.",
+  "out": "Shipping: 2.99 €"
+ },
+ {
+  "line": 9,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "printOrder",
+    "vars": [
+     [
+      "total",
+      "75.00"
+     ],
+     [
+      "shipping",
+      "2.99"
+     ]
+    ]
+   }
+  ],
+  "say": "Fim de <code>printOrder</code>. É <code>void</code>: não há valor para devolver."
+ },
+ {
+  "line": 3,
+  "stack": [
+   {
+    "name": "main"
+   }
+  ],
+  "say": "<strong>Pop:</strong> o frame de <code>printOrder</code> sai. <code>main</code> retoma na linha 2, onde tinha ficado, e passa à linha seguinte.",
+  "out": "Done"
+ },
+ {
+  "line": 4,
+  "stack": [],
+  "say": "<code>main</code> termina, o último frame sai e a stack fica vazia. A thread <code>main</code> acabou e o programa termina."
+ }
+]
+</script>
+</div>
+<p>Em resumo:</p>
+<ul>
+  <li><strong>Chamar</strong> um método empurra (<em>push</em>) um frame novo para o topo, com os parâmetros já preenchidos com os argumentos.</li>
+  <li><strong><code>return</code></strong> tira (<em>pop</em>) o frame do topo, e as suas variáveis locais desaparecem com ele. O valor devolvido passa para o frame de baixo.</li>
+  <li>É por isso que o <code>total</code> de <code>shippingFor</code> e o <code>total</code> de <code>printOrder</code> não se misturam: vivem em frames diferentes.</li>
+  <li>A stack tem tamanho limitado. Um método que se chama a si próprio sem parar enche-a, e a JVM lança <code>StackOverflowError</code>
+  (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.2">JVMS §2.5.2</a>). É daí que vem o nome do site.</li>
+</ul>
+<p>
+O sítio onde uma variável existe chama-se <strong>scope</strong> (âmbito). Uma variável declarada dentro de um método só existe dentro dele,
+e só enquanto o frame existir.
+</p>
+
+<div class="callout">
+  <span class="label">No caderno · desenha a call stack</span>
+  <p>
+  O <code>main</code> faz <code>printOrder(new BigDecimal("75.00"));</code>. Desenha a stack (frame do topo em cima, com as variáveis locais e os seus valores)
+  em quatro momentos:
+  </p>
+  <ol class="steps">
+    <li>Mesmo antes de o <code>main</code> chamar <code>printOrder</code>.</li>
+    <li>Dentro de <code>shippingFor</code>, mesmo antes do <code>return</code>.</li>
+    <li>De volta a <code>printOrder</code>, logo a seguir a <code>shippingFor</code> ter devolvido o valor.</li>
+    <li>Depois de <code>printOrder</code> terminar.</li>
+  </ol>
+  <p>E responde: no momento 2, quantas variáveis chamadas <code>total</code> existem?</p>
+  <details>
+    <summary>Ver a solução (só depois de desenhares)</summary>
+<pre class="out"><code>1) main
+
+2) shippingFor  total = 75.00          ← topo, a executar
+   printOrder   total = 75.00, shipping = ?
+   main
+
+3) printOrder   total = 75.00, shipping = 2.99
+   main
+
+4) main</code></pre>
+    <p>No momento 2 há <strong>duas</strong> variáveis <code>total</code>, uma em cada frame, com o mesmo valor por coincidência: o argumento foi copiado para o parâmetro.
+    No momento 3, o frame de <code>shippingFor</code> já não existe, e o seu <code>total</code> desapareceu com ele.</p>
+  </details>
+</div>
+
+<h2>4 · Os três erros que vais ver</h2>
+<p>Testados no JDK 25. Provoca cada um de propósito: ler erros é metade do trabalho.</p>
+<h3>Esquecer um <code>return</code> num caminho</h3>
+<p>Tira a última linha de <code>shippingFor</code> (<code>return new BigDecimal("4.99");</code>). Para um total de 20 €, nenhum <code>return</code> seria executado, e o compiler não deixa:</p>
+<pre class="err"><code>OrderSummary.java:14: error: missing return statement
+}
+^</code></pre>
+<h3>Usar uma variável fora do seu scope</h3>
+<p>No <code>main</code>, a seguir às chamadas, escreve <code>IO.println(shipping);</code>. A variável <code>shipping</code> vive no frame de <code>printOrder</code>, não no do <code>main</code>:</p>
+<pre class="err"><code>Scope.java:3: error: cannot find symbol
+    IO.println(shipping);
+               ^
+  symbol:   variable shipping
+  location: class Scope</code></pre>
+<h3>Passar um argumento do tipo errado</h3>
+<p>Chama <code>shippingFor("75.00")</code>, com uma <code>String</code>. A static typing (tipagem estática) da Lição 1 apanha o erro antes de o programa correr:</p>
+<pre class="err"><code>Args.java:2: error: method shippingFor in class Args cannot be applied to given types;
+    IO.println(shippingFor("75.00"));
+               ^
+  required: BigDecimal
+  found:    String
+  reason: argument mismatch; String cannot be converted to BigDecimal</code></pre>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0005-methods">
+  <li><label><input type="checkbox"><span>Escrevi <code>exercicios\0005\OrderSummary.java</code> e vi os quatro resumos numa só execução</span></label></li>
+  <li><label><input type="checkbox"><span>Desenhei no caderno a call stack nos quatro momentos <em>antes</em> de abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Provoquei os três erros (<code>missing return</code>, <code>cannot find symbol</code>, <code>argument mismatch</code>)</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong> feito (abaixo)</span></label></li>
+</ul>
+
+<div class="callout win">
+  <span class="label">Desafio · as prestações como um method</span>
+  <p>
+  Em <code>exercicios\0005\Installments.java</code>, transforma a tua allocation da Lição 4 num método
+  <code>void printInstallments(BigDecimal amount, int count)</code>. O <code>main</code> tem só três linhas, uma chamada por caso:
+  100,01 € em 3, 200,00 € em 3 e 0,05 € em 3. A saída tem de ser <em>caractere a caractere</em> esta (repara nos dois espaços no início das linhas de dentro):
+  </p>
+<pre class="out"><code>100.01 € in 3 installments:
+  Installment 1: 33.34 €
+  Installment 2: 33.34 €
+  Installment 3: 33.33 €
+  Sum: 100.01 €
+200.00 € in 3 installments:
+  Installment 1: 66.67 €
+  Installment 2: 66.67 €
+  Installment 3: 66.66 €
+  Sum: 200.00 €
+0.05 € in 3 installments:
+  Installment 1: 0.02 €
+  Installment 2: 0.02 €
+  Installment 3: 0.01 €
+  Sum: 0.05 €</code></pre>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me por escrito): numa loja online real, em que sítios chamarias <code>shippingFor</code>?
+  E se o marketing pedir "portes grátis acima de 120 € só na Black Friday", como mudarias a signature do método para a regra não ficar escrita à mão lá dentro?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Signature = nome + tipos dos parâmetros. O return type fica de fora (dev.java: Defining Methods).">
+  <p class="q">1. O que forma a signature de um método em Java?</p>
+  <div class="opts">
+    <button>O nome e os tipos dos parâmetros</button>
+    <button>O nome e o tipo do valor devolvido</button>
+    <button>O tipo devolvido e os parâmetros</button>
+    <button>O nome e os nomes dos parâmetros</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="return devolve o valor e o frame sai da stack; a execução continua no método que chamou, a seguir à chamada.">
+  <p class="q">2. O que acontece quando <code>shippingFor</code> executa <code>return</code>?</p>
+  <div class="opts">
+    <button>O frame sai da stack e volta a quem chamou</button>
+    <button>O programa inteiro termina naquele ponto</button>
+    <button>O método recomeça na primeira das linhas</button>
+    <button>O frame fica guardado para a próxima vez</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="shipping é local a printOrder: fora desse método não existe, e o compiler recusa (cannot find symbol).">
+  <p class="q">3. O <code>main</code> tenta imprimir <code>shipping</code>, declarada dentro de <code>printOrder</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Erro de compilação: cannot find symbol</button>
+    <button>Imprime o último valor que teve lá dentro</button>
+    <button>Imprime null, porque já não tem valor</button>
+    <button>Só dá erro quando o programa já corre</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Com a regra num só método, a mudança faz-se num só sítio e todos os que chamam ficam certos.">
+  <p class="q">4. O limite dos portes grátis passa de 100 € para 120 €. Com <code>shippingFor</code>, quantos sítios mudas?</p>
+  <div class="opts">
+    <button>Um só, dentro do próprio shippingFor</button>
+    <button>Um por cada sítio que chama o método</button>
+    <button>Nenhum, o Java ajusta isso sozinho</button>
+    <button>Dois: o shippingFor e o próprio main</button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://dev.java/learn/language/oop/classes-objects/defining-methods/">dev.java: Defining Methods</a> (~10 min).
+  Fala de classes, que ainda não vimos: lê pela parte das seis componentes de uma declaração, da signature e dos nomes. O <em>overloading</em> que lá aparece fica para a fase 2.
+  Para ires mais fundo na stack: <a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6">JVM Specification §2.6 Frames</a> (só os primeiros parágrafos).</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz, manda o teu desenho da call stack
+  (foto ou texto) e a resposta à pergunta de Produto, e deixa os ficheiros em <code>exercicios\0005\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0004-conditionals-e-loops.html">← Lição 4</a>
+    <a href="../reference/java-basico.html">Referência: Java básico</a>
+    <a href="0006-arrays-stack-e-heap.html">Lição 6 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

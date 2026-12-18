@@ -1,0 +1,23 @@
+# Teste da fase 2: 16,4/20. `static` e acesso postos em runtime, peso `null` por tratar, regra do Express copiada
+
+Teste da fase 2 (Lições 9–16) feito em 2026-12-17. Parte 1: quiz 13/14, drag and drop 5/7 (assumido que foi a 1.ª verificação), total 18/21 (critério 17). Código: a saída do `Main` está exata e os 2 testes de acesso passam, mas falha 1 dos 24 casos escondidos. A fase 2 fecha quando chegarem as 2 correções bloqueantes.
+
+**Evidence:**
+- **Quiz 8**: `static label()` no `Payment` e no `CardPayment`, `Payment p = new CardPayment(...)`, `p.label()` → escolheu "o object real". É o bug 3 da L15 (hiding). Um `static` não tem override: o javac escolhe-o pelo tipo declarado.
+- **Drag and drop**: `shipment.status = DELIVERED` com o field `private` → pôs "exception ao correr" (é `status has private access in Shipment`, erro do javac). No mesmo teste acertou o quiz 11 (`protected` a partir do `Main`) e o 12 (`private enum`): sabe a regra quando a pergunta é sobre acesso, mas falha quando o acesso aparece no meio de uma atribuição.
+- **Drag and drop**: `ship()` duas vezes → pôs "resultado errado" (é `IllegalStateException`). O cartão dizia "só aceita o estado CREATED", o que pode ser lido como um `return` silencioso. Foi reescrito com o verbo do cartão do Parcel ("recusa"). Ficou por perguntar como o leu. O `Main` dele faz isto mesmo e imprime a mensagem da exception.
+- **Sentido dos erros invertido**: na L15 e na revisão 1 punha coisas de runtime em compile time (`final pay()`, `divide`). Agora põe coisas do javac em runtime (`static`, `private`). Pode ser uma sobrecorreção depois da heurística "valor ou tipo?".
+- **Acertos nos pontos fracos**: quiz 1 (`equals(GiftCard)` com `Object a`, a superfície que estava planeada para a L17), quiz 3 (estado mudado antes de validar), cartão `final GiftCard card` reatribuído. No `Shipment`, cada transição valida antes de mudar o estado, por isso uma transição recusada deixa o estado igual. O `Parcel` arredonda antes de validar (0.0004 é recusado).
+- **Código**: `new Parcel("X", null)` → `NullPointerException` do `setScale`. O enunciado pedia `IllegalArgumentException: Weight must be positive`, e o peso `null` era o 1.º caso da lista de casos escondidos (5.ª evidência de "certo só nos casos do `main`"). O `Express` tem uma tabela própria (7.80 / 2.40 / 2 kg) em vez de derivar do `Standard`, por isso a regra "exatamente o dobro" não existe no código e se o `Standard` mudar, o `Express` fica errado sem ninguém dar por isso (1.ª evidência). Nits: tirou o `import java.math.BigDecimal;` do `Main` (compila na mesma, porque um compact source file importa o `java.base`); field `name` em cada object quando é constante; o "20" do Pickup aparece na mensagem e na constante.
+- **Explicações (3,0/4)**:
+  1. `final` vs immutable: no essencial, certa (o array `final` com os elementos a mudar). Imprecisões: "cria uma referência nova" (o que nasce é um object), "o final rebenta no javac" sem dizer que só a reatribuição é recusada, e "o tamanho não muda", que é verdade para qualquer array.
+  2. Overloading/overriding: certo (javac pelo tipo declarado, JVM pelo object real a subir a hierarquia), mas sem o exemplo pedido.
+  3. `status` `private`: razão técnica certa (contornar a validação das transições), mas sem a consequência de negócio e sem o exemplo da loja que a pergunta pedia.
+
+**Implications:**
+- Regra nova para compile time vs runtime, em forma de lista fechada: **a JVM só decide duas coisas: que override corre (instance method, pelo object real) e tudo o que depende de um valor. Tudo o resto (overload, `static`, acesso, `sealed`, `final` numa variável) já foi decidido ou recusado pelo javac.** Usá-la nos aquecimentos da L17 e da L19 em vez do `equals(GiftCard)`, que já acertou: `static` chamado por uma variável e acesso `private` numa atribuição.
+- JUnit na ponte: o caso do peso `null` é o exemplo perfeito de uma linha vermelha que teria aparecido antes da entrega.
+- Fase 13 (DRY): o `Express` com a tabela do `Standard` copiada serve de caso real.
+- Nas explicações, pede-se um exemplo de negócio e ele salta-o, apesar de vir de Produto, que devia ser o ponto forte. Na entrevista simulada do Marco 1, insistir no "e o que corre mal para a Rita?".
+
+**Atualização (2026-12-17):** o utilizador decidiu não fazer as 2 correções e avançar para a ponte. A fase 2 fica fechada com 16,4/20, e os dois pontos ficam em aberto noutros sítios: o peso `null` é o primeiro teste a vermelho na lição do JUnit (usar o `Parcel` dele), e o `Express` com a tabela copiada aparece resolvido no exercício de caderno da Lição 17 (`Express` com um `Standard` lá dentro) e volta na fase 13 (DRY).

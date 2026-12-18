@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 18 · JUnit: os testes do enunciado num clique</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 18 · ~35 min · Ponte: ferramentas mínimas · 2 de 4</p>
+  <h1>JUnit: os testes do enunciado num clique</h1>
+  <p class="subtitle">No fim, sabes escrever um <strong>unit test</strong> (teste unitário) com <code>assertEquals</code> e <code>assertThrows</code>, corrê-lo no IntelliJ
+  e ler a mensagem quando fica vermelho. A partir daqui, cada exercício traz os testes do enunciado: carregas num botão e sabes se cumpre <em>todos</em> os casos, e não só os do
+  <code>main</code>. Na Etapa B, cada <em>endpoint</em> da API de encomendas vai ter os seus testes, e numa entrevista júnior "como testaste isto?" é uma pergunta garantida.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="2" data-why="Um static não tem override, por isso não há nada para o @Override confirmar, e o javac recusa: static methods cannot be annotated with @Override (verificado no JDK 25). É o teste que podes fazer sozinho sempre que tiveres dúvidas: se o javac aceita o @Override, quem escolhe é a JVM, pelo object real; se recusa, quem escolhe é o javac, pelo tipo declarado.">
+  <p class="q">1. <code>TaxRule</code> tem <code>static BigDecimal rate()</code>. Em <code>ReducedTaxRule extends TaxRule</code> escreves outro <code>static BigDecimal rate()</code> e pões-lhe <code>@Override</code> por cima. O que acontece?</p>
+  <div class="opts">
+    <button>Compila, e a JVM passa a escolher pelo object real</button>
+    <button>Compila, mas o @Override é ignorado em silêncio</button>
+    <button>Não compila: um static não pode levar @Override</button>
+    <button>Compila, e lança exception quando o método corre</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="O acesso é decidido pelo javac: status has private access in Shipment. Não chega a haver programa para correr. Era o cartão do teste da fase 2 que puseste em exception: a JVM só decide duas coisas (que override corre e o que depende de valores), e o acesso não é nenhuma delas.">
+  <p class="q">2. No <code>Main</code>, escreves <code>shipment.status = ShipmentStatus.DELIVERED;</code>. O field <code>status</code> do <code>Shipment</code> é <code>private</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Compila, e lança IllegalAccessError quando a linha corre</button>
+    <button>Não compila: o javac recusa o acesso ao field private</button>
+    <button>Compila, e o status muda sem passar pelas transições</button>
+    <button>Compila só se o Main estiver no mesmo package do Shipment</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O array vive no heap. O method recebe uma cópia da reference (pass-by-value), mas a cópia aponta para o mesmo array, por isso a mudança vê-se do lado de quem chamou (Lição 6).">
+  <p class="q">3. <code>void reset(int[] quantities) { quantities[0] = 0; }</code>. No <code>main</code>: <code>int[] q = {3, 5}; reset(q); IO.println(q[0]);</code>. O que aparece?</p>
+  <div class="opts">
+    <button>0: o method mudou o mesmo array que o main vê</button>
+    <button>3: o method recebeu uma cópia do array inteiro</button>
+    <button>3: os arrays de int são passados sempre por valor</button>
+    <button>Não compila: um parâmetro array não pode ser mudado</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="Com HALF_EVEN, um empate (o 5 exato) arredonda para o vizinho par. Entre 2.34 e 2.35, o par é 2.34. Com HALF_UP seria 2.35. É o banker's rounding da Lição 3.">
+  <p class="q">4. <code>new BigDecimal("2.345").setScale(2, RoundingMode.HALF_EVEN)</code> dá:</p>
+  <div class="opts">
+    <button>2.35, porque o 5 arredonda sempre para cima</button>
+    <button>2.34, porque o empate vai para o dígito par</button>
+    <button>2.35, porque o dígito antes do 5 é ímpar</button>
+    <button>2.34, porque o HALF_EVEN corta as casas a mais</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: "certo só nos casos do <code>main</code>"</h2>
+<p>
+Ontem, o teu <code>OrderImport</code> passava no <code>Main</code> e dizia <code>Invalid price in row 0</code>. Como o <code>Main</code> nunca lançava aquela exception, nada no ecrã
+mostrava o erro. Foi a 6.ª vez que isto aconteceu (Lições 8, 10, 11 e 14, o teste da fase 2 com o peso <code>null</code>, e a Lição 17). O problema não é falta de cuidado: um
+<code>main</code> só mostra o que lá puseste, e és tu que tens de olhar para a saída e comparar.
+</p>
+<p>
+Um <strong>unit test</strong> (teste unitário) é um method que prepara um caso, chama o teu código e <strong>verifica sozinho</strong> o resultado. Não imprime nada para leres.
+Quando o resultado está errado, falha e diz-te o que esperava e o que recebeu. E os casos nunca saem do ficheiro: cada vez que mudas o código, correm todos outra vez, com um clique.
+O <strong>JUnit</strong> é a biblioteca que os encontra e corre. A versão atual é a 6 (6.1.3), que precisa de Java 17 ou superior
+(<a href="https://docs.junit.org/current/user-guide/">JUnit User Guide</a>).
+</p>
+
+<h2>Anatomia de um teste</h2>
+<p>Este é um dos testes que já vem no exercício, para o teu <code>Parcel</code> do teste da fase 2:</p>
+<pre><code class="language-java">import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class ParcelTest {
+
+    @Test
+    void roundsWeightToThreeDecimalsHalfUp() {
+        // arrange + act
+        Parcel parcel = new Parcel("P-1", new BigDecimal("1.2345"));
+
+        // assert
+        assertEquals(new BigDecimal("1.235"), parcel.weightKg());
+    }
+}</code></pre>
+<ul>
+  <li><strong><code>@Test</code></strong> é uma <strong>annotation</strong> (anotação): uma etiqueta que o JUnit procura. Cada method com ela é um teste. Não há <code>main</code>: o JUnit
+  chama-os por ti. A class e os methods não precisam de ser <code>public</code>, só não podem ser <code>private</code>
+  (<a href="https://docs.junit.org/6.1.3/writing-tests/test-classes-and-methods.html">Test Classes and Methods</a>).</li>
+  <li>Um teste tem três partes, <strong>arrange, act, assert</strong> (preparar, agir, verificar). Aqui, preparar e agir cabem na mesma linha.</li>
+  <li><strong><code>assertEquals(expected, actual)</code></strong>: primeiro o valor <strong>esperado</strong>, depois o que o teu código deu. É a convenção de todos os exemplos da
+  documentação (<a href="https://docs.junit.org/6.1.3/writing-tests/assertions.html">Assertions</a>). Se os trocares, o teste continua a funcionar, mas a mensagem de falha
+  mente: diz que esperava o valor errado.</li>
+  <li>O <strong><code>import static</code></strong> deixa-te escrever <code>assertEquals(...)</code> em vez de <code>Assertions.assertEquals(...)</code>. São <code>static</code> methods
+  da class <code>Assertions</code>.</li>
+  <li>O <code>assertEquals</code> compara com <code>equals</code>, por isso, com um <code>BigDecimal</code>, <strong>a scale conta</strong> (Lição 9): <code>1.235</code> e
+  <code>1.2350</code> não são iguais, e a mensagem seria <code>expected: &lt;1.2350&gt; but was: &lt;1.235&gt;</code>.</li>
+</ul>
+
+<h3>Testar uma exception: <code>assertThrows</code></h3>
+<pre><code class="language-java">@Test
+void rejectsNullWeight() {
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> new Parcel("P-3", null));
+
+    assertEquals("Weight must be positive", e.getMessage());
+}</code></pre>
+<p>
+O <code>() -&gt; new Parcel("P-3", null)</code> é uma <strong>lambda</strong> (expressão lambda). Por agora, basta isto: é um pedaço de código que <em>não corre ali</em>. É entregue
+ao <code>assertThrows</code>, que o corre dentro de um <code>try</code>/<code>catch</code> dele. As lambdas aprendem-se a fundo na fase 5. O <code>assertThrows</code> faz três
+coisas. Se a exception for do tipo pedido, <strong>devolve-a</strong>, e assim podes verificar a mensagem na linha seguinte. Se for de outro tipo, o teste falha. Se não for lançada
+exception nenhuma, o teste também falha, com <code>Expected java.lang.IllegalArgumentException to be thrown, but nothing was thrown.</code> (verificado no JUnit 6.1.3).
+</p>
+
+<h3>Por baixo do capô: quem corre os teus testes</h3>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  I["IntelliJ<br/>(ou consola)"] --> P["JUnit Platform<br/>(launcher)"]
+  P --> J["Jupiter<br/>(engine)"]
+  J -->|"por cada @Test"| N["new ParcelTest()<br/>+ chama o method"]
+  N --> R["✔ / ✘<br/>no relatório"]
+  classDef ide fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef ju fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class I ide
+  class P,J,N,R ju
+</pre>
+<figcaption>O IntelliJ não sabe correr testes sozinho: arranca o <strong>JUnit Platform</strong>, que procura as classes de teste e as entrega a um <strong>engine</strong>
+(motor). O <strong>Jupiter</strong> é o engine dos testes com <code>@Test</code>, e é por isso que o package se chama <code>org.junit.jupiter.api</code>, mesmo no JUnit 6.</figcaption>
+</figure>
+<p>
+Repara no 4.º passo. Por omissão, o JUnit "creates a new instance of each test class before executing each test method"
+(<a href="https://docs.junit.org/6.1.3/writing-tests/test-instance-lifecycle.html">Test Instance Lifecycle</a>). Cada teste começa com um object novo. Se um teste mudar um field,
+o seguinte não vê essa mudança. Assim, a ordem dos testes não importa, e um teste nunca falha por causa de outro.
+</p>
+
+<h3>Ao vivo: um teste a ficar vermelho</h3>
+<p>Isto é o que acontece quando corres o <code>rejectsNullWeight()</code> com o teu <code>Parcel</code> de hoje. A parte do JUnit está muito simplificada. Antes de cada clique, tenta
+adivinhar o passo seguinte. Com o foco na animação, as setas <kbd>←</kbd> <kbd>→</kbd> também avançam.</p>
+
+<div class="stack-sim code-wide">
+<pre><code class="language-java">// JUnit (very simplified)
+void runTest() {
+    ParcelTest test = new ParcelTest();
+    try {
+        test.rejectsNullWeight();
+        report("✔ rejectsNullWeight()");
+    } catch (Throwable failure) {
+        report("✘ rejectsNullWeight() " + failure.getMessage());
+    }
+}
+// ParcelTest
+void rejectsNullWeight() {
+    IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+            () -> new Parcel("P-3", null));
+    assertEquals("Weight must be positive", e.getMessage());
+}
+// Assertions.assertThrows (simplified)
+Throwable assertThrows(Class expected, Executable code) {
+    try {
+        code.execute();
+    } catch (Throwable actual) {
+        if (expected.isInstance(actual)) {
+            return actual;
+        }
+        throw new AssertionFailedError("Unexpected exception type thrown, ...");
+    }
+    throw new AssertionFailedError("... but nothing was thrown.");
+}
+// Parcel (your compact constructor)
+public Parcel {
+    if (id == null || id.trim().isEmpty()) { ... }
+    weightKg = weightKg.setScale(3, RoundingMode.HALF_UP);
+    if (weightKg.compareTo(BigDecimal.ZERO) <= 0) { ... }
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 3, "say": "O JUnit encontrou um method com <code>@Test</code>. Antes de o chamar, cria um <strong>object novo</strong> da class de teste. A seguir, chama o method do teste. Em que linha achas que paras?",
+    "stack": [ { "name": "JUnit.runTest()" } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest", "note": "acabado de criar" } ] },
+  { "line": 13, "say": "Linha 13, dentro do teu teste. Para chamar o <code>assertThrows</code>, a JVM avalia os argumentos. A lambda <strong>não corre aqui</strong>: vira um object (#2) que guarda o código da linha 14. Quem é que a vai correr?",
+    "stack": [ { "name": "JUnit.runTest()", "at": 5, "vars": [["test", "→ #1"]] },
+               { "name": "ParcelTest.rejectsNullWeight()", "vars": [["this", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest" },
+              { "id": "#2", "type": "Executable (a lambda)", "note": "() -> new Parcel(\"P-3\", null)" } ] },
+  { "line": 20, "say": "O <code>assertThrows</code> abre o <code>try</code> e corre a lambda com <code>code.execute()</code>. Quantos frames vai haver quando chegares ao constructor do <code>Parcel</code>?",
+    "stack": [ { "name": "JUnit.runTest()", "at": 5, "vars": [["test", "→ #1"]] },
+               { "name": "ParcelTest.rejectsNullWeight()", "at": 13, "vars": [["this", "→ #1"]] },
+               { "name": "Assertions.assertThrows()", "vars": [["expected", "IllegalArgumentException"], ["code", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest" },
+              { "id": "#2", "type": "Executable (a lambda)", "note": "() -> new Parcel(\"P-3\", null)" } ] },
+  { "line": 32, "say": "Cinco frames: JUnit, o teu teste, o <code>assertThrows</code>, a lambda e o constructor. O <code>id</code> passa na linha 31. Na linha 32, o <code>weightKg</code> é <code>null</code>. O que acontece quando a JVM tentar chamar <code>setScale</code>?",
+    "stack": [ { "name": "JUnit.runTest()", "at": 5, "vars": [["test", "→ #1"]] },
+               { "name": "ParcelTest.rejectsNullWeight()", "at": 13, "vars": [["this", "→ #1"]] },
+               { "name": "Assertions.assertThrows()", "at": 20, "vars": [["expected", "IllegalArgumentException"], ["code", "→ #2"]] },
+               { "name": "lambda (linha 14)" },
+               { "name": "Parcel.&lt;init&gt;", "vars": [["id", "\"P-3\""], ["weightKg", "null"]] } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest" },
+              { "id": "#2", "type": "Executable (a lambda)", "note": "() -> new Parcel(\"P-3\", null)" } ] },
+  { "line": 21, "say": "<code>NullPointerException</code>. O constructor e a lambda não a apanham, por isso os dois frames saem da stack. O <code>catch</code> do <code>assertThrows</code>, na linha 21, apanha-a. A seguir, a linha 22 pergunta: é uma <code>IllegalArgumentException</code>?",
+    "stack": [ { "name": "JUnit.runTest()", "at": 5, "vars": [["test", "→ #1"]] },
+               { "name": "ParcelTest.rejectsNullWeight()", "at": 13, "vars": [["this", "→ #1"]] },
+               { "name": "Assertions.assertThrows()", "vars": [["expected", "IllegalArgumentException"], ["actual", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest" },
+              { "id": "#2", "type": "Executable (a lambda)", "note": "() -> new Parcel(\"P-3\", null)" },
+              { "id": "#3", "type": "NullPointerException", "note": "Cannot invoke \"BigDecimal.setScale(...)\" because weightKg is null" } ] },
+  { "line": 25, "say": "Não é: uma <code>NullPointerException</code> não é uma <code>IllegalArgumentException</code>. Por isso, o <code>assertThrows</code> lança outra exception, uma <code>AssertionFailedError</code>. É assim que <strong>todos</strong> os asserts dizem \"falhou\". Quem a vai apanhar? A linha 15 chega a correr?",
+    "stack": [ { "name": "JUnit.runTest()", "at": 5, "vars": [["test", "→ #1"]] },
+               { "name": "ParcelTest.rejectsNullWeight()", "at": 13, "vars": [["this", "→ #1"]] },
+               { "name": "Assertions.assertThrows()", "vars": [["expected", "IllegalArgumentException"], ["actual", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest" },
+              { "id": "#3", "type": "NullPointerException" },
+              { "id": "#4", "type": "AssertionFailedError", "note": "expected: IllegalArgumentException but was: NullPointerException" } ] },
+  { "line": 8, "say": "O <code>assertThrows</code> e o teu teste saem da stack, e a linha 15 <strong>nunca corre</strong>: um teste acaba no primeiro assert que falha. O <code>catch</code> do JUnit apanha o erro e regista o teste a vermelho, com a mensagem. É o texto que vais ver no IntelliJ.",
+    "out": "✘ rejectsNullWeight() Unexpected exception type thrown, expected: <java.lang.IllegalArgumentException> but was: <java.lang.NullPointerException>",
+    "stack": [ { "name": "JUnit.runTest()", "vars": [["test", "→ #1"], ["failure", "→ #4"]] } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest" },
+              { "id": "#4", "type": "AssertionFailedError" } ] },
+  { "line": 3, "say": "O JUnit passa ao teste seguinte com um <code>new ParcelTest()</code> novo (#5). O #1 já não tem references: o garbage collector vai recolhê-lo. Um teste vermelho não afeta os outros, que correm na mesma.",
+    "stack": [ { "name": "JUnit.runTest()" } ],
+    "heap": [ { "id": "#1", "type": "ParcelTest", "gone": true, "note": "sem references" },
+              { "id": "#5", "type": "ParcelTest", "note": "para o próximo @Test" } ] }
+]
+</script>
+</div>
+
+<h2>Montar no IntelliJ (uma vez só)</h2>
+<p>
+A pasta <code>exercicios\0018\</code> já tem tudo, em duas pastas: <code>main\</code> com o código (o teu <code>Parcel</code>, sem o <code>package</code>, e o <code>Cart</code>,
+<code>CartLine</code> e <code>OrderImport</code> da Lição 17, já com o <code>i + 1</code>) e <code>test\</code> com o <code>ParcelTest</code>. Separar o código dos testes é o
+que o Maven faz (fase 6): os testes nunca entram no <code>.jar</code> que vai para produção. Os passos vêm da documentação da JetBrains
+(<a href="https://www.jetbrains.com/help/idea/testing.html">Testing</a>).
+</p>
+<ul class="checklist" data-key="0018-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>0017</code> saiu para <code>exercicios-passados</code>. Se ainda aparecer como Sources Root, desmarca-a: botão direito → <em>Mark Directory as</em> → <em>Unmark as Sources Root</em>.</span></label></li>
+  <li><label><input type="checkbox"><span><code>exercicios\0018\main</code>: botão direito → <em>Mark Directory as</em> → <em>Sources Root</em> (fica azul).</span></label></li>
+  <li><label><input type="checkbox"><span><code>exercicios\0018\test</code>: botão direito → <em>Mark Directory as</em> → <em>Test Sources Root</em> (fica verde).</span></label></li>
+  <li><label><input type="checkbox"><span><em>File</em> → <em>Project Structure</em> (<kbd>Ctrl+Alt+Shift+S</kbd>) → <em>Libraries</em> → <kbd>+</kbd> → <em>From Maven…</em> → escreve <code>org.junit.jupiter:junit-jupiter:6.1.3</code>, deixa <em>Transitive dependencies</em> ligado, OK, e escolhe o módulo <code>exercicios</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Abre o <code>ParcelTest</code>: os imports deixam de estar a vermelho.</span></label></li>
+</ul>
+<div class="callout win">
+  <span class="label">Se o IntelliJ der um erro de launcher</span>
+  <p>Se, ao correr, aparecer um erro com <code>junit-platform-launcher</code> ou com versões incompatíveis, junta uma 2.ª library da mesma forma:
+  <code>org.junit.platform:junit-platform-launcher:6.1.3</code>. Uma versão antiga do IntelliJ pode trazer um launcher mais velho do que o JUnit 6. Se isto te acontecer, diz-me.</p>
+</div>
+
+<h2>Exercício</h2>
+
+<h3>Parte 1: vermelho primeiro, depois verde</h3>
+<p>
+Clica no ▶ verde ao lado de <code>class ParcelTest</code> → <em>Run 'ParcelTest'</em>. Vais ver 3 testes verdes e 1 vermelho, o <code>rejectsNullWeight()</code>: é o caso do peso
+<code>null</code> que ficou por corrigir no teste da fase 2. Clica nele e lê a mensagem. Repara na linha <code>Caused by</code>, que te diz em que linha do <code>Parcel</code> rebentou.
+</p>
+<p>Depois, corrige o <code>Parcel</code> (em <code>main\</code>) para cumprir esta regra:</p>
+<ul>
+  <li>Um peso <code>null</code> faz o constructor lançar <code>IllegalArgumentException</code> com a mensagem <code>Weight must be positive</code>.</li>
+  <li>Se o id e o peso forem os dois inválidos, a mensagem é a do id (<code>Parcel id is required</code>), como já é hoje.</li>
+  <li>O resto não muda: o peso é arredondado a 3 casas com <code>HALF_UP</code> e, depois disso, tem de ser maior do que zero.</li>
+</ul>
+<p>Corre outra vez: os 4 testes têm de ficar verdes. <strong>Não mexas no <code>ParcelTest</code>.</strong></p>
+<p class="note inline">Porquê ver vermelho antes de corrigir? Um teste que nunca viste falhar pode não estar a testar nada: um assert esquecido, ou o method errado. O vermelho prova que
+o teste <em>consegue</em> apanhar o bug. É o primeiro passo do ciclo <strong>red, green, refactor</strong> do TDD (fase 6).</p>
+
+<h3>Parte 2: escreve tu os testes</h3>
+<p>
+Cria <code>test\OrderImportTest.java</code>, com os nomes de testes que quiseres. Tem de ter pelo menos três testes, um por cada caso:
+</p>
+<ol>
+  <li>A encomenda <code>{"SOCKS;3;4,50"}</code> dá um <code>Cart</code> cuja linha 0 tem preço unitário igual a <code>4.50</code>, com 2 casas.</li>
+  <li>A encomenda <code>{"MUG;1;7.50", "LAMP;1;4,5,0"}</code> faz o <code>toCart</code> lançar <code>IllegalArgumentException</code> com a mensagem exata
+  <code>Invalid price in row 2: 4,5,0</code>.</li>
+  <li>A encomenda <code>{"MUG;2;7.50", "mug;1;7.50"}</code> dá um <code>Cart</code> com uma só linha, com quantidade 3.</li>
+</ol>
+<p>Com o código atual, os três têm de ficar verdes. Depois, <strong>prova que eles apanham bugs</strong>:</p>
+<ul class="checklist" data-key="0018-mutantes">
+  <li><label><input type="checkbox"><span>No <code>OrderImport</code>, troca <code>(i + 1)</code> por <code>i</code> (o teu bug de ontem). Corre: o teste 2 fica vermelho. Repõe o <code>i + 1</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>No <code>OrderImport</code>, tira a troca da vírgula pelo ponto. Corre: o teste 1 fica vermelho. Repõe.</span></label></li>
+  <li><label><input type="checkbox"><span>No <code>Cart.add</code>, troca o <code>equals</code> por <code>==</code> (o bug 1 da Lição 17). Corre: o teste 3 fica vermelho. Repõe.</span></label></li>
+  <li><label><input type="checkbox"><span>Tudo reposto, tudo verde.</span></label></li>
+</ul>
+<p>
+Na revisão, eu corro os teus testes contra o código certo (tudo verde) e contra cada uma destas três versões partidas: cada versão tem de pôr pelo menos um teste a vermelho.
+Esta técnica de estragar o código de propósito para ver se os testes reparam chama-se <strong>mutation testing</strong> (testes de mutação). Há ferramentas que a fazem sozinhas,
+como o <a href="https://pitest.org/">PIT</a>.
+</p>
+
+<h3>Desafio: as fronteiras do <code>Cart</code></h3>
+<p>
+O <code>Cart</code> tem um máximo de 20 linhas. Cria <code>test\CartTest.java</code> com testes para estes três comportamentos:
+</p>
+<ul>
+  <li>Cabem 20 produtos diferentes: depois de 20 <code>add</code> com SKU diferentes, o <code>size()</code> é 20.</li>
+  <li>O 21.º produto diferente faz o <code>add</code> lançar <code>IllegalStateException</code> com a mensagem <code>Cart is full</code>, e o <code>size()</code> continua 20.</li>
+  <li>Com o carrinho cheio, um <code>add</code> de um SKU que já lá está continua a funcionar: as unidades somam-se à linha desse SKU.</li>
+</ul>
+<p>
+Na revisão, corro os teus testes contra o <code>Cart</code> certo (tudo verde) e contra três <code>Cart</code> partidos: um que recusa já o 20.º produto, outro que não verifica o
+limite (rebenta com outra exception) e outro com <code>==</code> em vez de <code>equals</code>. Cada um tem de pôr pelo menos um dos teus testes a vermelho. É aqui que se escondem
+os bugs de <strong>off-by-one</strong> (erro de um a mais ou a menos), como o teu <code>row 0</code>: testa sempre os dois lados da fronteira, o último que cabe e o primeiro que não cabe.
+</p>
+
+<h2>Quiz final</h2>
+<div class="quiz" data-correct="3" data-why="O assertEquals usa equals, e o equals do BigDecimal compara valor e scale. 4.5 tem scale 1 e 4.50 tem scale 2. A mensagem seria expected: <4.5> but was: <4.50> (verificado). Por isso o enunciado diz 'com 2 casas'.">
+  <p class="q">1. O teu código devolve <code>new BigDecimal("4.50")</code> e o teste faz <code>assertEquals(new BigDecimal("4.5"), price)</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Verde: o assertEquals compara só o valor numérico</button>
+    <button>Verde: o JUnit tira os zeros à direita antes de comparar</button>
+    <button>Não compila: o assertEquals não aceita um BigDecimal</button>
+    <button>Vermelho: o equals do BigDecimal também compara a scale</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um teste só falha se um assert falhar ou se sair uma exception. Sem assert, um resultado errado passa em verde. Foi por isso que, na Parte 2, partiste o código de propósito: um teste que nunca viste vermelho pode não estar a verificar nada.">
+  <p class="q">2. Um teste chama <code>OrderImport.toCart(rows)</code> e não tem nenhum assert. O <code>toCart</code> tem um bug e devolve o carrinho com uma linha a menos. O teste fica:</p>
+  <div class="opts">
+    <button>Verde: sem assert, só uma exception o faria falhar</button>
+    <button>Vermelho: o JUnit compara com o resultado da última vez</button>
+    <button>Vermelho: um teste sem assert falha sempre no JUnit 6</button>
+    <button>Ignorado: o JUnit não corre um teste que não tem assert</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="O assertThrows só passa se a lambda lançar uma exception do tipo pedido. Se não sair nenhuma, falha com: Expected java.lang.IllegalArgumentException to be thrown, but nothing was thrown. (verificado no JUnit 6.1.3).">
+  <p class="q">3. <code>assertThrows(IllegalArgumentException.class, () -&gt; new Parcel("P-9", new BigDecimal("2.000")))</code>, com um peso válido. O que acontece?</p>
+  <div class="opts">
+    <button>Verde: o Parcel foi criado sem erro nenhum</button>
+    <button>Verde: o assertThrows só verifica o tipo pedido</button>
+    <button>Vermelho: esperava uma exception, e não saiu nenhuma</button>
+    <button>Não compila: a lambda não lança essa exception</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="Por omissão, o JUnit cria um object novo da class de teste antes de cada method @Test. O field cart volta a ser um Cart vazio em cada teste, por isso a ordem não importa e um teste não estraga o outro.">
+  <p class="q">4. A class de teste tem um field <code>Cart cart = new Cart();</code>. O teste A faz <code>cart.add("MUG", 1, ...)</code>. O teste B verifica que <code>cart.size()</code> é 0. Se o A correr primeiro, o B fica:</p>
+  <div class="opts">
+    <button>Vermelho: o field cart ainda tem a caneca do teste A</button>
+    <button>Verde: cada teste recebe um object novo da class de teste</button>
+    <button>Vermelho: os fields são proibidos numa class de teste</button>
+    <button>Verde: o JUnit apaga todos os fields no fim de cada teste</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Os argumentos estão trocados. O teste falha na mesma (os valores são diferentes), mas a mensagem diz expected: <Invalid price in row 0: …> but was: <Invalid price in row 1: …>, ou seja, apresenta o valor errado como esperado. Quem lê a mensagem corrige para o lado errado. A ordem é (expected, actual).">
+  <p class="q">5. Escreveste <code>assertEquals(e.getMessage(), "Invalid price in row 1: abc")</code>, e o código dá <code>row 0</code>. Qual é o problema?</p>
+  <div class="opts">
+    <button>Falha, mas a mensagem troca o esperado com o obtido</button>
+    <button>Passa a verde, porque as duas Strings são parecidas</button>
+    <button>Não compila, porque o expected tem de ser uma constante</button>
+    <button>Nenhum: a ordem dos argumentos do assertEquals é livre</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="Os off-by-one vivem na fronteira. Com limite 20, o último que cabe é o 20.º e o primeiro que não cabe é o 21.º. Um bug de '>' em vez de '>=' só aparece aí. Testar com 5 ou 100 nunca o mostra.">
+  <p class="q">6. O <code>Cart</code> aceita no máximo 20 linhas. Que par de casos apanha um bug de off-by-one?</p>
+  <div class="opts">
+    <button>5 produtos que cabem e 100 produtos que não cabem</button>
+    <button>1 produto que cabe e 0 produtos, o carrinho vazio</button>
+    <button>20 produtos que cabem e o 21.º, que já não cabe</button>
+    <button>10 produtos que cabem e 30 produtos, que não cabem</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (responde-me em 2 ou 3 frases): o teu <code>row 0</code> de ontem chega a produção. O marketplace manda uma encomenda com o preço da 2.ª linha
+ilegível, e a mensagem diz <code>row 1</code>. Quem lê esta mensagem, o que faz de errado por causa dela, e o que acontece à encomenda da Rita?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.junit.org/6.1.3/writing-tests/assertions.html">JUnit User Guide: Assertions</a> e
+  <a href="https://docs.junit.org/6.1.3/writing-tests/test-instance-lifecycle.html">Test Instance Lifecycle</a> (~10 min no total, com exemplos curtos). No IntelliJ:
+  <a href="https://www.jetbrains.com/help/idea/junit.html">Get started with JUnit</a>, que mostra o <kbd>Ctrl+Shift+T</kbd> para saltar entre a class e o teste dela.
+  Resumo para consulta: <a href="../reference/ferramentas.html#junit">Referência: ferramentas → JUnit</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro, incluindo a montagem no IntelliJ, se alguma coisa não bater certo. Quando acabares, diz-me o resultado do
+  aquecimento e do quiz, se os 4 testes do <code>Parcel</code> ficaram verdes, se cada versão partida pôs um teste a vermelho, e a resposta à pergunta de Produto. Deixa os ficheiros
+  em <code>exercicios\0018\</code>: eu corro o resto. A seguir vem o Git, a 3.ª ferramenta da ponte.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0017-debugger-parar-inspecionar-avancar.html">← Lição 17: debugger</a>
+    <a href="../reference/ferramentas.html#junit">Referência: ferramentas</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

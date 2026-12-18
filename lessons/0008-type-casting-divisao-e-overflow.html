@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 8 · Quando os números mentem: type casting, divisão inteira e overflow</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/expr-sim.js" defer></script>
+<script src="../assets/bits.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 8 · ~30 min · Fundamentos · última lição da fase 1</p>
+  <h1>Quando os números mentem: type casting, divisão inteira e overflow</h1>
+  <p class="subtitle">No fim, sabes porque é que <code>7 / 2</code> dá <code>3</code>, porque é que somar faturação em <code>int</code> pode dar um número negativo sem nenhum erro, e como transformar o texto de um formulário num número sem rebentar.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="trim() devolve uma String nova, mas ninguém a guardou: s continua a ser &quot; ab &quot;, com 4 caracteres. Revisão da Lição 7.">
+  <p class="q">Depois de <code>String s = " ab "; s.trim();</code>, quanto vale <code>s.length()</code>?</p>
+  <div class="opts">
+    <button><code>4</code></button>
+    <button><code>2</code></button>
+    <button><code>3</code></button>
+    <button><code>0</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="10 / 3 = 3,333… não tem representação decimal exata. Sem scale e rounding mode, o divide lança ArithmeticException. Revisão da Lição 3.">
+  <p class="q">O que acontece com <code>new BigDecimal("10.00").divide(new BigDecimal("3"))</code>?</p>
+  <div class="opts">
+    <button>Lança uma <code>ArithmeticException</code> ao correr</button>
+    <button>Devolve <code>3.33</code>, arredondado sozinho</button>
+    <button>Devolve <code>3</code>, cortando as casas todas</button>
+    <button>Dá um erro de compilação nessa linha</button>
+  </div>
+</div>
+
+<h2>O problema: o Java não te avisa</h2>
+<p>
+Até aqui, quando algo corria mal, havia um erro: de compilação, ou uma exception ao correr. Nesta lição vês três situações em que o Java
+<strong>calcula um valor errado em silêncio</strong>. São das piores num backend: ninguém repara até o relatório do fim do mês estar errado.
+Todas vêm do mesmo sítio: cada tipo numérico tem limites, e passar um valor de um tipo para outro tem regras.
+</p>
+
+<h2>1 · Widening e narrowing: mudar de tipo</h2>
+<p>
+Os tipos numéricos têm tamanhos diferentes: um <code>int</code> ocupa 32 bits, um <code>long</code> 64 bits, um <code>double</code> 64 bits com casas decimais
+(<a href="https://dev.java/learn/language/constructs/basics/primitive-types/">dev.java: Primitive Types</a>). Passar um valor de um para outro chama-se <strong>conversion</strong> (conversão):
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  i["int"] -- "widening: automático" --> l["long"]
+  l -- "widening: automático" --> d["double"]
+  d -. "narrowing: (int) obrigatório" .-> i
+</pre>
+<figcaption>Para um tipo "maior" o Java converte sozinho. Para um "menor" obriga-te a escrever um <strong>cast</strong> (conversão explícita), porque podes perder informação.</figcaption>
+</figure>
+
+<pre><code class="language-java">int quantity = 3;
+long big = quantity;          // widening: automatic, nothing is lost
+double price = 9.99;
+int cut = (int) price;        // narrowing: you must write the cast → 9</code></pre>
+<p>
+A especificação é clara sobre o risco: "A narrowing primitive conversion may lose information about the overall magnitude of a numeric value, and may also lose precision and range"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.3">JLS §5.1.3</a>). Repara: <code>(int) 9.99</code> dá <code>9</code>, não <code>10</code>. O cast <strong>corta</strong> as casas,
+não arredonda (testado no JDK 25). O cast é tu a dizer ao compiler "eu sei que posso perder informação, assumo a responsabilidade".
+</p>
+
+<h2>2 · Divisão inteira: <code>7 / 2</code> é <code>3</code></h2>
+<p>
+Quando os dois lados de <code>/</code> são inteiros, o resultado é inteiro: "Integer division rounds toward 0"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.17.2">JLS §15.17.2</a>). O resto perde-se. Para o recuperar, existe o operador <code>%</code>
+(<strong>remainder</strong>, resto): <code>7 % 3</code> é <code>1</code>.
+</p>
+<p>Se precisas de casas decimais, convertes um dos lados <em>antes</em> de dividir. E aqui a ordem importa. Prevê cada passo antes de clicar:</p>
+
+<div class="expr-sim">
+<script type="application/json">
+{ "context": "// two ways to write the same cast",
+  "steps": [
+  { "expr": "(double) <span class=\"n\">7</span> / <span class=\"n\">2</span>",
+    "say": "O cast <code>(double)</code> tem <strong>precedence</strong> (precedência) maior do que <code>/</code>: aplica-se só ao número logo a seguir. Qual é o primeiro passo?" },
+  { "expr": "<mark>(double) <span class=\"n\">7</span></mark> / <span class=\"n\">2</span>",
+    "say": "Primeiro o cast: o <code>7</code> passa a <code>7.0</code>.", "type": "double" },
+  { "expr": "<mark><span class=\"n\">7.0</span> / <span class=\"n\">2</span></mark>",
+    "say": "double / int: o Java promove o <code>2</code> a <code>2.0</code> (widening automático) e faz uma divisão com casas decimais.", "type": "double" },
+  { "expr": "<span class=\"n\">3.5</span>",
+    "say": "<code>3.5</code>. Agora a versão com parênteses, que parece igual mas não é.", "type": "double" },
+  { "expr": "(double) (<span class=\"n\">7</span> / <span class=\"n\">2</span>)",
+    "say": "Os parênteses obrigam a dividir primeiro. Prevê: que tipo de divisão é <code>7 / 2</code>?" },
+  { "expr": "(double) <mark>(<span class=\"n\">7</span> / <span class=\"n\">2</span>)</mark>",
+    "say": "int / int: divisão inteira. Dá <code>3</code>. O <code>.5</code> perdeu-se <em>aqui</em>.", "type": "int" },
+  { "expr": "<mark>(double) <span class=\"n\">3</span></mark>",
+    "say": "O cast chega tarde: converte o <code>3</code> em <code>3.0</code>, mas a informação já não existe.", "type": "double" },
+  { "expr": "<span class=\"n\">3.0</span>",
+    "say": "<code>3.0</code>. Regra: o cast tem de acontecer <em>antes</em> da operação que perde informação.", "type": "double" }
+] }
+</script>
+</div>
+
+<div class="callout">
+  <span class="label">E o dinheiro?</span>
+  <p>
+  Para dinheiro continuas a usar <code>BigDecimal</code> (Lição 2), nunca <code>double</code>. A divisão inteira importa para <strong>contagens</strong>: caixas, páginas, lotes, prestações.
+  Por exemplo, numa API que devolve 20 encomendas por página, quantas páginas há para 45 encomendas? <code>45 / 20</code> dá <code>2</code>, mas são precisas <code>3</code>.
+  </p>
+</div>
+
+<h2 id="tamanhos">3 · De quanto até quanto: o tamanho de cada tipo</h2>
+<p>
+Cada tipo inteiro é uma fila de <strong>bits</strong> (dígitos binários, 0 ou 1) de tamanho fixo. Com <em>n</em> bits há 2<sup>n</sup> combinações possíveis, e o Java reparte-as
+ao meio: metade para os negativos, metade para o zero e os positivos. Por isso o máximo é sempre "um a menos" do que o mínimo, em valor absoluto.
+Mexe num <code>byte</code>, o tipo mais pequeno, com 8 bits. Clica nos bits, usa <strong>+1</strong> e <strong>−1</strong>, e carrega em <strong>MAX</strong> e depois em <strong>+1</strong>:
+</p>
+
+<div class="bits" data-bits="8" data-type="byte" data-value="5"></div>
+
+<p class="note inline">Cada bit tem um peso: 1, 2, 4, 8, 16, 32, 64. O bit da esquerda (tracejado) é o do sinal e vale −128. O valor é a soma dos pesos dos bits ligados.
+Exemplo: <code>10000101</code> = −128 + 4 + 1 = <code>−123</code>. É o <strong>two's complement</strong> (complemento para dois) que viste na animação do overflow; o <code>int</code> é igual, só que com 32 bits.</p>
+
+<p>A regra geral: com <em>n</em> bits, vais de <strong>−2<sup>n−1</sup></strong> até <strong>2<sup>n−1</sup> − 1</strong>. Os valores exatos, tirados do JDK 25 (<code>Integer.MAX_VALUE</code>, <code>Long.MIN_VALUE</code>, …) e definidos em
+<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.2.1">JLS §4.2.1</a>:</p>
+
+<table>
+  <tr><th>Tipo</th><th>Bits</th><th>De</th><th>Até</th><th>Num backend, usas para…</th></tr>
+  <tr><td><code>byte</code></td><td>8</td><td>−128</td><td>127</td><td>dados binários (ficheiros, imagens). Quase nunca para números de negócio.</td></tr>
+  <tr><td><code>short</code></td><td>16</td><td>−32 768</td><td>32 767</td><td>raramente. Poupa memória, mas o risco de overflow não compensa.</td></tr>
+  <tr><td><code>int</code></td><td>32</td><td style="white-space:nowrap">−2 147 483 648</td><td style="white-space:nowrap">2 147 483 647</td><td>quantidades, contagens, páginas, idades. <strong>O tipo por omissão.</strong> (≈ 2,1 mil milhões)</td></tr>
+  <tr><td><code>long</code></td><td>64</td><td>−9 223 372 036 854 775 808</td><td>9 223 372 036 854 775 807</td><td>IDs da base de dados, tempo em milissegundos, dinheiro em cêntimos, totais que crescem. (≈ 9,2 triliões)</td></tr>
+  <tr><td><code>char</code></td><td>16</td><td>0</td><td>65 535</td><td>um caractere (<code>'A'</code> é o número 65). Sem negativos.</td></tr>
+</table>
+
+<h3>Em euros, para teres uma ideia</h3>
+<p>Se guardares dinheiro em cêntimos (como o Stripe, na secção seguinte):</p>
+<ul>
+  <li><code>int</code>: no máximo <strong>21 474 836,47 €</strong>. Cerca de 21 milhões. Uma loja média passa isto na faturação de um ano.</li>
+  <li><code>long</code>: no máximo <strong>92 233 720 368 547 758,07 €</strong>. Cerca de 92 mil biliões de euros, mais do que todo o dinheiro do mundo. Não acaba.</li>
+</ul>
+<p class="note inline">Valores calculados no JDK 25 com <code>BigDecimal.valueOf(Integer.MAX_VALUE, 2)</code> e <code>BigDecimal.valueOf(Long.MAX_VALUE, 2)</code>.</p>
+
+<h3>O exemplo que todos os backends usam: o tempo</h3>
+<p>
+<code>System.currentTimeMillis()</code> devolve os milissegundos desde 1 de janeiro de 1970 (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/System.html#currentTimeMillis()">Javadoc</a>).
+Devolve um <code>long</code>, e não um <code>int</code>, por uma razão simples: um <code>int</code> de milissegundos esgota-se em <strong>24,8 dias</strong>. O <code>long</code> chega para cerca de 292 milhões de anos.
+</p>
+<pre><code class="language-java">long now = System.currentTimeMillis();   // 1796577239337 (when tested)
+int broken = (int) now;                  // 1280909610: only the last 32 bits survive</code></pre>
+
+<h3>Uma armadilha: o <code>L</code> no fim</h3>
+<p>Um número escrito no código (um <strong>literal</strong>) é <code>int</code> por omissão. Se não couber num <code>int</code>, nem compila, mesmo que a variável seja <code>long</code>:</p>
+<pre><code class="language-java">long a = 3_000_000_000;    // error: integer number too large
+long b = 3_000_000_000L;   // OK: the L says "this literal is a long"</code></pre>
+<p class="note inline">Testado no JDK 25. Usa sempre <code>L</code> maiúsculo: o <code>l</code> minúsculo confunde-se com o algarismo <code>1</code>. Os <code>_</code> são só para leres melhor; o Java ignora-os.</p>
+
+<h3>E os números com casas decimais?</h3>
+<p>
+<code>float</code> (32 bits) e <code>double</code> (64 bits) vão muito mais longe (o <code>double</code> chega a ≈ 1,8 × 10<sup>308</sup>), mas pagam isso com <strong>precision</strong> (precisão):
+guardam cerca de 7 e 16 algarismos significativos, respetivamente, e não conseguem representar exatamente valores como <code>0.1</code>. <code>0.1 + 0.2</code> dá <code>0.30000000000000004</code> (testado).
+Foi por isso que, na <a href="0002-dinheiro-com-bigdecimal.html">Lição 2</a>, o dinheiro passou para <code>BigDecimal</code>, que não tem limite de tamanho nem perde casas.
+</p>
+
+<h2>4 · Overflow: somar e ficar negativo</h2>
+<p>
+Muitos sistemas de pagamento guardam dinheiro como um número inteiro de cêntimos. O Stripe, por exemplo: "The Stripe API expects currency values using the given denomination's smallest unit represented without decimals"
+(<a href="https://docs.stripe.com/currencies">Stripe: Currencies</a>), ou seja, <code>1099</code> para 10,99. Agora imagina somar a faturação de três dias, em cêntimos, num <code>int</code>:
+</p>
+<pre><code class="language-java">int total = 900_000_000 + 800_000_000 + 700_000_000;   // 24 million euros, in cents
+IO.println(total);</code></pre>
+<pre class="out"><code>-1894967296</code></pre>
+<p>
+Sem exception, sem aviso: "The integer operators do not indicate overflow or underflow in any way"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.2.2">JLS §4.2.2</a>). O maior <code>int</code> é <code>2147483647</code> (<code>Integer.MAX_VALUE</code>),
+cerca de 21 milhões de euros em cêntimos. Uma loja média chega lá num ano. O que acontece por baixo:
+</p>
+
+<div class="expr-sim">
+<script type="application/json">
+{ "context": "// an int is 32 bits; the first bit is the sign (0 = positive, 1 = negative)",
+  "steps": [
+  { "expr": "<span class=\"n\">2147483647</span> + <span class=\"n\">1</span>",
+    "say": "O maior <code>int</code> mais um. Prevê o resultado antes de avançar." },
+  { "expr": "<mark><span class=\"v\">0</span>1111111 11111111 11111111 11111111</mark>\n+                                    1",
+    "say": "Em binário, o <code>MAX_VALUE</code> é um 0 (o bit do sinal: positivo) seguido de 31 uns. Somar 1 funciona como numa conta de somar à mão: vai um, vai um, vai um…",
+    "type": "int" },
+  { "expr": "<mark><span class=\"v\">1</span>0000000 00000000 00000000 00000000</mark>",
+    "say": "O «e vai um» chega ao bit do sinal e muda-o para 1. Para o Java, o primeiro bit a 1 quer dizer <strong>negativo</strong>. Não há um 33.º bit para onde transbordar.",
+    "type": "int" },
+  { "expr": "<span class=\"n\">-2147483648</span>",
+    "say": "<code>Integer.MAX_VALUE + 1</code> dá <code>Integer.MIN_VALUE</code> (testado no JDK 25). Chama-se <strong>overflow</strong> (transbordo): o valor dá a volta, como um conta-quilómetros antigo. Esta representação dos negativos chama-se <strong>two's complement</strong> (complemento para dois).",
+    "type": "int" }
+] }
+</script>
+</div>
+
+<p>Duas defesas, as duas testadas no JDK 25:</p>
+<pre><code class="language-java">long total = 0;                       // 64 bits: about 92 quadrillion euros, in cents
+total += 900_000_000;                 // int → long: widening, automatic
+
+int checked = Math.addExact(1_700_000_000, 700_000_000);
+// → ArithmeticException: integer overflow (fails loudly instead of lying)</code></pre>
+<p class="note inline">Cuidado: <code>long wrong = 900_000_000 + 800_000_000 + 700_000_000;</code> continua errado (<code>-1894967296</code>). A conta é feita em <code>int</code> e só o resultado,
+já estragado, é convertido para <code>long</code>. É o mesmo erro do <code>(double) (7 / 2)</code>: converter depois da operação que perde informação.</p>
+
+<h2>5 · Texto que chega de fora: <code>Integer.parseInt</code></h2>
+<p>
+Num backend, quase tudo chega como texto: o campo "quantidade" de um formulário, um parâmetro do URL <code>?page=2</code>, uma coluna de um CSV.
+Um cast não transforma texto em número (<code>(int) "3"</code> nem compila). Para isso existe <code>Integer.parseInt</code>, que lança <code>NumberFormatException</code>
+"if the string does not contain a parsable integer"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html#parseInt(java.lang.String)">Javadoc Integer.parseInt</a>):
+</p>
+<pre><code class="language-java">Integer.parseInt("3");          // 3
+Integer.parseInt(" 3");         // NumberFormatException: For input string: " 3"
+Integer.parseInt("3.5");        // NumberFormatException: For input string: "3.5"
+Integer.parseInt(" 3 ".trim()); // 3: clean the text first (Lesson 7)</code></pre>
+<p>
+Repara que um espaço basta para rebentar. É por isso que a Lição 7 interessava: <code>trim()</code> antes de converter. Mais à frente, o Spring faz esta conversão por ti
+nos parâmetros de um endpoint, e devolve um erro 400 ao cliente quando o texto não é um número. Agora sabes o que ele faz por baixo.
+</p>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0008-casting">
+  <li><label><input type="checkbox"><span>Corri <code>(double) 7 / 2</code> e <code>(double) (7 / 2)</code> e expliquei a diferença em voz alta</span></label></li>
+  <li><label><input type="checkbox"><span>Provoquei o overflow com <code>Integer.MAX_VALUE + 1</code> e depois a exception com <code>Math.addExact</code></span></label></li>
+  <li><label><input type="checkbox"><span>Provoquei uma <code>NumberFormatException</code> e li o stack trace até ao meu ficheiro</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0008\Boxes.java</code> com o comparador a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: <code>exercicios\0008\Revenue.java</code> com o comparador a dizer ✓</span></label></li>
+</ul>
+
+<h3>Exercício · quantas caixas para esta encomenda?</h3>
+<p>
+O armazém mete no máximo 3 artigos por caixa. As quantidades chegam do formulário de checkout como texto, às vezes com espaços.
+Em <code>exercicios\0008\Boxes.java</code>, escreve <code>int boxesFor(int items, int perBox)</code> usando <code>/</code> e <code>%</code> (sem <code>double</code>).
+O <code>main</code> converte cada entrada deste array e imprime o resultado:
+</p>
+<pre><code class="language-java">String[] typed = { "7", " 6 ", "0", "13" };</code></pre>
+<div class="output-check">
+<pre class="out"><code>7 items -> 3 boxes
+6 items -> 2 boxes
+0 items -> 0 boxes
+13 items -> 5 boxes</code></pre>
+</div>
+
+<div class="callout win">
+  <span class="label">Desafio · a faturação que ficou negativa</span>
+  <p>Em <code>exercicios\0008\Revenue.java</code>, a faturação diária chega em cêntimos:</p>
+<pre><code class="language-java">int[] dailyCents = { 900_000_000, 800_000_000, 700_000_000 };</code></pre>
+  <p>
+  Num só <code>for</code>, soma os valores para uma variável <code>int</code> e, ao mesmo tempo, para uma <code>long</code>. Depois converte o total certo para euros com
+  <code>BigDecimal.valueOf(longTotal, 2)</code> (o <code>2</code> diz "os dois últimos dígitos são casas decimais"). A saída tem de ser exatamente:
+  </p>
+  <div class="output-check">
+<pre class="out"><code>int total: -1894967296
+long total: 2400000000
+In euros: 24000000.00 €</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): o Stripe guarda valores em cêntimos, como números inteiros, e não com casas decimais. Que vantagens vês nisso para um sistema
+  de pagamentos? E que problema aparece com moedas como o iene japonês, que não tem cêntimos?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="int / int é divisão inteira: 45 / 20 dá 2 e o resto (5) perde-se. São precisas 3 páginas.">
+  <p class="q">1. Uma API mostra 20 encomendas por página. Quanto dá <code>45 / 20</code> em Java?</p>
+  <div class="opts">
+    <button><code>2</code></button>
+    <button><code>3</code></button>
+    <button><code>2.25</code></button>
+    <button><code>2.0</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O cast para int corta as casas decimais (arredonda em direção a zero); não arredonda para o mais próximo.">
+  <p class="q">2. Quanto vale <code>(int) 9.99</code>?</p>
+  <div class="opts">
+    <button><code>9</code></button>
+    <button><code>10</code></button>
+    <button><code>9.9</code></button>
+    <button><code>9.0</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Os parênteses obrigam a fazer 7 / 2 primeiro, em int (dá 3). O cast só depois converte 3 em 3.0.">
+  <p class="q">3. Quanto vale <code>(double) (7 / 2)</code>?</p>
+  <div class="opts">
+    <button><code>3.0</code></button>
+    <button><code>3.5</code></button>
+    <button><code>3</code></button>
+    <button><code>4.0</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="JLS §4.2.2: os operadores de inteiros não sinalizam overflow. O valor dá a volta e fica negativo. Math.addExact é que lança exception.">
+  <p class="q">4. Somar dois <code>int</code> cujo resultado passa de <code>Integer.MAX_VALUE</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Dá um valor errado, sem nenhum aviso</button>
+    <button>Lança uma exception ao correr a soma</button>
+    <button>O resultado passa sozinho para long</button>
+    <button>O compiler recusa compilar essa soma</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="parseInt não aceita espaços: &quot; 3&quot; lança NumberFormatException. Limpa primeiro com trim().">
+  <p class="q">5. O que acontece com <code>Integer.parseInt(" 3")</code>?</p>
+  <div class="opts">
+    <button>Lança <code>NumberFormatException</code> ao correr</button>
+    <button>Devolve <code>3</code>, ignorando o espaço</button>
+    <button>Devolve <code>0</code>, porque não percebe</button>
+    <button>Dá um erro de compilação nessa linha</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Um literal é int por omissão, e 3 mil milhões passa do máximo do int (2 147 483 647). O compiler recusa; com o sufixo L, compila.">
+  <p class="q">6. O que acontece com <code>long views = 3_000_000_000;</code>?</p>
+  <div class="opts">
+    <button>Não compila: o literal é grande demais</button>
+    <button>Compila e guarda os 3 mil milhões</button>
+    <button>Compila, mas o valor fica negativo</button>
+    <button>Lança uma exception ao correr a linha</button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.2">JLS §5.1.2 e §5.1.3</a> (~10 min): as listas exatas de widening e narrowing.
+  É a especificação oficial, mais seca do que um tutorial, mas é a fonte que um sénior consulta. Lê só as listas e o primeiro parágrafo de cada secção; os exemplos de
+  <code>float</code> podes saltar. Para os tipos em si: <a href="https://dev.java/learn/language/constructs/basics/primitive-types/">dev.java: Creating Primitive Type Variables</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">A seguir: teste da fase 1</span>
+  <p>Esta é a última lição da fase 1. A próxima sessão é o <strong>teste de fase</strong> (~45 min): um quiz misturado de tudo, um pequeno programa de negócio escrito de raiz
+  sem consultar nada, e explicar 2–3 conceitos por palavras tuas. Não precisas de te preparar: o teste também serve para fixar.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz e a resposta à pergunta de Produto,
+  confirma o ✓ do comparador e deixa os ficheiros em <code>exercicios\0008\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0007-strings-concatenacao-e-codigos-promocionais.html">← Lição 7</a>
+    <a href="../reference/java-basico.html#casting">Referência: casting e limites</a>
+    <a href="../tests/0001-teste-fase-1.html">Teste da fase 1 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

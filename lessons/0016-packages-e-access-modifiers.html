@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 16 · Packages e access modifiers: a loja sai da pasta única</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/access-map.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 16 · ~45 min · Orientação a objetos · fase 2</p>
+  <h1>Packages e access modifiers: a loja sai da pasta única</h1>
+  <p class="subtitle">No fim, sabes arrumar o código da loja em <strong>packages</strong>, dar a cada class e a cada method o acesso mínimo de que precisa, e ler os erros de acesso do <code>javac</code>. É a forma que o código vai ter no Spring (fase 9): cada class num package, e o compiler a garantir quem pode chamar o quê.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="super(...) chama o constructor da superclass, que acaba primeiro: há um só object, com o mesmo this. super.summary() chama a versão do method que está na superclass, para lhe acrescentares texto. Lição 14.">
+  <p class="q">1. No constructor do <code>CardPayment</code> escreves <code>super(amount)</code>; no <code>summary()</code>, <code>super.summary()</code>. O que faz cada um?</p>
+  <div class="opts">
+    <button>super(...) corre o constructor de cima; super.x() corre o method de cima</button>
+    <button>Os dois chamam o constructor de cima, só que em momentos diferentes</button>
+    <button>super(...) cria um segundo object Payment novo e super.x() chama esse object</button>
+    <button>super.x() só pode ser usado dentro do constructor, logo depois do super(...)</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Ser VIP é um estado que muda, e a class de um object fica fixa desde o new. Com uma subclass, quando o João deixasse de ser VIP teria de ser recriado como outro object. Um field (um boolean, ou um enum de níveis) muda quando o negócio quiser. Composition, Lição 14.">
+  <p class="q">2. Um cliente VIP tem 10 % de desconto e deixa de ser VIP se passar um ano sem comprar. <code>VipCustomer extends Customer</code>, ou um field?</p>
+  <div class="opts">
+    <button>Um field: um object nunca muda de class depois de criado</button>
+    <button>Uma subclass: o VIP é um cliente, logo passa o teste</button>
+    <button>Uma subclass, e quando deixar de ser VIP faz-se um cast</button>
+    <button>Um enum com uma constante por cliente, VIP ou não VIP</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Só o validate() é escolhido pela JVM: o final fixa o checkout() (nenhuma subclass o reescreve), mas lá dentro this.validate() depende do object. Os outros três são do javac: o constructor e o line são overloads, gravados no bytecode pelos tipos declarados; e um override que estreita o acesso nem compila. Reforço da Lição 15: a pergunta não é quando acontece, é quem escolheu.">
+  <p class="q">3. Qual destas escolhas é feita pela JVM, ao correr, e não pelo javac?</p>
+  <div class="opts">
+    <button>O validate() chamado dentro de um final checkout()</button>
+    <button>O constructor de new BigDecimal(price), price double</button>
+    <button>Qual dos dois line corre, com p declarado Payment</button>
+    <button>Recusar um override que estreita o acesso do method</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um ficheiro só com void main() importa sozinho tudo o que o módulo java.base exporta (java.math incluído). Uma class normal só recebe o java.lang. Foi o cannot find symbol da Lição 10. Hoje vês o que é um módulo e o que faz um import.">
+  <p class="q">4. Na Lição 10, o <code>GiftCard.java</code> (com <code>public class GiftCard</code>) deu <code>cannot find symbol: class BigDecimal</code>, mas o <code>Main.java</code> só com <code>void main()</code> usava o <code>BigDecimal</code> sem import. Porquê?</p>
+  <div class="opts">
+    <button>Só os compact source files importam o java.base sozinhos</button>
+    <button>O BigDecimal só se pode usar no void main()</button>
+    <button>O Main.java compilou primeiro e importou para os outros</button>
+    <button>Faltava o java.lang, que só o Main importa sozinho</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: o <code>protected</code> que não protegia</h2>
+<p>
+Na <a href="0014-inheritance-e-abstract-class.html">Lição 14</a>, o <code>authorize()</code> ficou <code>protected</code> para que só o <code>pay()</code> o chamasse: é o <code>pay()</code> que garante que
+um pagamento não é cobrado duas vezes. E deixei um aviso: "Enquanto tens tudo na mesma pasta, o <code>Main</code> também o vê." Com as classes da Lição 14, na mesma pasta, isto compila:
+</p>
+<pre><code class="language-java">void main() {
+    GiftCard card = new GiftCard("XMAS-001", new BigDecimal("30.00"));
+    Payment payment = new GiftCardPayment(new BigDecimal("12.5"), card);
+    payment.authorize();          // protected... and it compiles
+    payment.authorize();
+    IO.println(card.getBalance() + " | paid " + payment.isPaid());
+}</code></pre>
+<pre class="out"><code>5.00 | paid false</code></pre>
+<p>
+Dois descontos de 12,50 € no cartão da Rita, e o pagamento continua "por pagar". O <code>final pay()</code> não serviu de nada, porque o <code>Main</code> passou ao lado dele. Nesta lição
+vês porque é que o <code>protected</code> deixou, e como fazer o compiler recusar esta linha: <code>authorize() has protected access in Payment</code>.
+</p>
+
+<h2>1 · Um package é um nome e uma pasta</h2>
+<p>
+Um <strong>package</strong> (pacote) é "a grouping of related types providing access protection and name space management"
+(<a href="https://docs.oracle.com/javase/tutorial/java/package/packages.html">Java Tutorials: Creating and Using Packages</a>). Faz duas coisas: dá um apelido aos nomes
+(<em>namespace</em>, espaço de nomes) e traça uma fronteira de acesso. Declara-se na primeira linha do ficheiro, e o ficheiro vive na pasta com o mesmo caminho:
+</p>
+<pre><code class="language-java">// file: shop/payments/Payment.java
+package shop.payments;
+
+import java.math.BigDecimal;
+
+public abstract class Payment { ... }</code></pre>
+<p>
+O nome completo da class passa a ser <code>shop.payments.Payment</code>: o <strong>fully qualified name</strong> (nome totalmente qualificado). Pode haver um <code>Payment</code>
+noutro package sem conflito, como há um <code>java.util.Date</code> e um <code>java.sql.Date</code>. A convenção para os nomes:
+"Package names are written in all lower case to avoid conflict with the names of classes or interfaces", e "Companies use their reversed Internet domain name to begin their package
+names" (<a href="https://docs.oracle.com/javase/tutorial/java/package/namingpkgs.html">Naming a Package</a>). Numa empresa com o domínio <code>loja.pt</code>, o package ficava
+<code>pt.loja.payments</code>. Aqui uso só <code>shop.</code> para os nomes caberem no ecrã.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["shop/payments/<br/>Payment.java"] -->|"javac -d out"| B["out/shop/payments/<br/>Payment.class"]
+  B -->|"java -cp out"| C["JVM carrega<br/>shop.payments.Payment"]
+  classDef src fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef run fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class A,B src
+  class C run
+</pre>
+<figcaption>O nome do package é também um caminho de pastas, no código-fonte e no <code>.class</code>. A JVM procura <code>shop.payments.Payment</code> em <code>shop/payments/Payment.class</code>, dentro das pastas do <strong>classpath</strong> (a lista de pastas e <code>.jar</code> onde procura classes).</figcaption>
+</figure>
+
+<h3>O package onde estiveste até hoje</h3>
+<p>
+Todos os teus exercícios estão no <strong>unnamed package</strong> (package sem nome, também chamado <em>default package</em>): ficheiros sem a linha <code>package</code>. A especificação
+diz para que serve: "Unnamed packages are provided by the Java SE Platform principally for convenience when developing small or temporary applications or when just beginning
+development" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-7.html#jls-7.4.2">JLS §7.4.2</a>). A documentação do Spring Boot é mais direta: "The use of the
+“default package” is generally discouraged and should be avoided" (<a href="https://docs.spring.io/spring-boot/reference/using/structuring-your-code.html">Structuring Your Code</a>).
+Há duas razões práticas:
+</p>
+<ul>
+  <li><strong>Nenhuma class de um package com nome consegue usar uma class do unnamed package.</strong> Testei: um <code>shop.Uses</code> que chama um <code>Helper</code> sem package dá
+  <code>cannot find symbol</code>, e não há import que o resolva.</li>
+  <li>Um ficheiro só com <code>void main()</code> (um <strong>compact source file</strong>, ficheiro-fonte compacto) não aceita package nenhum:
+  <code>compact source file should not have package declaration</code>. A class que o compiler cria para ele fica sempre no unnamed package
+  (<a href="https://openjdk.org/jeps/512">JEP 512</a>).</li>
+</ul>
+<p>Por isso, num projeto Spring Boot, o ponto de entrada é uma class explícita num package. Este é o exemplo da documentação do Spring Boot, sem os imports; a página põe-no em
+<code>com.example.myapplication</code>, o package de topo do projeto ("We generally recommend that you locate your main application class in a root package above other classes"):</p>
+<pre><code class="language-java">package com.example.myapplication;
+
+@SpringBootApplication
+public class MyApplication {
+
+    public static void main(String[] args) {
+        SpringApplication.run(MyApplication.class, args);
+    }
+}</code></pre>
+<p>
+O <code>void main()</code> que tens usado é a versão curta disto. Na forma clássica, o <code>main</code> é <code>static</code> (a JVM chama-o sem criar object nenhum; Lição 11) e
+recebe os argumentos da linha de comandos em <code>String[] args</code>. Nos exercícios continuas a usar o <code>void main()</code>, mas no unnamed package, na raiz da pasta.
+</p>
+
+<h2>2 · Como o Java encontra as classes (e o que não compila)</h2>
+<p>
+O <code>java Main.java</code> que usas desde a Lição 10 (<a href="https://openjdk.org/jeps/458">JEP 458</a>) lê o <code>import shop.payments.Payment;</code> e procura o ficheiro em
+<code>shop/payments/Payment.java</code>, a partir da pasta do <code>Main.java</code>. Se o ficheiro estiver na pasta errada, falha logo:
+</p>
+<pre class="err wide"><code>Main.java:1: error: package shop.payments does not exist
+import shop.payments.Payment;
+                    ^</code></pre>
+<p>
+Há uma armadilha: o launcher compila <strong>só as classes de que o programa precisa</strong>, quando precisa. Testei com um <code>GiftCardPayment</code> com um erro que o <code>Main</code>
+não usava: o <code>java Main.java</code> correu sem queixas. Para compilar tudo, usa o <code>javac</code> com todos os ficheiros, para uma pasta à parte. No PowerShell, na pasta do exercício:
+</p>
+<pre><code class="language-bash">javac -d out Main.java shop\payments\*.java shop\giftcards\*.java
+java -cp out Main</code></pre>
+<p>
+O <code>javac -d out</code> cria em <code>out</code> a mesma árvore de pastas, com os <code>.class</code>. O <code>java -cp out Main</code> corre a partir daí: <code>-cp</code> é o classpath.
+Se um <code>.class</code> estiver fora do sítio, o programa compila mas rebenta ao correr, quando a JVM procura a class:
+</p>
+<pre class="err wide"><code>Exception in thread "main" java.lang.NoClassDefFoundError: shop/payments/Payment
+Caused by: java.lang.ClassNotFoundException: shop.payments.Payment</code></pre>
+<p class="note inline">Um <code>.jar</code> é esta árvore <code>out</code> dentro de um zip. Vais construí-lo com o Maven na fase 6. Quando acabares, apaga a pasta <code>out</code>.</p>
+
+<h2>3 · <code>import</code>: um atalho para o nome, nada mais</h2>
+<pre><code class="language-java">import shop.payments.Payment;      // single-type import: one class
+import shop.giftcards.*;           // on-demand import: every class of shop.giftcards
+
+shop.payments.CardPayment card = ...;   // no import: the fully qualified name</code></pre>
+<ul>
+  <li>Um <code>import</code> não copia código para o teu ficheiro (não é o <code>#include</code> do C). Só te deixa escrever <code>Payment</code> em vez de <code>shop.payments.Payment</code>.
+  No bytecode fica sempre o nome completo.</li>
+  <li>O <code>java.lang</code> (<code>String</code>, <code>Math</code>, <code>IO</code>) vem sempre: "Every compilation unit implicitly imports every public class or interface declared in the
+  predefined package java.lang" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-7.html#jls-7.3">JLS §7.3</a>).</li>
+  <li>Um compact source file recebe mais: "all the public top level classes and interfaces of the packages exported by the module java.base, as if the declaration
+  <code>import module java.base;</code> appeared at the beginning" (a mesma secção). Era a pergunta 4 do aquecimento. A linha <code>import module java.base;</code> também funciona numa class
+  normal desde o JDK 25 (<a href="https://openjdk.org/jeps/511">JEP 511</a>); o módulo vem na secção 7.</li>
+  <li>Dois imports com o mesmo nome simples não compilam:
+  <code>a type with the same simple name is already defined by the single-type-import of Date</code>. Importa um e escreve o outro por extenso (<code>java.sql.Date</code>).</li>
+</ul>
+<div class="callout">
+  <span class="label">Os packages não são uma árvore</span>
+  <p>Parecem pastas dentro de pastas, mas para o Java <code>shop</code> e <code>shop.payments</code> são dois packages sem relação nenhuma. A hierarquia dos nomes "is intended to be
+  convenient for organizing related packages in a conventional manner, but has no significance in itself"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-7.html#jls-7.1">JLS §7.1</a>). Duas consequências: <code>import shop.*;</code> não traz
+  <code>shop.payments.Payment</code>; e um <code>shop.payments.internal</code> não vê o que é package-private em <code>shop.payments</code> (o termo vem já a seguir).</p>
+</div>
+
+<h2>4 · Os quatro níveis de acesso</h2>
+<p>
+Cada class, constructor, method e field tem um <strong>access modifier</strong> (modificador de acesso). Já conheces três. O quarto é não escrever nada, e chama-se
+<strong>package-private</strong> (privado do package, ou <em>package access</em>). A tabela dos Java Tutorials
+(<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/accesscontrol.html">Controlling Access to Members of a Class</a>), com a mensagem que o <code>javac</code> dá quando o acesso
+falha (todas confirmadas no JDK 25):
+</p>
+<table>
+  <tr><th>Modifier</th><th>Class</th><th>Package</th><th>Subclass</th><th>World</th><th>Erro fora do alcance</th></tr>
+  <tr><td><code>public</code></td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>nenhum</td></tr>
+  <tr><td><code>protected</code></td><td>✓</td><td>✓</td><td>✓</td><td>✗</td><td><code>authorize() has protected access in Payment</code></td></tr>
+  <tr><td>sem modifier</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td><td><code>redeem(BigDecimal) is not public in GiftCard; cannot be accessed from outside package</code></td></tr>
+  <tr><td><code>private</code></td><td>✓</td><td>✗</td><td>✗</td><td>✗</td><td><code>paid has private access in Payment</code></td></tr>
+</table>
+<p>
+Lê a tabela da direita para a esquerda: cada linha abre um pouco mais do que a de baixo. A coluna "Subclass" quer dizer uma subclass <em>noutro</em> package. E repara na linha do
+<code>protected</code>: abre ao package inteiro, e não só às subclasses. É a resposta ao problema do início. O <code>Main</code> e o <code>Payment</code> estavam ambos no unnamed package,
+por isso o <code>Main</code> via o <code>authorize()</code>.
+</p>
+<p>Experimenta. Escolhe um modifier para o <code>fee()</code> do <code>Payment</code>, prevê em que classes compila uma chamada a <code>fee()</code>, e só depois verifica. Faz os quatro.</p>
+
+<div class="access-map">
+<script type="application/json">
+{
+  "member": "fee()",
+  "owner": "Payment",
+  "decl": "{mod}BigDecimal fee() { ... }",
+  "start": "protected",
+  "packages": [
+    { "name": "shop.payments", "classes": [
+      { "name": "Payment", "role": "owner" },
+      { "name": "CardPayment", "role": "sub" },
+      { "name": "Masking" } ] },
+    { "name": "shop.giftcards", "classes": [
+      { "name": "GiftCardPayment", "role": "sub" },
+      { "name": "GiftCard" } ] },
+    { "name": "(unnamed)", "classes": [
+      { "name": "Main" } ] }
+  ]
+}
+</script>
+</div>
+
+<ul>
+  <li>Uma class de topo só pode ser <code>public</code> ou package-private. <code>private class Masking</code> dá <code>modifier private not allowed here</code>. Cada ficheiro tem no máximo uma
+  class <code>public</code>, com o nome do ficheiro.</li>
+  <li>Num package-private, o erro fala em "not public", e não em "package-private": <code>Masking is not public in shop.payments; cannot be accessed from outside package</code>.</li>
+  <li>Um method <code>private</code>, ou sem modifier visto de outro package, nem sequer passa para a subclass: "Members of a class that are declared private are not inherited by
+  subclasses of that class" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.2">JLS §8.2</a>). Se a subclass o chamar, o erro é
+  <code>cannot find symbol</code>, como se o method não existisse. (Na Lição 14 eu tinha escrito que um field <code>private</code> era herdado; já corrigi. Com rigor: cada
+  <code>CardPayment</code> tem o seu <code>paid</code> guardado no object, mas o nome não é herdado. Para um field, o <code>javac</code> diz <code>paid has private access in Payment</code>.)</li>
+  <li>O <code>private</code> fecha ao nível da <strong>class de topo</strong>, e não da class onde está escrito
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-6.html#jls-6.6.1">JLS §6.6.1</a>). Foi a descoberta da Lição 10: num compact source file, o <code>main</code> e as
+  classes escritas lá dentro são todos a mesma class de topo, e o <code>private</code> não fechava nada. Com um ficheiro por class, fecha.</li>
+</ul>
+
+<details>
+  <summary>Para ir mais fundo: o <code>protected</code> noutro package só vale para o próprio object</summary>
+  <p>Uma subclass noutro package usa um member <code>protected</code> herdado nos seus objects (no <code>this</code>, com <code>super</code>), e não num <code>Payment</code> qualquer. "A protected
+  member or constructor of an object may be accessed from outside the package in which it is declared only by code that is responsible for the implementation of that object"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-6.html#jls-6.6.2">JLS §6.6.2</a>). No <code>shop.giftcards.GiftCardPayment</code>:</p>
+<pre><code class="language-java">String tryOther(Payment other) {
+    return other.authorize();     // another Payment: not this object's implementation
+}</code></pre>
+<pre class="err wide"><code>GiftCardPayment.java:9: error: authorize() has protected access in Payment
+    String tryOther(Payment other) { return other.authorize(); }
+                                                 ^</code></pre>
+  <p>Faz sentido: o <code>GiftCardPayment</code> é responsável pela sua implementação, não pela de um cartão de crédito. No <code>access-map</code> acima, "subclass ✓" quer dizer isto:
+  chamar o <code>fee()</code> do próprio object.</p>
+</details>
+
+<h2>5 · Escolher o acesso mínimo</h2>
+<p>
+A regra dos Java Tutorials: "Use the most restrictive access level that makes sense for a particular member. Use <code>private</code> unless you have a good reason not to." O
+<em>Effective Java</em> (Item 15, "Minimize the accessibility of classes and members") dá a razão: tudo o que é <code>public</code> ou <code>protected</code> passa a ser uma promessa a
+quem está fora, que tens de manter enquanto o código existir. O que é <code>private</code> ou package-private podes mudar amanhã, sem partir ninguém.
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  Q["Quem precisa<br/>deste member?"] --> A["só a própria class"] --> P1["private"]
+  Q --> B["classes do<br/>mesmo package"] --> P2["sem modifier"]
+  Q --> C["subclasses<br/>noutro package"] --> P3["protected"]
+  Q --> D["qualquer código,<br/>em qualquer package"] --> P4["public<br/>(uma promessa)"]
+  classDef ok fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  classDef warn fill:#3a2e1f,stroke:#ffb86c,color:#f8f8f2
+  class P1,P2 ok
+  class P3,P4 warn
+</pre>
+<figcaption>Começa por cima e só desces quando alguém precisa mesmo. Verde: podes mudar sem avisar ninguém. Laranja: faz parte do contrato com quem está fora do package.</figcaption>
+</figure>
+<p>
+O package-private é o modifier mais subestimado. Com ele, uma regra de negócio passa a ser verificada pelo compiler. Exemplo da loja: se o <code>redeem</code> do <code>GiftCard</code> não
+tiver modifier, e o <code>GiftCard</code> e o <code>GiftCardPayment</code> estiverem os dois em <code>shop.giftcards</code>, então <strong>só um pagamento consegue descontar saldo</strong>.
+Nenhum programador, noutro package, consegue tirar dinheiro de um cartão-presente sem passar pelo <code>pay()</code>. Não é preciso documentação nem code review para isto: não compila.
+</p>
+<div class="callout">
+  <span class="label">Porque é que isto importa no backend: package by feature</span>
+  <p>Há duas formas de arrumar um projeto. <strong>Por camada</strong>: um package <code>controllers</code>, outro <code>services</code>, outro <code>repositories</code>. Aí, o service das
+  encomendas e o repository das encomendas estão em packages diferentes, e tudo tem de ser <code>public</code>. <strong>Por funcionalidade</strong> (<em>package by feature</em>): um package
+  <code>order</code> com o controller, o service e o repository das encomendas, e outro <code>customer</code>. É o exemplo da
+  <a href="https://docs.spring.io/spring-boot/reference/using/structuring-your-code.html">documentação do Spring Boot</a>, e deixa-te esconder o que é só da funcionalidade com
+  package-private. Vais decidir isto no projeto da loja, na fase 9.</p>
+</div>
+
+<h2>6 · Nested classes: uma class dentro de outra</h2>
+<p>
+Uma <strong>nested class</strong> (classe aninhada) é declarada dentro de outra. "Nested classes are divided into two categories: non-static and static"
+(<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/nested.html">Java Tutorials: Nested Classes</a>). A diferença está num object escondido:
+</p>
+<pre><code class="language-java">package shop.orders;
+
+import java.math.BigDecimal;
+
+public class Order {
+    private final String id;
+
+    public Order(String id) {
+        this.id = id;
+    }
+
+    // static nested: no Order object needed
+    public record Line(String sku, int quantity, BigDecimal unitPrice) { }
+
+    // inner class: every Note belongs to one Order
+    public class Note {
+        private final String text;
+
+        public Note(String text) {
+            this.text = text;
+        }
+
+        public String show() {
+            return id + ": " + text;      // reads Order's private id
+        }
+    }
+}</code></pre>
+<ul>
+  <li><strong>Static nested class</strong> (classe aninhada estática): é uma class normal, só que o nome é <code>Order.Line</code>. Cria-se com <code>new Order.Line(...)</code>, sem
+  <code>Order</code> nenhum. Um record ou um enum aninhado é sempre <code>static</code>, mesmo sem a palavra
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.1.1.4">JLS §8.1.1.4</a>). Se tentar ler o <code>id</code>, não compila:
+  <code>non-static variable id cannot be referenced from a static context</code>, o mesmo erro do <code>static</code> da Lição 11.</li>
+  <li><strong>Inner class</strong> (classe interna): "a nested class that is not explicitly or implicitly static"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.1.3">JLS §8.1.3</a>). Cada <code>Note</code> pertence a um <code>Order</code>, e por isso lê o
+  <code>id</code> dele, mesmo <code>private</code>. Cria-se a partir de um object: <code>order.new Note("gift wrap")</code>.</li>
+</ul>
+<p>Por baixo, o <code>javac</code> faz de cada uma um <code>.class</code> à parte (<code>Order$Line.class</code>, <code>Order$Note.class</code>). O <code>javap -p</code> mostra o que acrescentou ao <code>Note</code>:</p>
+<pre class="out wide"><code>public class shop.orders.Order$Note {
+  private final java.lang.String text;
+  final shop.orders.Order this$0;
+  public shop.orders.Order$Note(shop.orders.Order, java.lang.String);
+  public java.lang.String show();
+}</code></pre>
+<p>
+Um field <code>this$0</code> que não escreveste, e um constructor com um parâmetro <code>Order</code> a mais. A inner class é uma class normal com uma reference escondida para o
+object de fora. Vê o que isso faz no heap, a prever cada passo:
+</p>
+
+<div class="stack-sim">
+<pre><code class="language-java">void main() {
+    Order order = new Order("A-1001");
+    Order.Note note = order.new Note("gift wrap");
+    Order.Line line = new Order.Line("TSHIRT", 2, new BigDecimal("12.50"));
+    IO.println(note.show());
+    order = null;
+    IO.println(note.show());
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 2, "stack": [ { "name": "main", "vars": [["order", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "Order", "note": "id = \"A-1001\"" } ],
+   "say": "O <code>new</code> cria o <code>Order</code> #1. Prevê: para criar o <code>Note</code>, na linha 3, o Java precisa do <code>order</code>?" },
+ { "line": 3, "stack": [ { "name": "main", "vars": [["order", "→ #1"], ["note", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "Order", "note": "id = \"A-1001\"" },
+            { "id": "#2", "type": "Order$Note", "note": "text = \"gift wrap\" · <strong>this$0 → #1</strong>" } ],
+   "say": "Precisa. Uma inner class só nasce a partir de um object de fora: <code>order.new Note(...)</code>. O <code>javac</code> passa o <code>order</code> ao constructor como argumento escondido, e o <code>Note</code> guarda-o no <code>this$0</code>. Prevê: e o <code>Line</code>?" },
+ { "line": 4, "stack": [ { "name": "main", "vars": [["order", "→ #1"], ["note", "→ #2"], ["line", "→ #3"]] } ],
+   "heap": [ { "id": "#1", "type": "Order", "note": "id = \"A-1001\"" },
+            { "id": "#2", "type": "Order$Note", "note": "text = \"gift wrap\" · this$0 → #1" },
+            { "id": "#3", "type": "Order$Line", "note": "sku = \"TSHIRT\" · quantity = 2 · unitPrice → #4" },
+            { "id": "#4", "type": "BigDecimal", "note": "<code>12.50</code>" } ],
+   "say": "O <code>Line</code> é um record aninhado, logo <code>static</code>: cria-se com <code>new Order.Line(...)</code>, sem <code>Order</code> nenhum, e não guarda nada que aponte para fora." },
+ { "line": 5, "stack": [ { "name": "main", "vars": [["order", "→ #1"], ["note", "→ #2"], ["line", "→ #3"]] } ],
+   "heap": [ { "id": "#1", "type": "Order", "note": "id = \"A-1001\"" },
+            { "id": "#2", "type": "Order$Note", "note": "text = \"gift wrap\" · this$0 → #1" },
+            { "id": "#3", "type": "Order$Line", "note": "sku = \"TSHIRT\" · quantity = 2 · unitPrice → #4" },
+            { "id": "#4", "type": "BigDecimal", "note": "<code>12.50</code>" } ],
+   "out": "A-1001: gift wrap",
+   "say": "O <code>show()</code> lê o <code>id</code> do <code>Order</code> através do <code>this$0</code>. Prevê: depois de <code>order = null</code>, o #1 deixa de existir?" },
+ { "line": 6, "stack": [ { "name": "main", "vars": [["order", "null"], ["note", "→ #2"], ["line", "→ #3"]] } ],
+   "heap": [ { "id": "#1", "type": "Order", "note": "id = \"A-1001\" · o <code>main</code> já não aponta para mim, mas o #2 aponta" },
+            { "id": "#2", "type": "Order$Note", "note": "text = \"gift wrap\" · this$0 → #1" },
+            { "id": "#3", "type": "Order$Line", "note": "sku = \"TSHIRT\" · quantity = 2 · unitPrice → #4" },
+            { "id": "#4", "type": "BigDecimal", "note": "<code>12.50</code>" } ],
+   "say": "Não. A variável <code>order</code> deixou de apontar para o #1, mas o <code>Note</code> continua a apontar. Um object vive enquanto houver um caminho de references até ele; o garbage collector (fase 3) só apaga o que ninguém alcança." },
+ { "line": 7, "stack": [ { "name": "main", "vars": [["order", "null"], ["note", "→ #2"], ["line", "→ #3"]] } ],
+   "heap": [ { "id": "#1", "type": "Order", "note": "id = \"A-1001\": vivo por causa do #2" },
+            { "id": "#2", "type": "Order$Note", "note": "text = \"gift wrap\" · this$0 → #1" },
+            { "id": "#3", "type": "Order$Line", "note": "sku = \"TSHIRT\" · quantity = 2 · unitPrice → #4" },
+            { "id": "#4", "type": "BigDecimal", "note": "<code>12.50</code>" } ],
+   "out": "A-1001: gift wrap",
+   "say": "Funciona: o <code>Order</code> continua no heap. Imagina uma cache que guarda notas durante horas: cada uma prende a sua encomenda inteira, com tudo o que ela aponta. É a fuga de memória de que o <em>Effective Java</em> avisa no Item 24." }
+]
+</script>
+</div>
+
+<div class="callout">
+  <span class="label">A regra</span>
+  <p>Se a nested class não precisa do object de fora, declara-a <code>static</code> (<em>Effective Java</em>, Item 24: "Favor static member classes over nonstatic"). No backend, as
+  nested classes que mais vais ver são static: records aninhados para os dados de uma resposta da API (<code>OrderResponse.Line</code>, fase 9) e o Builder (fase 14). Há ainda as
+  <em>local classes</em> (declaradas dentro de um method) e as <em>anonymous classes</em> (sem nome): estas chegam na fase 5, antes das lambdas.</p>
+</div>
+
+<h2>7 · Modules, em leve</h2>
+<p>
+Um package junta classes; um <strong>module</strong> (módulo) junta packages. Os modules existem desde o Java 9 (<a href="https://openjdk.org/jeps/261">JEP 261</a>). Um module tem um
+nome, diz de que outros modules precisa (<code>requires</code>) e que packages abre ao exterior (<code>exports</code>), num ficheiro <code>module-info.java</code>:
+</p>
+<pre><code class="language-java">module shop {
+    requires java.sql;          // needs this module
+    exports shop.payments;      // other modules can use this package
+                                // shop.giftcards isn't exported: hidden, even what is public
+}</code></pre>
+<p>
+A mudança grande: com modules, <code>public</code> deixa de querer dizer "todos". Uma class <code>public</code> num package que não é exportado fica invisível fora do module. O próprio
+JDK está dividido assim: o <code>java --list-modules</code> lista 70 modules no JDK 25 que tens instalado, e o <code>java.base</code> exporta o <code>java.lang</code>, o
+<code>java.util</code> e o <code>java.math</code>. Lá dentro há packages que não exporta, com classes <code>public</code>:
+</p>
+<pre class="err wide"><code>Peek.java:1: error: package jdk.internal.misc is not visible
+import jdk.internal.misc.VM;
+                   ^
+  (package jdk.internal.misc is declared in module java.base, which does not export it to the unnamed module)</code></pre>
+<p>
+O teu código, sem <code>module-info.java</code>, está no <strong>unnamed module</strong> (e por isso o erro fala nele). Vais ver <code>module-info.java</code> em bibliotecas e no JDK, e o
+<code>import module java.base;</code> que os compact source files fazem sozinhos. No projeto Spring Boot deste curso não vamos usar modules: as classes correm a partir do classpath. Por
+agora, basta reconheceres o nome e saberes o que acrescentam aos packages.
+</p>
+
+<h3>No caderno</h3>
+<p>Sem compilar, marca cada linha A a H: compila ou não? Se não, que erro dá o <code>javac</code>? São três ficheiros, em dois packages.</p>
+<pre><code class="language-java">// shop/orders/Order.java
+package shop.orders;
+
+public class Order {
+    private String id = "A-1001";
+    int version;
+    protected void recalculate() { }
+
+    public static class Line {
+        String describe(Order o) { return o.id; }        // A
+        String mine() { return id; }                      // B
+    }
+}
+
+// shop/orders/Checkout.java
+package shop.orders;
+
+class Checkout {
+    void run(Order o) {
+        o.version++;                                      // C
+        o.recalculate();                                  // D
+        IO.println(o.id);                                 // E
+    }
+}
+
+// shop/billing/Invoice.java
+package shop.billing;
+
+import shop.orders.Order;
+
+public class Invoice {
+    void issue(Order o) {
+        o.recalculate();                                  // F
+        Order.Line line = new Order.Line();               // G
+        o.version = 2;                                    // H
+    }
+}</code></pre>
+<details>
+  <summary>Solução (corri-a no JDK 25: 4 erros)</summary>
+  <table>
+    <tr><th>Linha</th><th>Compila?</th><th>Porquê</th></tr>
+    <tr><td>A</td><td>✓</td><td>O <code>Line</code> está dentro da class de topo <code>Order</code>: vê o <code>private</code>. E recebe o <code>Order</code> como argumento.</td></tr>
+    <tr><td>B</td><td>✗</td><td><code>non-static variable id cannot be referenced from a static context</code>: um <code>Line</code> não tem <code>Order</code> de fora.</td></tr>
+    <tr><td>C</td><td>✓</td><td>Sem modifier, e o <code>Checkout</code> está no mesmo package.</td></tr>
+    <tr><td>D</td><td>✓</td><td>O <code>protected</code> abre também ao package.</td></tr>
+    <tr><td>E</td><td>✗</td><td><code>id has private access in Order</code>: mesmo package, mas o <code>private</code> não abre ao package.</td></tr>
+    <tr><td>F</td><td>✗</td><td><code>recalculate() has protected access in Order</code>: outro package, e o <code>Invoice</code> não é subclass.</td></tr>
+    <tr><td>G</td><td>✓</td><td><code>Line</code> é <code>public static</code>; o constructor por omissão tem o acesso da class.</td></tr>
+    <tr><td>H</td><td>✗</td><td><code>version is not public in Order; cannot be accessed from outside package</code>.</td></tr>
+  </table>
+</details>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0016-packages-access">
+  <li><label><input type="checkbox"><span>Fiz o <code>access-map</code> da secção 4 com os quatro modifiers, a prever antes de verificar</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz a animação da secção 6 a prever cada passo</span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: as linhas A a H, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Pus <code>package shop;</code> num ficheiro só com <code>void main()</code> e li <code>compact source file should not have package declaration</code></span></label></li>
+  <li><label><input type="checkbox"><span>Corri <code>java --list-modules</code> e <code>java --describe-module java.base</code>, e encontrei <code>exports java.math</code></span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: a loja em packages, com os dois comparadores a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span>Depois do exercício: compilei para <code>out</code>, vi a árvore <code>out\shop\payments</code> e apaguei a pasta</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: cartões-presente bloqueados, com <code>GiftCard.Status</code></span></label></li>
+</ul>
+
+<h3>Exercício · a loja sai da pasta única</h3>
+<p>
+Um colega juntou os pagamentos e os cartões-presente numa pasta só e, "para não dar erros", abriu tudo: methods e constructors <code>public</code>, fields sem modifier. Criei o código em
+<code>exercicios\0016\</code>: <code>Payment.java</code>, <code>CardPayment.java</code>, <code>MbWayPayment.java</code>, <code>Masking.java</code>, <code>GiftCard.java</code>,
+<code>GiftCardPayment.java</code>, <code>Main.java</code> e <code>AccessProbe.java</code>. Corre com <code>java Main.java</code>: funciona, e é esse o problema. Reorganiza-o assim:
+</p>
+<pre class="out"><code>exercicios\0016\
+  Main.java
+  AccessProbe.java
+  shop\payments\   Payment, CardPayment, MbWayPayment, Masking
+  shop\giftcards\  GiftCard, GiftCardPayment</code></pre>
+<ul>
+  <li>Cada class fica no package da sua pasta (<code>shop.payments</code> ou <code>shop.giftcards</code>). O <code>Main.java</code> e o <code>AccessProbe.java</code> ficam na raiz, no unnamed package.</li>
+  <li>No <code>Main.java</code> só podes acrescentar imports. O <code>AccessProbe.java</code> não muda.</li>
+  <li>Os textos, os cálculos e as validações não mudam e não são testados de novo.</li>
+  <li><strong>A API pública</strong> (o que qualquer package pode usar) é exatamente esta: os tipos <code>Payment</code>, <code>CardPayment</code>, <code>MbWayPayment</code>, <code>GiftCard</code> e
+  <code>GiftCardPayment</code>; os constructors do <code>CardPayment</code>, do <code>MbWayPayment</code>, do <code>GiftCard</code> e do <code>GiftCardPayment</code>; e os methods
+  <code>pay()</code>, <code>amount()</code>, <code>isPaid()</code>, <code>fee()</code>, <code>summary()</code>, <code>getCode()</code>, <code>getBalance()</code> e <code>topUp(...)</code>.</li>
+  <li><strong>Tudo o resto fica com o acesso mais restrito que ainda deixa compilar os teus ficheiros e o <code>Main.java</code>.</strong> Na prática, isto quer dizer:
+    <ul>
+      <li>nenhum field é acessível fora da sua class, e a constante da comissão do cartão só é usada dentro do <code>CardPayment</code>;</li>
+      <li>o <code>authorize()</code> só pode ser chamado ou reescrito dentro da hierarquia do <code>Payment</code>, incluindo o <code>GiftCardPayment</code>, que está noutro package;
+      fora dela, nem através de um <code>CardPayment</code>, de um <code>MbWayPayment</code> ou de um <code>GiftCardPayment</code>;</li>
+      <li>o constructor do <code>Payment</code> só pode ser chamado pelas subclasses;</li>
+      <li>só o código de <code>shop.giftcards</code> consegue chamar o <code>redeem(...)</code>;</li>
+      <li>a class <code>Masking</code> não existe para quem está fora de <code>shop.payments</code>, e ninguém consegue criar objects <code>Masking</code>: <code>new Masking()</code> não compila,
+      nem dentro de <code>shop.payments</code>. O <code>lastDigits</code> só é chamado dentro de <code>shop.payments</code>.</li>
+    </ul>
+  </li>
+</ul>
+<p>Para veres se cumpres, há dois comparadores. Primeiro, o <code>java Main.java</code>, na pasta <code>exercicios\0016</code>:</p>
+<div class="output-check">
+<pre class="out"><code>Payment of 100.00 by card ****1234 | fee 1.50 | ref CARD-1234 | paid true
+Payment of 40.00 by MB WAY ******678 | fee 0.00 | ref MBWAY-912345678 | paid true
+Payment of 12.50 by gift card XMAS-001 | fee 0.00 | ref GIFT-XMAS-001 | paid true
+Gift card XMAS-001 balance: 17.50
+After top-up: 22.50</code></pre>
+</div>
+<p>
+Depois, o <code>AccessProbe.java</code>: cria os objects normalmente e, a seguir, tenta sete coisas que só os pagamentos ou os cartões-presente podem fazer. <strong>Nenhuma das sete pode
+compilar.</strong> Compila-o com tudo o resto (o <code>java Main.java</code> não chega: não compila o que o <code>Main</code> não usa) e cola a saída do <code>javac</code>:
+</p>
+<pre><code class="language-bash">javac -d out AccessProbe.java shop\payments\*.java shop\giftcards\*.java</code></pre>
+<div class="output-check">
+<pre class="out"><code>AccessProbe.java:16: error: authorize() has protected access in CardPayment
+    card.authorize();
+        ^
+AccessProbe.java:17: error: authorize() has protected access in MbWayPayment
+    mbway.authorize();
+         ^
+AccessProbe.java:18: error: authorize() has protected access in GiftCardPayment
+    giftPayment.authorize();
+               ^
+AccessProbe.java:19: error: paid has private access in Payment
+    card.paid = true;
+        ^
+AccessProbe.java:20: error: balance has private access in GiftCard
+    gift.balance = BigDecimal.ZERO;
+        ^
+AccessProbe.java:21: error: redeem(BigDecimal) is not public in GiftCard; cannot be accessed from outside package
+    gift.redeem(new BigDecimal("5"));
+        ^
+AccessProbe.java:22: error: Masking is not public in shop.payments; cannot be accessed from outside package
+    shop.payments.Masking.lastDigits("4111111111111234", 4);
+                 ^
+7 errors</code></pre>
+</div>
+<p class="note inline">No IntelliJ: botão direito na pasta <code>0016</code> → <em>Mark Directory as</em> → <em>Sources Root</em>, como fizeste com as outras. Assim o IntelliJ lê
+<code>shop\payments</code> como o package <code>shop.payments</code>. Faz a mudança à mão (pastas, linha <code>package</code>, imports, modifiers). O IntelliJ faz isto sozinho com
+<em>Refactor → Move</em>, mas primeiro tens de saber o que ele escreve por ti.</p>
+<p>Eu verifico também, na revisão: o acesso de cada member, um a um (se algum podia ser mais restrito); que <code>new Masking()</code> não compila dentro de <code>shop.payments</code>; que
+o <code>javac</code> compila os teus ficheiros com o <code>Main.java</code> sem nenhum erro.</p>
+
+<div class="callout win">
+  <span class="label">Desafio · cartões-presente bloqueados</span>
+  <p>O apoio ao cliente precisa de bloquear um cartão-presente quando a Rita diz que o perdeu. Acrescenta ao <code>GiftCard</code>:</p>
+  <ul>
+    <li>o tipo <code>GiftCard.Status</code>, com as constantes <code>ACTIVE</code> e <code>BLOCKED</code>, usado fora do package como <code>GiftCard.Status</code> (o
+    <code>import shop.giftcards.GiftCard;</code> chega; não há nenhum ficheiro <code>Status.java</code>);</li>
+    <li><code>status()</code> e <code>block()</code>, na API pública. Um cartão novo está <code>ACTIVE</code>. Bloquear um cartão já bloqueado não faz nada (não é erro). Não há desbloqueio;</li>
+    <li>num cartão bloqueado, o <code>redeem</code> e o <code>topUp</code> lançam <code>IllegalStateException</code> com a mensagem <code>Gift card is blocked: </code> seguida do código
+    (<code>Gift card is blocked: LOST-002</code>), seja qual for o valor (também com zero ou negativo), e o saldo não muda;</li>
+    <li>um <code>GiftCardPayment</code> com um cartão bloqueado lança a mesma exception no <code>pay()</code>, e o <code>isPaid()</code> fica <code>false</code>.</li>
+  </ul>
+  <p>No <code>Main.java</code>, acrescenta estas linhas no fim do <code>main</code>:</p>
+<pre><code class="language-java">GiftCard lost = new GiftCard("LOST-002", new BigDecimal("50.00"));
+lost.block();
+lost.block();
+IO.println(lost.getCode() + " " + lost.status() + " " + (lost.status() == GiftCard.Status.BLOCKED));
+IO.println(gift.getCode() + " " + gift.status());</code></pre>
+  <div class="output-check">
+<pre class="out"><code>Payment of 100.00 by card ****1234 | fee 1.50 | ref CARD-1234 | paid true
+Payment of 40.00 by MB WAY ******678 | fee 0.00 | ref MBWAY-912345678 | paid true
+Payment of 12.50 by gift card XMAS-001 | fee 0.00 | ref GIFT-XMAS-001 | paid true
+Gift card XMAS-001 balance: 17.50
+After top-up: 22.50
+LOST-002 BLOCKED true
+XMAS-001 ACTIVE</code></pre>
+  </div>
+  <p>O <code>AccessProbe</code> continua a dar os mesmos 7 erros. Eu corro também: <code>topUp</code> de 5 e de −5 num cartão bloqueado (a <code>IllegalStateException</code> nos dois), o saldo
+  depois disso, e o <code>pay()</code> de um <code>GiftCardPayment</code> com o cartão bloqueado (exception, <code>isPaid()</code> → <code>false</code>, saldo intacto).</p>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): a equipa dos cartões-presente quer "pré-autorizar" um cartão no carrinho, antes do checkout: confirmar que a Rita tem saldo, e guardar
+  esse valor para ela, sem o descontar ainda. Pedem-te para tornar o <code>authorize()</code> público, para o chamarem. Aceitas? Se não, o que propões, em que package, e o que muda no
+  <code>GiftCard</code> para "guardar sem descontar"? Pensa no que o <code>authorize()</code> faz hoje ao saldo e no que acontece se a Rita nunca chegar a pagar.
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="authorize() has protected access in Payment. O protected abre ao mesmo package e às subclasses, e o Main não é nenhum dos dois. Na pasta única, o Main estava no mesmo package (o unnamed) e via tudo. O acesso é verificado pelo compiler, não ao correr.">
+  <p class="q">1. O <code>Payment</code> está em <code>shop.payments</code> e o <code>Main</code> no unnamed package. O <code>Main</code> faz <code>payment.authorize()</code>, que é <code>protected</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: o Main não é subclass nem do package</button>
+    <button>Compila, porque o protected abre a quem importa o Payment</button>
+    <button>Compila, mas ao correr lança uma exception de acesso negado</button>
+    <button>Não compila: um method protected só se chama com super</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Masking is not public in shop.payments; cannot be accessed from outside package. Sem modifier é package-private: só o próprio package a vê. O import não muda o acesso, só encurta o nome. E uma class de topo nem pode ser private (modifier private not allowed here).">
+  <p class="q">2. A class <code>Masking</code> não tem modifier e está em <code>shop.payments</code>. O <code>GiftCardPayment</code>, em <code>shop.giftcards</code>, tenta usá-la. O que acontece?</p>
+  <div class="opts">
+    <button>Erro: sem modifier, a class só se vê no seu package</button>
+    <button>Nada: em Java, uma class sem modifier é public por omissão</button>
+    <button>Nada, desde que o GiftCardPayment faça o import da Masking primeiro</button>
+    <button>Erro: sem modifier, a class fica private e ninguém a vê</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Para o Java, shop e shop.payments são dois packages sem relação: a hierarquia dos nomes não tem significado em si (JLS §7.1). O * traz só os tipos de shop. Pela mesma razão, um subpackage não vê o que é package-private no package de cima.">
+  <p class="q">3. Tens <code>import shop.*;</code>. Consegues escrever só <code>Payment</code>, que está em <code>shop.payments</code>?</p>
+  <div class="opts">
+    <button>Não: o * só traz as classes do próprio package shop</button>
+    <button>Sim: o * traz o package shop e todos os subpackages</button>
+    <button>Sim, mas só se o Payment for public e não protected</button>
+    <button>Não: os imports com * estão proibidos desde o Java 9</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O javac acrescenta o field final Order this$0 e passa o Order no constructor: viste-o no javap. Por isso um Note mantém o Order vivo no heap. Se a nested class não precisa do object de fora, declara-a static (Effective Java, Item 24).">
+  <p class="q">4. O <code>Order</code> tem uma inner class <code>Note</code> (sem <code>static</code>). O que guarda cada object <code>Note</code>, para além dos fields que escreveste?</p>
+  <div class="opts">
+    <button>Uma reference escondida para o Order que o criou</button>
+    <button>Uma cópia dos fields do Order que o criou</button>
+    <button>Nada: é só uma class com um nome composto</button>
+    <button>Uma reference para o Order, só se for private</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="compact source file should not have package declaration: a class que o compiler cria fica sempre no unnamed package, que serve para programas pequenos (JLS §7.4.2). Num projeto Spring, o main está numa class explícita, num package: public static void main(String[] args).">
+  <p class="q">5. Porque é que um ficheiro só com <code>void main()</code>, sem class à volta, não aceita <code>package shop;</code>?</p>
+  <div class="opts">
+    <button>Um compact source file vive sempre no unnamed package</button>
+    <button>O package só pode vir depois do void main()</button>
+    <button>Aceita, mas só se a pasta se chamar shop</button>
+    <button>O comando java Main.java não consegue ler packages nenhuns</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O launcher de vários ficheiros (JEP 458) compila em memória só as classes de que o programa precisa, quando precisa. Um ficheiro que o Main não usa nunca é compilado. Para compilar tudo: javac -d out com todos os ficheiros, como no exercício.">
+  <p class="q">6. O <code>java Main.java</code> corre sem erros, mas um ficheiro que o <code>Main</code> não usa tem um erro de compilação. Como é possível?</p>
+  <div class="opts">
+    <button>Esse ficheiro nunca foi compilado: só se compila o que é usado</button>
+    <button>O ficheiro compilou com o erro, que só vai aparecer ao correr</button>
+    <button>O launcher ignorou o erro, porque os warnings não param o programa</button>
+    <button>Impossível: o comando java Main.java compila sempre todos os ficheiros da pasta</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h3>Classifica: qual é o acesso mínimo?</h3>
+<p>Para cada caso, pergunta <em>quem precisa disto</em> e escolhe o modifier mais restrito que serve. (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> a <kbd>4</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para o acesso mínimo de que precisa.">
+  <div class="sd-bucket" data-key="private"><code>private</code></div>
+  <div class="sd-bucket" data-key="package">sem modifier</div>
+  <div class="sd-bucket" data-key="protected"><code>protected</code></div>
+  <div class="sd-bucket" data-key="public"><code>public</code></div>
+  <div class="sd-item" data-key="private" data-why="Estado do object: private. Quem precisa do valor usa um method (Lição 10).">O field <code>total</code> do <code>Order</code></div>
+  <div class="sd-item" data-key="package" data-why="Ninguém fora de shop.orders marca uma encomenda como paga: só o Checkout, depois do pagamento. A regra fica garantida pelo compiler.">O <code>markPaid()</code> do <code>Order</code>, chamado só pelo <code>Checkout</code>, no mesmo package <code>shop.orders</code></div>
+  <div class="sd-item" data-key="public" data-why="Outro package e nenhuma inheritance: só o public serve. Faz parte da promessa do package shop.orders a quem está fora.">O <code>addLine(...)</code> do <code>Order</code>, chamado pelo controller da API, em <code>shop.api</code></div>
+  <div class="sd-item" data-key="package" data-why="Vive em shop.orders e só é usada lá dentro: é um pormenor de implementação do package. Sem modifier, fora de shop.orders ninguém a vê, e podes mudá-la sem partir nada. Se vivesse noutro package (por exemplo shop.tax), teria de ser public para o shop.orders a usar.">A class <code>TaxTable</code> (taxas de IVA), que está em <code>shop.orders</code> e só é usada por duas classes desse mesmo package</div>
+  <div class="sd-item" data-key="protected" data-why="Uma subclass noutro package só reescreve o que é protected ou public, e ninguém de fora deve chamar o render() diretamente. É o caso do authorize() do exercício.">O abstract <code>render()</code> da <code>Notification</code> (em <code>shop.notifications</code>), reescrito pela <code>SmsNotification</code>, em <code>shop.sms</code></div>
+  <div class="sd-item" data-key="private" data-why="Uma utility class não se instancia (Lição 11): o constructor é private.">O constructor da utility class <code>Prices</code>, que só tem methods <code>static</code></div>
+  <div class="sd-item" data-key="public" data-why="Um tipo que outro package usa tem de ser public. É o contrato que o checkout conhece.">A interface <code>DiscountPolicy</code>, usada pelo checkout, que está noutro package</div>
+  <div class="sd-item" data-key="private" data-why="Só a própria class a usa: private. Uma constante só é public quando faz parte do contrato com quem está fora.">A constante <code>FREE_SHIPPING_THRESHOLD</code>, usada só pelo <code>ShippingCalculator</code>, que a declara</div>
+</div>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/javaOO/accesscontrol.html">Java Tutorials: Controlling Access to Members of a Class</a> e
+  <a href="https://docs.oracle.com/javase/tutorial/java/package/packages.html">Creating and Using Packages</a> (~15 min, escritos para o JDK 8; o que dizem continua certo, mas ainda não
+  falam de modules). Depois, <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/nested.html">Nested Classes</a>. Para ir mais fundo: a
+  <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-6.html#jls-6.6">JLS §6.6</a> (as regras exatas do acesso) e o <em>Effective Java</em>, Items 15 ("Minimize the
+  accessibility of classes and members") e 24 ("Favor static member classes over nonstatic").</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, do quiz e do drag and drop (1.ª verificação), a resposta
+  à pergunta de Produto e confirma o ✓ dos dois comparadores. Deixa os ficheiros em <code>exercicios\0016\</code>: eu corro o resto. A seguir vem a
+  <a href="../tests/0002-revisao-acumulada-1.html">revisão acumulada</a>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0015-overloading-vs-overriding.html">← Lição 15</a>
+    <a href="../reference/java-basico.html#packages-access">Referência: packages e acesso</a>
+    <a href="../tests/0002-revisao-acumulada-1.html">Revisão acumulada →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

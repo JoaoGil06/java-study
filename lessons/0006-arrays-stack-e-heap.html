@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 6 · Vários valores num só nome: arrays, stack e heap</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 6 · ~30 min · Fundamentos</p>
+  <h1>Vários valores num só nome: arrays, stack e heap</h1>
+  <p class="subtitle">No fim, o teu <code>allocate</code> calcula as prestações e <em>devolve-as</em> num array, em vez de só as imprimir, e sabes explicar porque é que esse array sobrevive ao <code>return</code>.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O parâmetro é uma variável local: vive no frame, e o frame sai da stack com o return. Revisão da Lição 5.">
+  <p class="q">Depois de <code>shippingFor</code> fazer <code>return</code>, o que acontece ao seu parâmetro <code>total</code>?</p>
+  <div class="opts">
+    <button>Desaparece junto com o frame do método</button>
+    <button>Fica guardado para a chamada seguinte</button>
+    <button>Passa a ser uma variável do main</button>
+    <button>Continua acessível a quem o chamou</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="9,99 × 0,23 = 2,2977 → com HALF_UP e scale 2 dá 2,30 (testado no JDK 25). Revisão da Lição 3.">
+  <p class="q">Quanto dá o IVA de 23% sobre 9,99 € com <code>setScale(2, RoundingMode.HALF_UP)</code>?</p>
+  <div class="opts">
+    <button><code>2.30</code></button>
+    <button><code>2.29</code></button>
+    <button><code>2.2977</code></button>
+    <button><code>2.3</code></button>
+  </div>
+</div>
+
+<h2>O problema: o teu method só sabe imprimir</h2>
+<p>
+O <code>printInstallments</code> da Lição 5 calcula as prestações <em>e</em> imprime-as. Mas a fatura quer guardá-las, o email quer mostrá-las
+noutro formato, e um teste quer verificá-las. Nenhum deles quer texto na consola: querem <strong>os três valores</strong>.
+Um method só devolve <em>um</em> valor. Precisamos de um valor que contenha vários: um <strong>array</strong> (vetor).
+</p>
+
+<h2>1 · Arrays: criar, ler, escrever</h2>
+<p>
+Um array é uma sequência de tamanho fixo de valores do mesmo tipo. O tipo escreve-se com <code>[]</code>: <code>BigDecimal[]</code> é "array de BigDecimal".
+</p>
+<pre><code class="language-java">BigDecimal[] prices = { new BigDecimal("19.99"), new BigDecimal("5.50"), new BigDecimal("49.90") };
+BigDecimal[] parts = new BigDecimal[3];   // 3 empty cells
+
+parts[0] = new BigDecimal("33.34");       // write cell 0
+IO.println(prices[2]);                    // read cell 2 → 49.90
+IO.println(prices.length);                // 3</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  P["prices"] --> C0["[0]<br/>19.99"]
+  subgraph A ["BigDecimal[] · length 3"]
+    direction LR
+    C0 --- C1["[1]<br/>5.50"] --- C2["[2]<br/>49.90"]
+  end
+</pre>
+<figcaption>Os índices começam em 0. Um array de length 3 tem os índices 0, 1 e 2: não existe <code>[3]</code>.</figcaption>
+</figure>
+<ul>
+  <li><strong>Index</strong> (índice): <em>"the components of the array are referenced using integer indices from 0 to n - 1, inclusive"</em>
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html">JLS §10</a>).</li>
+  <li><code>.length</code> diz o tamanho, que nunca muda depois de criado.</li>
+  <li><code>new BigDecimal[3]</code> cria 3 células com o <strong>default value</strong> (valor por omissão). Para tipos como <code>BigDecimal</code>, é <code>null</code>: "nada"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.12.5">JLS §4.12.5</a>). Para <code>int[]</code>, é <code>0</code>.</li>
+</ul>
+
+<h3>Percorrer um array com o <code>for</code> que já conheces</h3>
+<pre><code class="language-java">BigDecimal subtotal = BigDecimal.ZERO;
+for (int i = 0; i &lt; prices.length; i++) {
+    subtotal = subtotal.add(prices[i]);
+}
+IO.println("Subtotal: " + subtotal + " €");   // Subtotal: 75.39 €</code></pre>
+<p>Repara: o <code>i</code> começa em <strong>0</strong> e a condição é <strong><code>&lt;</code></strong>, não <code>&lt;=</code>. É a forma idiomática de percorrer um array.</p>
+
+<h2>2 · O teu <code>allocate</code>, agora a devolver um array</h2>
+<pre><code class="language-java">void main() {
+    BigDecimal[] parts = allocate(new BigDecimal("100.01"), 3);
+    for (int i = 0; i &lt; parts.length; i++) {
+        IO.println("Installment " + (i + 1) + ": " + parts[i] + " €");
+    }
+}
+
+BigDecimal[] allocate(BigDecimal amount, int count) {
+    BigDecimal n = BigDecimal.valueOf(count);
+    BigDecimal cent = new BigDecimal("0.01");
+    BigDecimal base = amount.divide(n, 2, RoundingMode.DOWN);
+    BigDecimal remainder = amount.subtract(base.multiply(n));
+    BigDecimal[] parts = new BigDecimal[count];
+    for (int i = 0; i &lt; count; i++) {
+        parts[i] = base;
+        if (remainder.compareTo(BigDecimal.ZERO) &gt; 0) {
+            parts[i] = parts[i].add(cent);
+            remainder = remainder.subtract(cent);
+        }
+    }
+    return parts;
+}</code></pre>
+<pre class="out"><code>Installment 1: 33.34 €
+Installment 2: 33.34 €
+Installment 3: 33.33 €</code></pre>
+<p>
+Agora <code>allocate</code> só <em>calcula</em>, e quem o chama decide o que fazer com o resultado. Separar o cálculo da apresentação é das ideias mais
+importantes do design de software: vais reencontrá-la nas camadas de uma aplicação Spring (fase 9) e na arquitetura hexagonal (fase 15).
+</p>
+<div class="callout">
+  <span class="label">Armadilha · os parênteses em <code>(i + 1)</code></span>
+  <p>Sem eles, <code>"Installment " + i + 1</code> imprime <code>Installment 01</code>: o <code>+</code> é avaliado da esquerda para a direita,
+  e depois de uma <code>String</code> cada <code>+</code> passa a <em>colar texto</em>. Com <code>(i + 1)</code> a soma é feita primeiro: <code>Installment 1</code>. (Testado no JDK 25.)</p>
+</div>
+
+<h2>3 · Por baixo: stack e heap</h2>
+<p>
+Na Lição 5 viste que as variáveis locais vivem no frame e desaparecem com o <code>return</code>. Então como é que o array criado dentro de <code>allocate</code>
+chega vivo ao <code>main</code>? Porque o array <strong>não vive no frame</strong>.
+</p>
+<ul>
+  <li>Em Java, <em>"arrays are objects"</em> (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html">JLS §10</a>), e os objetos são criados noutra zona de memória, o <strong>heap</strong>:
+  <em>"the run-time data area from which memory for all class instances and arrays is allocated"</em>
+  (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.3">JVMS §2.5.3</a>).</li>
+  <li>No frame fica só uma <strong>reference</strong> (referência): o "endereço" do objeto no heap. A variável <code>parts</code> não <em>é</em> o array; <em>aponta</em> para ele.</li>
+  <li>Quando nenhuma variável aponta para um objeto, o <strong>garbage collector</strong> (recolhedor de lixo) pode libertar essa memória:
+  <em>"objects are never explicitly deallocated"</em> (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.3">JVMS §2.5.3</a>). Em Java nunca libertas memória à mão.</li>
+</ul>
+<p>Avança passo a passo e, <strong>antes de cada clique, prevê</strong> o que muda na stack e no heap:</p>
+
+<div class="stack-sim">
+<pre><code class="language-java">void main() {
+    BigDecimal[] parts = allocate(new BigDecimal("100.01"), 3);
+    IO.println(parts[0] + " " + parts[1] + " " + parts[2]);
+}
+
+BigDecimal[] allocate(BigDecimal amount, int count) {
+    BigDecimal n = BigDecimal.valueOf(count);
+    BigDecimal cent = new BigDecimal("0.01");
+    BigDecimal base = amount.divide(n, 2, RoundingMode.DOWN);
+    BigDecimal remainder = amount.subtract(base.multiply(n));
+    BigDecimal[] parts = new BigDecimal[count];
+    for (int i = 0; i &lt; count; i++) {
+        parts[i] = base;
+        if (remainder.compareTo(BigDecimal.ZERO) &gt; 0) {
+            parts[i] = parts[i].add(cent);
+            remainder = remainder.subtract(cent);
+        }
+    }
+    return parts;
+}</code></pre>
+<script type="application/json">
+[
+ {
+  "line": 2,
+  "stack": [
+   {
+    "name": "main"
+   }
+  ],
+  "heap": [],
+  "say": "<code>main</code> chama <code>allocate</code>. A variável <code>parts</code> do <code>main</code> ainda não existe: só vai receber um valor quando <code>allocate</code> responder."
+ },
+ {
+  "line": 6,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ]
+    ]
+   }
+  ],
+  "heap": [],
+  "say": "<strong>Push:</strong> frame de <code>allocate</code>, com os parameters preenchidos. O heap ainda está vazio."
+ },
+ {
+  "line": 9,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "base",
+      "33.33"
+     ]
+    ]
+   }
+  ],
+  "heap": [],
+  "say": "Linhas 7 a 9: <code>n</code>, <code>cent</code> e <code>base</code> são variáveis locais e ficam no frame. <code>base</code> = 100,01 / 3 com <code>DOWN</code> = 33,33."
+ },
+ {
+  "line": 10,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "base",
+      "33.33"
+     ],
+     [
+      "remainder",
+      "0.02"
+     ]
+    ]
+   }
+  ],
+  "heap": [],
+  "say": "Sobram 2 cêntimos: <code>remainder</code> = 0,02."
+ },
+ {
+  "line": 11,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "base",
+      "33.33"
+     ],
+     [
+      "remainder",
+      "0.02"
+     ],
+     [
+      "parts",
+      "→ #1"
+     ]
+    ]
+   }
+  ],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "null",
+     "null",
+     "null"
+    ],
+    "note": "criado com new: vive no heap"
+   }
+  ],
+  "say": "<code>new BigDecimal[count]</code> cria o array <strong>no heap</strong>, com as 3 células a <code>null</code>. No frame fica só <code>parts = → #1</code>: uma <strong>reference</strong> para o objeto."
+ },
+ {
+  "line": 15,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "base",
+      "33.33"
+     ],
+     [
+      "remainder",
+      "0.01"
+     ],
+     [
+      "parts",
+      "→ #1"
+     ],
+     [
+      "i",
+      "0"
+     ]
+    ]
+   }
+  ],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "33.34",
+     "null",
+     "null"
+    ],
+    "mark": [
+     0
+    ]
+   }
+  ],
+  "say": "<code>i = 0</code>: <code>parts[0]</code> recebe a base e, como ainda sobra resto, mais um cêntimo. Repara: quem muda é o objeto no heap; a reference no frame é a mesma."
+ },
+ {
+  "line": 15,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "base",
+      "33.33"
+     ],
+     [
+      "remainder",
+      "0.00"
+     ],
+     [
+      "parts",
+      "→ #1"
+     ],
+     [
+      "i",
+      "1"
+     ]
+    ]
+   }
+  ],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "33.34",
+     "33.34",
+     "null"
+    ],
+    "mark": [
+     1
+    ]
+   }
+  ],
+  "say": "<code>i = 1</code>: o último cêntimo vai para <code>parts[1]</code>. <code>remainder</code> chega a 0,00."
+ },
+ {
+  "line": 13,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "base",
+      "33.33"
+     ],
+     [
+      "remainder",
+      "0.00"
+     ],
+     [
+      "parts",
+      "→ #1"
+     ],
+     [
+      "i",
+      "2"
+     ]
+    ]
+   }
+  ],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "33.34",
+     "33.34",
+     "33.33"
+    ],
+    "mark": [
+     2
+    ]
+   }
+  ],
+  "say": "<code>i = 2</code>: já não há resto, por isso o <code>if</code> é false e <code>parts[2]</code> fica só com a base."
+ },
+ {
+  "line": 19,
+  "stack": [
+   {
+    "name": "main",
+    "at": 2
+   },
+   {
+    "name": "allocate",
+    "vars": [
+     [
+      "amount",
+      "100.01"
+     ],
+     [
+      "count",
+      "3"
+     ],
+     [
+      "base",
+      "33.33"
+     ],
+     [
+      "remainder",
+      "0.00"
+     ],
+     [
+      "parts",
+      "→ #1"
+     ]
+    ]
+   }
+  ],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "33.34",
+     "33.34",
+     "33.33"
+    ]
+   }
+  ],
+  "say": "O loop acabou e o <code>i</code> desapareceu: o seu scope era o <code>for</code>. <code>return parts</code> devolve <em>a reference</em>, não uma cópia do array.",
+  "ret": "→ #1"
+ },
+ {
+  "line": 2,
+  "stack": [
+   {
+    "name": "main",
+    "vars": [
+     [
+      "parts",
+      "→ #1"
+     ]
+    ]
+   }
+  ],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "33.34",
+     "33.34",
+     "33.33"
+    ],
+    "note": "continua vivo: main aponta para ele"
+   }
+  ],
+  "say": "<strong>Pop:</strong> o frame de <code>allocate</code> desaparece, com <code>base</code>, <code>remainder</code> e a sua <code>parts</code>. Mas o array <strong>não</strong>, porque vive no heap. O <code>parts</code> do <code>main</code> recebe a reference e aponta para o mesmo #1."
+ },
+ {
+  "line": 3,
+  "stack": [
+   {
+    "name": "main",
+    "vars": [
+     [
+      "parts",
+      "→ #1"
+     ]
+    ]
+   }
+  ],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "33.34",
+     "33.34",
+     "33.33"
+    ]
+   }
+  ],
+  "say": "<code>main</code> lê as três células através da sua reference e imprime.",
+  "out": "33.34 33.34 33.33"
+ },
+ {
+  "line": 4,
+  "stack": [],
+  "heap": [
+   {
+    "id": "#1",
+    "type": "BigDecimal[]",
+    "cells": [
+     "33.34",
+     "33.34",
+     "33.33"
+    ],
+    "note": "sem references: o garbage collector pode libertá-lo",
+    "gone": true
+   }
+  ],
+  "say": "<code>main</code> termina e a stack fica vazia. Já ninguém aponta para #1, por isso o <strong>garbage collector</strong> pode libertar essa memória. Tu nunca o fazes à mão."
+ }
+]
+</script>
+</div>
+
+<p class="note inline">
+Simplificação: cada <code>BigDecimal</code> também é um objeto no heap, e cada célula do array guarda uma reference para ele.
+Mostramos o valor diretamente para a animação caber no ecrã. As variáveis <code>n</code> e <code>cent</code> também foram omitidas do frame.
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  subgraph S ["Stack · frame main"]
+    V["parts = → #1"]
+  end
+  subgraph H ["Heap"]
+    O["#1 · BigDecimal[]<br/>33.34 · 33.34 · 33.33"]
+  end
+  V --> O
+</pre>
+<figcaption>Resumo para rever: o frame guarda a reference; o objeto vive no heap e sobrevive enquanto alguém apontar para ele.</figcaption>
+</figure>
+
+<div class="callout">
+  <span class="label">No caderno · duas references, um array</span>
+  <p>Desenha a stack e o heap depois de cada linha, e prevê o que se imprime <em>antes</em> de abrir a solução:</p>
+<pre><code class="language-java">void main() {
+    BigDecimal[] parts = { new BigDecimal("33.34"), new BigDecimal("33.34"), new BigDecimal("33.33") };
+    BigDecimal[] copy = parts;
+    copy[0] = new BigDecimal("0.00");
+    IO.println(parts[0]);
+    IO.println(parts == copy);
+}</code></pre>
+  <details>
+    <summary>Ver a solução (só depois de desenhares)</summary>
+<pre class="out"><code>Stack (main)                Heap
+  parts = → #1  ──┐
+  copy  = → #1  ──┴──→  #1 BigDecimal[]  [0] 0.00  [1] 33.34  [2] 33.33
+
+Saída (testada no JDK 25):
+0.00
+true</code></pre>
+    <p><code>copy = parts</code> <strong>não copia o array</strong>: copia a reference. Ficam duas variáveis a apontar para o <em>mesmo</em> objeto, por isso mudar
+    <code>copy[0]</code> muda o que <code>parts[0]</code> vê. E <code>==</code> entre references pergunta "é o mesmo objeto?", não "têm o mesmo conteúdo?".
+    Este comportamento chama-se <strong>aliasing</strong> e causa bugs reais quando um method altera um array que recebeu. Voltamos a ele na fase 2.</p>
+  </details>
+</div>
+
+<h2>4 · Os erros dos arrays aparecem ao correr</h2>
+<p>
+Até aqui, quase todos os teus erros foram apanhados pelo compiler. Os erros de índice não: o compiler não sabe quantas células o array terá.
+O programa compila, arranca e rebenta a meio. Isso chama-se uma <strong>exception</strong> (exceção).
+</p>
+<h3>Passar do fim: <code>&lt;=</code> em vez de <code>&lt;</code></h3>
+<pre><code class="language-java">for (int i = 0; i &lt;= prices.length; i++) {   // bug: i chega a 3
+    subtotal = subtotal.add(prices[i]);
+}</code></pre>
+<pre class="err"><code>Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3
+	at Oob.main(Oob.java:5)</code></pre>
+<p>Repara em <code>thread "main"</code>: é a thread da Lição 5. É um erro de <strong>boundary</strong> (limite), como os dos portes: o último índice válido é <code>length - 1</code>.</p>
+<h3>Usar uma célula que ainda é <code>null</code></h3>
+<pre><code class="language-java">BigDecimal[] parts = new BigDecimal[3];
+BigDecimal sum = BigDecimal.ZERO.add(parts[0]);   // parts[0] is still null</code></pre>
+<pre class="err"><code>Exception in thread "main" java.lang.NullPointerException: Cannot read field "intCompact" because "augend" is null
+	at java.base/java.math.BigDecimal.add(BigDecimal.java:1412)
+	at Empty.main(Empty.java:4)</code></pre>
+<p>
+As linhas <code>at …</code> são o <strong>stack trace</strong>: a call stack no momento do erro, com o frame do topo em cima. O erro deu-se dentro de <code>BigDecimal.add</code>,
+que foi chamado por <code>main</code> na linha 4. Lê-se de cima para baixo até encontrares o <em>teu</em> ficheiro: é aí que está o bug.
+</p>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0006-arrays">
+  <li><label><input type="checkbox"><span>Corri o exemplo dos <code>prices</code> e vi <code>Subtotal: 75.39 €</code></span></label></li>
+  <li><label><input type="checkbox"><span>Desenhei no caderno o exercício das duas references <em>antes</em> de abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Provoquei as duas exceptions (<code>&lt;=</code> e célula <code>null</code>) e li o stack trace até ao meu ficheiro</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0006\Installments.java</code> com o comparador a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong> feito, com o comparador a dizer ✓</span></label></li>
+</ul>
+
+<h3>Exercício · <code>allocate</code> + <code>printInstallments</code></h3>
+<p>
+Em <code>exercicios\0006\Installments.java</code>: escreve <code>BigDecimal[] allocate(BigDecimal amount, int count)</code> sem olhar para cima, e reescreve
+o teu <code>printInstallments</code> da Lição 5 para <strong>chamar</strong> <code>allocate</code> e só imprimir. O <code>Sum</code> calcula-se a percorrer o array.
+O <code>main</code> faz as mesmas três chamadas da Lição 5. Corre, copia toda a saída da consola, cola-a abaixo e carrega em comparar:
+</p>
+<div class="output-check">
+<pre class="out"><code>100.01 € in 3 installments:
+  Installment 1: 33.34 €
+  Installment 2: 33.34 €
+  Installment 3: 33.33 €
+  Sum: 100.01 €
+200.00 € in 3 installments:
+  Installment 1: 66.67 €
+  Installment 2: 66.67 €
+  Installment 3: 66.66 €
+  Sum: 200.00 €
+0.05 € in 3 installments:
+  Installment 1: 0.02 €
+  Installment 2: 0.02 €
+  Installment 3: 0.01 €
+  Sum: 0.05 €</code></pre>
+</div>
+<p class="note inline">Se a tua consola mostrar <code>?</code> em vez de <code>€</code>, o comparador vai marcar essas linhas: é a questão de encoding da Lição 2. Corre com <code>java -Dstdout.encoding=UTF-8 Installments.java</code> ou usa a consola do IntelliJ.</p>
+
+<div class="callout win">
+  <span class="label">Desafio · as linhas de uma encomenda</span>
+  <p>
+  Em <code>exercicios\0006\OrderLines.java</code>, a encomenda do João tem dois arrays "paralelos": o preço e a quantidade de cada linha, na mesma posição.
+  </p>
+<pre><code class="language-java">BigDecimal[] prices = { new BigDecimal("19.99"), new BigDecimal("5.50"), new BigDecimal("49.90") };
+int[] quantities = { 2, 3, 1 };</code></pre>
+  <p>Percorre as linhas, calcula o total de cada uma (preço × quantidade), soma o subtotal e usa o teu <code>shippingFor</code> da Lição 5. A saída tem de ser exatamente:</p>
+  <div class="output-check">
+<pre class="out"><code>Line 1: 2 x 19.99 € = 39.98 €
+Line 2: 3 x 5.50 € = 16.50 €
+Line 3: 1 x 49.90 € = 49.90 €
+Subtotal: 106.38 €
+Shipping: 0.00 €
+To pay: 106.38 €</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de design</strong> (prevê no caderno antes de testar, depois responde-me): o que acontece se alguém acrescentar um quarto preço e se esquecer da quantidade?
+  E se for ao contrário, uma quantidade a mais sem preço? O que te diz isto sobre guardar "preço" e "quantidade" em dois arrays separados?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Índices de 0 a length − 1: num array de 3, o último é 2.">
+  <p class="q">1. Num array com <code>length</code> 3, qual é o índice da última célula?</p>
+  <div class="opts">
+    <button><code>2</code></button>
+    <button><code>3</code></button>
+    <button><code>1</code></button>
+    <button><code>4</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="new BigDecimal[3] preenche com o default value dos tipos de referência: null (JLS §4.12.5).">
+  <p class="q">2. Logo a seguir a <code>BigDecimal[] parts = new BigDecimal[3];</code>, quanto vale <code>parts[0]</code>?</p>
+  <div class="opts">
+    <button><code>null</code></button>
+    <button><code>0</code></button>
+    <button><code>0.00</code></button>
+    <button><code>""</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O compiler não sabe o tamanho do array: o erro só aparece ao correr, como uma exception.">
+  <p class="q">3. Um <code>for</code> com <code>i &lt;= prices.length</code> sobre um array de 3. O que acontece?</p>
+  <div class="opts">
+    <button>Exception ao correr, no índice 3</button>
+    <button>Erro de compilação, no índice 3</button>
+    <button>Soma tudo e ignora o índice 3</button>
+    <button>A última volta soma null a zero</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O array vive no heap; o return devolve a reference, e o objeto sobrevive porque main passa a apontar para ele.">
+  <p class="q">4. O que devolve <code>return parts;</code> em <code>allocate</code>?</p>
+  <div class="opts">
+    <button>Uma reference para o array do heap</button>
+    <button>Uma cópia nova de todas as células</button>
+    <button>Só o valor da primeira das células</button>
+    <button>Nada, o frame já foi todo destruído</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Depois de uma String, + cola texto: &quot;Installment &quot; + 0 dá &quot;Installment 0&quot;, e + 1 cola &quot;1&quot;.">
+  <p class="q">5. Com <code>int i = 0;</code>, o que imprime <code>IO.println("Installment " + i + 1);</code>?</p>
+  <div class="opts">
+    <button><code>Installment 01</code></button>
+    <button><code>Installment 1</code></button>
+    <button><code>Installment 2</code></button>
+    <button><code>Installment 0</code></button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://dev.java/learn/language/constructs/basics/arrays/">dev.java: Creating Arrays in Your Programs</a> (~15 min).
+  Lê até à parte de copiar arrays; os arrays multidimensionais podes saltar. Para ires mais fundo na memória:
+  <a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.3">JVMS §2.5.3 Heap</a> (dois parágrafos). Memória a fundo (heap, GC, tuning) é a fase 5.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz, o teu desenho das duas references
+  e a resposta à pergunta de design, e deixa os ficheiros em <code>exercicios\0006\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0005-methods-e-a-call-stack.html">← Lição 5</a>
+    <a href="../reference/java-basico.html#arrays">Referência: arrays</a>
+    <a href="0007-strings-concatenacao-e-codigos-promocionais.html">Lição 7 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

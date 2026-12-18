@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referência · Escada do deploy</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<style>
+  .step td:first-child { white-space: nowrap; color: var(--accent-2); font-family: system-ui, sans-serif; font-size: .8rem; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Referência · fases 21, 26 e 27</p>
+  <h1>A escada do deploy</h1>
+  <p class="subtitle">Como uma nova versão chega à produção: da VPS à mão até ao Kubernetes com GitOps. Cada degrau resolve um problema do anterior e cobra complexidade em troca.</p>
+</header>
+
+<p class="note inline">Esta página é preparada antes das lições. Os degraus 1–3 aprendem-se na fase 21, o 4 na fase 27 e o 5 na fase 26, sempre com um serviço boilerplate pronto: nenhuma lição depende do estado dos teus projetos.</p>
+
+<h2>CI, continuous delivery e continuous deployment</h2>
+<p>
+<strong>CI</strong> (continuous integration, integração contínua): a cada push, uma máquina compila, corre os testes e a análise estática. Se falhar, o código não entra.
+<strong>Continuous delivery</strong> (entrega contínua): cada versão que passa no CI fica <em>pronta</em> a ir para produção, e uma pessoa decide quando.
+<strong>Continuous deployment</strong> (deploy contínuo): vai para produção sozinha, sem botão
+(<a href="https://continuousdelivery.com/">Humble &amp; Farley</a>).
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  G["push"] --> CI["CI<br/>build + testes"]
+  CI --> A[("artifact<br/>imagem")]
+  A --> S["staging"]
+  S -->|"botão ou automático"| P["produção"]
+  classDef store fill:#1e1f29,stroke:#8be9fd,color:#f8f8f2
+  class A store
+</pre>
+<figcaption>O mesmo artifact (artefacto) é construído uma vez e promovido de ambiente em ambiente. Delivery e deployment só diferem na última seta.</figcaption>
+</figure>
+
+<p>A ferramenta de CI (GitHub Actions, GitLab CI, Jenkins) é quase sempre igual em todos os degraus. <strong>O que muda é o último passo: como a nova versão chega ao servidor e substitui a antiga.</strong></p>
+
+<h2>Os cinco degraus</h2>
+<table class="step">
+  <thead><tr><th>Degrau</th><th>Como chega a nova versão</th><th>Resolve</th><th>Traz</th></tr></thead>
+  <tbody>
+    <tr><td>1 · VPS à mão</td><td><code>scp</code> do <code>.jar</code>, <code>systemctl restart</code></td><td>é o ponto de partida</td><td>erros humanos, downtime, passos esquecidos</td></tr>
+    <tr><td>2 · VPS + CI</td><td>o pipeline faz SSH e o deploy</td><td>repetível; ninguém esquece um passo</td><td>uma só máquina: se cai, cai tudo</td></tr>
+    <tr><td>3 · VPS + Docker</td><td>imagem num <strong>registry</strong>; <code>docker compose pull</code> e <code>up</code></td><td>o mesmo artefacto em todo o lado; rollback = imagem anterior</td><td>continuas a manter o servidor</td></tr>
+    <tr><td>4 · AWS (ECS Fargate)</td><td>imagem no ECR; o ECS troca os containers</td><td>sem servidores para manter; várias instâncias atrás de um load balancer</td><td>custo, IAM, mais peças</td></tr>
+    <tr><td>5 · Kubernetes + GitOps</td><td>commit da nova versão num repositório Git; o Argo CD aplica-a no cluster</td><td>muitos serviços e ambientes iguais; tudo auditável no Git</td><td>complexidade grande; só compensa com muitos serviços</td></tr>
+  </tbody>
+</table>
+
+<h3>Degraus 1 a 3: uma VPS</h3>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  CI["GitHub Actions"] -->|"push da imagem"| R[("registry")]
+  CI -->|"SSH: pull + up"| V["VPS<br/>Docker"]
+  R -->|"pull"| V
+  classDef store fill:#1e1f29,stroke:#8be9fd,color:#f8f8f2
+  class R store
+</pre>
+<figcaption>Degrau 3. No degrau 2 não há registry: o pipeline copia o <code>.jar</code> por SSH e reinicia o serviço.</figcaption>
+</figure>
+
+<h3>Degrau 4: AWS com ECS Fargate</h3>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  CI["GitHub Actions"] -->|"OIDC: credenciais<br/>temporárias"| AWS["AWS IAM"]
+  CI -->|"push"| ECR[("ECR")]
+  ECR --> ECS["ECS Fargate<br/>N containers"]
+  ALB["load balancer"] --> ECS
+  classDef store fill:#1e1f29,stroke:#8be9fd,color:#f8f8f2
+  class ECR store
+</pre>
+<figcaption>Com <strong>OIDC</strong>, o pipeline pede credenciais temporárias à AWS em vez de guardar chaves permanentes nos secrets do CI (<a href="https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services">GitHub Docs</a>).</figcaption>
+</figure>
+
+<h3>Degrau 5: push vs pull (GitOps)</h3>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  CI["CI"] -->|"muda a versão<br/>no repo de config"| GIT[("Git")]
+  ARGO["Argo CD<br/>no cluster"] -->|"lê"| GIT
+  ARGO -->|"aplica"| K8S["Kubernetes"]
+  classDef store fill:#1e1f29,stroke:#8be9fd,color:#f8f8f2
+  class GIT store
+</pre>
+<figcaption>Até ao degrau 4 o deploy é <strong>push</strong> (empurrar): o pipeline entra no servidor. Com <strong>GitOps</strong> é <strong>pull</strong> (puxar): o Argo CD, dentro do cluster, compara o Git com o que está a correr e corrige a diferença. O CI nunca toca no cluster (<a href="https://opengitops.dev/">OpenGitOps</a>).</figcaption>
+</figure>
+<p>
+<strong>Helm</strong> empacota a aplicação para o Kubernetes: um <em>chart</em> é um conjunto de templates YAML com valores por ambiente (<a href="https://helm.sh/docs/">Helm docs</a>).
+<strong>Kustomize</strong> faz o mesmo sem templates, aplicando <em>patches</em> (alterações) sobre um YAML base (<a href="https://kustomize.io/">kustomize.io</a>).
+O Argo CD sabe usar os dois.
+</p>
+
+<h2>Deployment strategies</h2>
+<p>As <strong>deployment strategies</strong> (estratégias de deploy) definem como a versão antiga dá lugar à nova:</p>
+<table>
+  <thead><tr><th>Estratégia</th><th>Como funciona</th><th>Downtime</th><th>Rollback</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Recreate</strong></td><td>pára a antiga, arranca a nova</td><td>sim</td><td>novo deploy da antiga</td></tr>
+    <tr><td><strong>Rolling</strong></td><td>troca as instâncias uma a uma (o padrão no ECS e no Kubernetes)</td><td>não</td><td>novo rolling, lento</td></tr>
+    <tr><td><strong>Blue-green</strong></td><td>duas cópias completas; o tráfego muda de uma vez para a nova (<a href="https://martinfowler.com/bliki/BlueGreenDeployment.html">Fowler</a>)</td><td>não</td><td>instantâneo: volta a apontar para a antiga</td></tr>
+    <tr><td><strong>Canary</strong></td><td>uma pequena percentagem do tráfego vai para a nova; cresce se as métricas estiverem bem (<a href="https://martinfowler.com/bliki/CanaryRelease.html">Fowler</a>)</td><td>não</td><td>instantâneo, e só afetou poucos utilizadores</td></tr>
+  </tbody>
+</table>
+<div class="callout">
+  <p class="label">A armadilha do rollback</p>
+  <p>Voltar à imagem anterior é fácil. Voltar o <strong>schema da base de dados</strong> não é. Se a versão nova apagou uma coluna, a antiga rebenta. Por isso as migrations seguem o padrão <strong>expand/contract</strong> (fase 21): primeiro acrescentar, só depois remover, em deploys separados.</p>
+</div>
+
+<h2>Que degrau escolher</h2>
+<table>
+  <thead><tr><th>Situação</th><th>Escolha razoável</th></tr></thead>
+  <tbody>
+    <tr><td>projeto pessoal, uma aplicação, pouco tráfego</td><td>degrau 3: VPS com Docker, barato e simples</td></tr>
+    <tr><td>uma equipa, poucos serviços, precisa de alta disponibilidade</td><td>degrau 4: serviço gerido (ECS Fargate ou equivalente)</td></tr>
+    <tr><td>várias equipas, dezenas de serviços, vários ambientes</td><td>degrau 5: Kubernetes com Helm e Argo CD</td></tr>
+  </tbody>
+</table>
+<p>A pergunta sénior não é "qual é a melhor?", mas "qual é a mais simples que aguenta o que o negócio precisa?". Pôr uma só aplicação em Kubernetes é pagar a complexidade do degrau 5 sem ter os problemas que ele resolve.</p>
+
+<h2>Um CI mínimo em GitHub Actions</h2>
+<pre><code class="language-yaml"># .github/workflows/ci.yml
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:            # also runs on every PR: a red build blocks the merge
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven     # reuse downloaded dependencies between runs
+      - run: ./mvnw -B verify   # compile + unit and integration tests
+</code></pre>
+<p class="note inline">É só o CI. Na fase 21 acrescentas, por esta ordem: construir e publicar a imagem, o deploy por SSH, os ambientes e a promoção da imagem (<a href="https://docs.github.com/en/actions">GitHub Actions docs</a>).</p>
+
+<h2>Vocabulário</h2>
+<table>
+  <thead><tr><th>Termo</th><th>Significado</th></tr></thead>
+  <tbody>
+    <tr><td><strong>pipeline</strong></td><td>a sequência automática de etapas entre o push e o deploy</td></tr>
+    <tr><td><strong>artifact</strong> (artefacto)</td><td>o que o build produz e é publicado: o <code>.jar</code> ou a imagem Docker</td></tr>
+    <tr><td><strong>registry</strong> (registo de imagens)</td><td>onde as imagens ficam guardadas por versão: Docker Hub, GHCR, ECR</td></tr>
+    <tr><td><strong>environment</strong> (ambiente)</td><td>uma instalação completa da aplicação: dev, staging, prod</td></tr>
+    <tr><td><strong>promotion</strong> (promoção)</td><td>passar a <em>mesma</em> imagem para o ambiente seguinte, sem a reconstruir</td></tr>
+    <tr><td><strong>rollback</strong></td><td>voltar à versão anterior quando o deploy corre mal</td></tr>
+    <tr><td><strong>GitOps</strong></td><td>o Git é a fonte de verdade do que corre em produção; um agente no cluster aplica-o (pull)</td></tr>
+    <tr><td><strong>Helm chart</strong></td><td>pacote de templates Kubernetes com valores por ambiente</td></tr>
+    <tr><td><strong>OIDC</strong></td><td>forma de o CI provar à cloud quem é e receber credenciais temporárias</td></tr>
+  </tbody>
+</table>
+
+<h2>Fontes</h2>
+<ul>
+  <li><a href="https://continuousdelivery.com/"><em>Continuous Delivery</em></a>, Jez Humble &amp; David Farley: a fonte principal; define os termos.</li>
+  <li><a href="https://docs.github.com/en/actions">GitHub Actions</a> e <a href="https://docs.docker.com/compose/">Docker Compose</a>: degraus 2 e 3.</li>
+  <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html">AWS Fargate</a> e <a href="https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services">OIDC na AWS</a>: degrau 4.</li>
+  <li><a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">Kubernetes: Deployments</a>, <a href="https://helm.sh/docs/">Helm</a>, <a href="https://kustomize.io/">Kustomize</a>, <a href="https://argo-cd.readthedocs.io/en/stable/">Argo CD</a> e <a href="https://opengitops.dev/">OpenGitOps</a>: degrau 5.</li>
+</ul>
+
+<footer class="lesson">
+  <nav>
+    <a href="mapa-do-curso.html">← Mapa do curso</a>
+    <a href="progresso.html">Onde estou: progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

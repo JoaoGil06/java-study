@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 13 · Interfaces e polymorphism: DiscountPolicy</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 13 · ~35 min · Orientação a objetos · fase 2</p>
+  <h1>Interfaces: o checkout não precisa de saber que desconto é</h1>
+  <p class="subtitle">No fim, sabes escrever uma <strong>interface</strong> <code>DiscountPolicy</code>, implementá-la em dois records, e pôr o checkout a aplicar qualquer desconto sem um único <code>if</code> sobre o tipo. É o teu primeiro contacto com <strong>polymorphism</strong>, a ideia em que assenta quase todo o Spring.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O valueOf distingue maiúsculas: &quot;Mainland&quot; não é o nome de nenhuma constante, por isso lança IllegalArgumentException ao correr (No enum constant ShippingZone.Mainland). Compila, porque o texto só é conhecido em runtime. Foi a pergunta 2 do quiz da Lição 12.">
+  <p class="q">1. Um formulário envia o texto <code>"Mainland"</code>. O que faz <code>ShippingZone.valueOf("Mainland")</code>?</p>
+  <div class="opts">
+    <button>Lança IllegalArgumentException quando o código corre</button>
+    <button>Devolve MAINLAND, sem olhar às maiúsculas</button>
+    <button>Devolve null, porque nenhum nome bate</button>
+    <button>Dá erro de compilação nessa linha</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="a.compareTo(b) &gt;= 0 lê-se &quot;a é maior ou igual a b&quot;. Quem chama o method fica à esquerda. Foi a inversão do isAtLeast da Lição 11.">
+  <p class="q">2. No <code>Money</code>, o method <code>isAtLeast(Money other)</code> deve dizer se <code>this</code> é ≥ <code>other</code>. Que comparação está certa?</p>
+  <div class="opts">
+    <button><code>amount.compareTo(other.amount) &gt;= 0</code></button>
+    <button><code>other.amount.compareTo(amount) &gt;= 0</code></button>
+    <button><code>amount.compareTo(other.amount) &lt;= 0</code></button>
+    <button><code>amount.equals(other.amount) == true</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um cartão bloqueado é um estado: o mesmo valor 10 seria aceite num cartão ativo. Por isso é IllegalStateException. Um valor negativo seria IllegalArgumentException, porque é mau em qualquer altura (Lição 12, secção 4).">
+  <p class="q">3. <code>redeem(10)</code> num <code>GiftCard</code> que está bloqueado. Que exception é a certa?</p>
+  <div class="opts">
+    <button>IllegalStateException: o cartão não o permite agora</button>
+    <button>IllegalArgumentException: o valor 10 não é aceitável</button>
+    <button>NullPointerException: o cartão já não existe mais</button>
+    <button>ArithmeticException: o saldo ficaria fora do limite</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O ZERO_EUR é static: pertence à class e há uma só cópia. Pode ser lido por qualquer method, static ou não. O contrário é que falha: um static method não lê fields de instância, porque não tem this (Lição 11).">
+  <p class="q">4. Na class <code>Money</code>, um method de instância <code>isZero()</code> usa a constante <code>static final Money ZERO_EUR</code>. Compila?</p>
+  <div class="opts">
+    <button>Sim: um static pertence à class, todos o leem</button>
+    <button>Não: um method de instância não lê nada static</button>
+    <button>Só compila se o isZero também passar a static</button>
+    <button>Só compila se escreveres this.ZERO_EUR em vez do nome</button>
+  </div>
+</div>
+
+<h2>O problema: um <code>if</code> por cada tipo de desconto</h2>
+<p>A loja tem dois tipos de desconto: uma percentagem (o <code>XMAS10</code>, 10 %) e um valor fixo (5 € de desconto). A forma ingénua de os aplicar no checkout:</p>
+<pre><code class="language-java">BigDecimal discount;
+if (type.equals("PERCENT")) {
+    discount = subtotal.multiply(value).divide(HUNDRED, 2, RoundingMode.HALF_EVEN);
+} else if (type.equals("FIXED")) {
+    discount = value.min(subtotal);
+} else {
+    discount = BigDecimal.ZERO;          // typo in the type? silently no discount
+}</code></pre>
+<p>
+Isto funciona, mas o checkout sabe demais. Quando o Marketing inventar o "leve 3, pague 2", alguém tem de abrir o checkout, perceber o código todo e acrescentar mais um
+<code>else if</code>. E o mesmo <code>if</code> vai aparecer copiado no carrinho, na fatura, no e-mail de confirmação. O que queres é que o checkout diga só "dá-me o desconto"
+e que cada tipo de desconto saiba fazer a sua conta. É isso que uma <strong>interface</strong> te dá.
+</p>
+
+<h2>1 · <code>interface</code>: um contrato</h2>
+<p>
+Uma <strong>interface</strong> é uma lista de methods que um tipo promete ter, sem dizer como os faz. É um <strong>contract</strong> (contrato): "quem for um <code>DiscountPolicy</code>
+sabe calcular o desconto de um subtotal".
+</p>
+<pre><code class="language-java">import java.math.BigDecimal;
+
+public interface DiscountPolicy {
+    BigDecimal discountFor(BigDecimal subtotal);    // no body: just the promise
+}</code></pre>
+<p>
+O <code>discountFor</code> não tem corpo: acaba em <code>;</code> em vez de <code>{ ... }</code>. É um <strong>abstract method</strong> (method abstrato): só a assinatura (nome, parâmetros e
+tipo devolvido). Os methods de uma interface são <code>public</code> e <code>abstract</code> sem precisares de o escrever
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-9.html#jls-9.4">JLS §9.4</a>).
+</p>
+<p>Como não há código para correr, não podes criar um object de uma interface:</p>
+<pre class="err"><code>error: DiscountPolicy is abstract; cannot be instantiated
+    DiscountPolicy p = new DiscountPolicy();
+                       ^</code></pre>
+
+<h2>2 · <code>implements</code>: quem cumpre o contrato</h2>
+<p>Uma class (ou um record) diz que cumpre o contrato com <code>implements</code>, e escreve o corpo de cada method prometido:</p>
+<pre><code class="language-java">public record PercentOff(int percent) implements DiscountPolicy {
+    @Override
+    public BigDecimal discountFor(BigDecimal subtotal) {
+        // 10 % of the subtotal, rounded to cents
+    }
+}
+
+public record FixedOff(BigDecimal amount) implements DiscountPolicy {
+    @Override
+    public BigDecimal discountFor(BigDecimal subtotal) {
+        // the amount, but never more than the subtotal
+    }
+}</code></pre>
+<p>
+Dois tipos, dois records diferentes, cada um com os seus dados (<code>percent</code> num, <code>amount</code> no outro) e a sua conta. O que têm em comum é a promessa.
+</p>
+<p>
+O <code>@Override</code> é uma <strong>annotation</strong> (anotação): uma etiqueta para o compiler, que começa por <code>@</code>. Esta diz "este method cumpre um method que já existe
+num tipo acima de mim". Se te enganares no nome (<code>discountfor</code>) ou nos parâmetros, o compiler recusa em vez de criar em silêncio um method novo, que ninguém chamaria
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Override.html">Javadoc de Override</a>). É opcional, mas usa-o sempre.
+</p>
+<p>E se te esqueceres de um method do contrato? O compiler também não deixa:</p>
+<pre class="err"><code>error: FreeGift is not abstract and does not override abstract method discountFor(BigDecimal) in DiscountPolicy
+public record FreeGift() implements DiscountPolicy {
+       ^</code></pre>
+
+<figure class="diagram">
+<pre class="mermaid">
+classDiagram
+  direction LR
+  class DiscountPolicy {
+    &lt;&lt;interface&gt;&gt;
+    discountFor(subtotal) BigDecimal
+  }
+  class PercentOff {
+    &lt;&lt;record&gt;&gt;
+    int percent
+    discountFor(subtotal) BigDecimal
+  }
+  class FixedOff {
+    &lt;&lt;record&gt;&gt;
+    BigDecimal amount
+    discountFor(subtotal) BigDecimal
+  }
+  DiscountPolicy <|.. PercentOff
+  DiscountPolicy <|.. FixedOff
+</pre>
+<figcaption>Um diagrama de classes UML: a seta tracejada com ponta aberta lê-se "implementa". O contrato à esquerda, quem o cumpre à direita.</figcaption>
+</figure>
+
+<h2>3 · Polymorphism: a mesma chamada, contas diferentes</h2>
+<p>A interface é um tipo como outro qualquer. Podes declarar uma variável, um parâmetro ou um array do tipo <code>DiscountPolicy</code>, e guardar lá qualquer object que a implemente:</p>
+<pre><code class="language-java">DiscountPolicy[] policies = { new PercentOff(10), new FixedOff(new BigDecimal("5")) };
+
+for (DiscountPolicy p : policies) {
+    IO.println(p.discountFor(subtotal));    // which discountFor? depends on the object
+}</code></pre>
+<p>
+A mesma linha <code>p.discountFor(subtotal)</code> corre código diferente em cada volta: o do <code>PercentOff</code> na primeira, o do <code>FixedOff</code> na segunda. Isto chama-se
+<strong>polymorphism</strong> (polimorfismo, "muitas formas"): uma chamada, várias implementações, escolhida pelo object que lá está
+(<a href="https://docs.oracle.com/javase/tutorial/java/IandI/polymorphism.html">Java Tutorials: Polymorphism</a>).
+</p>
+
+<h3>Duas perguntas, dois momentos</h3>
+<p>Numa linha como <code>p.discountFor(subtotal)</code>, há duas decisões, tomadas por quem sabe responder a cada uma:</p>
+<table>
+  <tr><th>Pergunta</th><th>Quem decide</th><th>Quando</th></tr>
+  <tr><td><em>Este method existe? Posso chamá-lo?</em></td><td>O tipo da variável (<code>DiscountPolicy</code>)</td><td>Ao compilar: o compiler só conhece o tipo declarado</td></tr>
+  <tr><td><em>Que código corre?</em></td><td>A class do object no heap (<code>PercentOff</code>)</td><td>Ao correr: a JVM olha para o object</td></tr>
+</table>
+<p>A primeira linha da tabela tem uma consequência que surpreende:</p>
+<pre><code class="language-java">DiscountPolicy p = new PercentOff(10);
+p.percent();     // the object has percent(), but the variable's type doesn't</code></pre>
+<pre class="err"><code>error: cannot find symbol
+  symbol:   method percent()
+  location: variable p of type DiscountPolicy</code></pre>
+<p>
+O object tem <code>percent()</code>, mas o compiler não olha para o object (ele ainda nem existe quando o código compila). Pelo tipo <code>DiscountPolicy</code>, só se pode pedir o que
+o contrato promete. A segunda linha da tabela, a JVM escolher o method pelo object ao correr, tem nome: <strong>dynamic dispatch</strong> (despacho dinâmico)
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.4.4">JLS §15.12.4.4</a>). Vês como funciona por baixo na Lição 15.
+</p>
+
+<p>Vê-o a acontecer. Antes de cada "Seguinte", prevê <strong>que</strong> <code>discountFor</code> vai correr.</p>
+<div class="stack-sim">
+<pre><code class="language-java">void main() {
+    BigDecimal subtotal = new BigDecimal("20.00");
+    DiscountPolicy[] policies = {
+        new PercentOff(10), new FixedOff(new BigDecimal("5")) };
+    for (DiscountPolicy p : policies) {
+        IO.println(p.finalPrice(subtotal));
+    }
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 2, "stack": [ { "name": "main" } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "20.00" } ],
+   "say": "O subtotal da encomenda: 20 €. (O <code>finalPrice</code> que aparece na linha 6 é um method da interface que vais ver na secção 4: devolve o subtotal menos o desconto.)" },
+ { "line": 3, "stack": [ { "name": "main", "vars": [["subtotal", "→ #1"], ["policies", "→ #4"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "20.00" },
+             { "id": "#2", "type": "PercentOff", "note": "percent = 10" },
+             { "id": "#3", "type": "FixedOff", "note": "amount = 5.00" },
+             { "id": "#4", "type": "DiscountPolicy[]", "cells": ["→ #2", "→ #3"] } ],
+   "say": "Um array do tipo <code>DiscountPolicy[]</code> guarda references para objects de classes <strong>diferentes</strong>. Cabe lá tudo o que implemente a interface. Prevê: na primeira volta, a variável <code>p</code> aponta para quem?" },
+ { "line": 6, "stack": [ { "name": "main", "at": 6, "vars": [["subtotal", "→ #1"], ["policies", "→ #4"], ["p", "→ #2"]] },
+                         { "name": "finalPrice (default, DiscountPolicy)", "vars": [["this", "→ #2"], ["subtotal", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "20.00" },
+             { "id": "#2", "type": "PercentOff", "note": "percent = 10" },
+             { "id": "#3", "type": "FixedOff", "note": "amount = 5.00" },
+             { "id": "#4", "type": "DiscountPolicy[]", "cells": ["→ #2", "→ #3"], "mark": [0] } ],
+   "say": "<code>p</code> aponta para o #2. O <code>PercentOff</code> não escreveu nenhum <code>finalPrice</code>: corre o da interface, com <code>this</code> = #2. Lá dentro, o <code>finalPrice</code> chama <code>discountFor(subtotal)</code>. Prevê: qual dos dois?" },
+ { "line": 6, "stack": [ { "name": "main", "at": 6, "vars": [["subtotal", "→ #1"], ["policies", "→ #4"], ["p", "→ #2"]] },
+                         { "name": "finalPrice (default, DiscountPolicy)", "vars": [["this", "→ #2"], ["subtotal", "→ #1"]] },
+                         { "name": "discountFor (PercentOff)", "vars": [["this", "→ #2"], ["percent", "10"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "20.00" },
+             { "id": "#2", "type": "PercentOff", "note": "percent = 10" },
+             { "id": "#3", "type": "FixedOff", "note": "amount = 5.00" },
+             { "id": "#4", "type": "DiscountPolicy[]", "cells": ["→ #2", "→ #3"] } ],
+   "ret": "2.00",
+   "say": "A JVM olha para o object #2, vê que é um <code>PercentOff</code>, e corre o <code>discountFor</code> do <code>PercentOff</code>: 10 % de 20,00 € = 2,00 €. É o <strong>dynamic dispatch</strong>." },
+ { "line": 6, "stack": [ { "name": "main", "at": 6, "vars": [["subtotal", "→ #1"], ["policies", "→ #4"], ["p", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "20.00" },
+             { "id": "#2", "type": "PercentOff", "note": "percent = 10" },
+             { "id": "#3", "type": "FixedOff", "note": "amount = 5.00" },
+             { "id": "#4", "type": "DiscountPolicy[]", "cells": ["→ #2", "→ #3"] } ],
+   "out": "18.00",
+   "say": "O <code>finalPrice</code> devolve 20,00 − 2,00 = 18,00 e os dois frames saem da stack. Prevê: na segunda volta, o <code>finalPrice</code> é o mesmo method? E o <code>discountFor</code>?" },
+ { "line": 6, "stack": [ { "name": "main", "at": 6, "vars": [["subtotal", "→ #1"], ["policies", "→ #4"], ["p", "→ #3"]] },
+                         { "name": "finalPrice (default, DiscountPolicy)", "vars": [["this", "→ #3"], ["subtotal", "→ #1"]] },
+                         { "name": "discountFor (FixedOff)", "vars": [["this", "→ #3"], ["amount", "5.00"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "20.00" },
+             { "id": "#2", "type": "PercentOff", "note": "percent = 10" },
+             { "id": "#3", "type": "FixedOff", "note": "amount = 5.00" },
+             { "id": "#4", "type": "DiscountPolicy[]", "cells": ["→ #2", "→ #3"], "mark": [1] } ],
+   "ret": "5.00",
+   "say": "O <code>finalPrice</code> é o mesmo (só há um, o da interface), mas agora <code>this</code> é o #3, um <code>FixedOff</code>. A <strong>mesma</strong> linha <code>discountFor(subtotal)</code> corre outro código: o do <code>FixedOff</code>, que devolve 5,00." },
+ { "line": 6, "stack": [ { "name": "main", "at": 6, "vars": [["subtotal", "→ #1"], ["policies", "→ #4"], ["p", "→ #3"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "20.00" },
+             { "id": "#2", "type": "PercentOff", "note": "percent = 10" },
+             { "id": "#3", "type": "FixedOff", "note": "amount = 5.00" },
+             { "id": "#4", "type": "DiscountPolicy[]", "cells": ["→ #2", "→ #3"] } ],
+   "out": "15.00",
+   "say": "20,00 − 5,00 = 15,00. Fim. Repara: o <code>main</code> e o <code>finalPrice</code> nunca perguntaram que desconto era. Quem sabia era o object." }
+]
+</script>
+</div>
+
+<h3>Porque é que isto importa no backend</h3>
+<p>
+O checkout passa a depender só do contrato. Quando chegar o "leve 3, pague 2", escreves uma class nova que implementa <code>DiscountPolicy</code>, e o checkout, o carrinho e a fatura não
+mudam uma linha. A regra tem nome: "Refer to objects by their interfaces" (<em>Effective Java</em>, Item 64). E é a base do Spring (fase 9): o teu código pede um
+<code>OrderRepository</code> (uma interface) e o Spring entrega-lhe uma implementação que fala com a base de dados, sem o teu código saber qual.
+</p>
+
+<h2>4 · <code>default</code> methods: código dentro do contrato</h2>
+<p>
+Todos os descontos precisam de "subtotal menos desconto". Em vez de o repetir em cada record, a interface pode trazer um method <strong>com</strong> corpo, marcado com
+<code>default</code>:
+</p>
+<pre><code class="language-java">public interface DiscountPolicy {
+    BigDecimal discountFor(BigDecimal subtotal);            // abstract: each type writes its own
+
+    default BigDecimal finalPrice(BigDecimal subtotal) {     // default: everyone gets this one
+        return subtotal.subtract(discountFor(subtotal));
+    }
+}</code></pre>
+<p>
+Um <strong>default method</strong> (method por omissão) é herdado por todos os que implementam a interface, que o podem reescrever com <code>@Override</code> se precisarem de outra
+coisa. Repara no que ele faz: chama o <code>discountFor</code>, que é abstract. Não sabe qual vai correr; foi o que viste na animação.
+</p>
+<p>
+Os default methods apareceram no Java 8 por uma razão prática: acrescentar methods a interfaces antigas sem partir todas as classes que já as implementavam. Foi assim que o
+<code>List</code> ganhou o <code>forEach</code> e o <code>sort</code> (<a href="https://docs.oracle.com/javase/tutorial/java/IandI/defaultmethods.html">Java Tutorials: Default Methods</a>).
+Usa-os para comportamento que se escreve só com os outros methods do contrato, como o <code>finalPrice</code>. Uma interface continua a não ter fields: os dados ficam nos records.
+</p>
+
+<h2>5 · Código promocional ou tipo de desconto?</h2>
+<p>
+No drag and drop da Lição 12, os códigos promocionais eram <em>dados</em>, não um enum. Com a interface, a imagem fica completa. Há duas coisas diferentes que se confundem:
+</p>
+<ul>
+  <li>O <strong>código</strong> (<code>XMAS10</code>, <code>BLACK25</code>, <code>SUMMER15</code>): o Marketing cria-os todas as semanas, com datas e valores. São <strong>linhas numa tabela</strong>.</li>
+  <li>O <strong>tipo</strong> de desconto (percentagem, valor fixo, leve 3 pague 2): cada um tem uma <strong>conta</strong> diferente, escrita em código. São <strong>classes</strong> que implementam <code>DiscountPolicy</code>.</li>
+</ul>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  R["linha na BD<br/>XMAS10 · PERCENT · 10"] --> F["código que lê<br/>a linha"]
+  F --> P["new PercentOff(10)"]
+  P --> C["checkout<br/>finalPrice(subtotal)"]
+</pre>
+<figcaption>O código <code>XMAS10</code> é dados; o <code>PercentOff</code> é código. Um <code>BLACK25</code> novo é uma linha nova, sem deploy. Um tipo de desconto novo é uma class nova, com deploy.</figcaption>
+</figure>
+<p>A pergunta que decide: <em>o Marketing consegue criá-lo só a preencher um formulário com valores que já existem?</em> Então são dados. <em>Precisa de uma conta que o código ainda não sabe fazer?</em> Então é uma class nova.</p>
+
+<h2>6 · <code>sealed</code>: fechar a lista de quem implementa</h2>
+<p>
+Uma interface normal está aberta: qualquer class pode implementá-la. Às vezes queres o contrário, como no enum: saber <strong>todos</strong> os tipos possíveis. Uma interface
+<code>sealed</code> (selada) diz, com <code>permits</code>, a lista completa de quem a pode implementar (<a href="https://openjdk.org/jeps/409">JEP 409</a>):
+</p>
+<pre><code class="language-java">public sealed interface DiscountPolicy permits PercentOff, FixedOff, NoDiscount {
+    ...
+}</code></pre>
+<p>Uma class fora da lista não compila:</p>
+<pre class="err"><code>error: class is not allowed to extend sealed class: DiscountPolicy (as it is not listed in its 'permits' clause)
+public record BuyThreePayTwo() implements DiscountPolicy {
+       ^</code></pre>
+<p>
+O ganho é o mesmo do enum: com a lista fechada, uma switch expression sobre um <code>DiscountPolicy</code> pode ser exaustiva, sem <code>default</code>. Cada <code>case</code> é um
+<strong>type pattern</strong> (padrão de tipo): <code>case PercentOff p -&gt;</code> lê-se "se o object for um <code>PercentOff</code>, chama-lhe <code>p</code> e usa-o como tal"
+(<a href="https://openjdk.org/jeps/441">JEP 441</a>):
+</p>
+<pre><code class="language-java">String describe(DiscountPolicy policy) {
+    return switch (policy) {
+        case PercentOff p -> p.percent() + "% off";      // here p is a PercentOff: percent() is allowed
+        case FixedOff f -> f.amount() + " off";
+        case NoDiscount n -> "No discount";
+    };
+}</code></pre>
+<p>
+Quando alguém acrescentar um tipo ao <code>permits</code>, o compiler aponta cada switch que ficou por decidir (<code>the switch expression does not cover all possible input values</code>),
+exatamente como com o <code>RETURNED</code> na Lição 12.
+</p>
+<div class="callout">
+  <span class="label">Polymorphism ou switch sobre o tipo?</span>
+  <p>Não são rivais. Se a conta pertence ao desconto (o <code>discountFor</code>), põe-na no record e usa polymorphism. Um switch sobre o tipo serve para coisas que <em>não</em> são
+  responsabilidade do desconto, como o texto que aparece na fatura. Selar ou não: sela quando és tu a controlar todos os tipos (o domínio da tua loja); deixa aberta quando outros
+  devem poder ligar implementações suas (é assim que o Spring trabalha).</p>
+</div>
+
+<h3>No caderno</h3>
+<p>Sem correr, escreve para cada volta do ciclo: que <code>discountFor</code> corre (de que class), o desconto e o preço final.</p>
+<pre><code class="language-java">BigDecimal subtotal = new BigDecimal("30.00");
+DiscountPolicy[] policies = {
+    new PercentOff(20),
+    new FixedOff(new BigDecimal("12.5")),
+    new FixedOff(new BigDecimal("45.00"))
+};
+for (DiscountPolicy p : policies) {
+    IO.println(p.discountFor(subtotal) + " / " + p.finalPrice(subtotal));
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p>Volta 1: <code>PercentOff.discountFor</code>, 20 % de 30,00 = 6,00 → <code>6.00 / 24.00</code>. Volta 2: <code>FixedOff.discountFor</code>, o amount fica guardado como 12.50 →
+  <code>12.50 / 17.50</code>. Volta 3: <code>FixedOff.discountFor</code>, 45,00 é mais do que o subtotal, por isso o desconto é só 30,00 → <code>30.00 / 0.00</code>.
+  Em cada volta, o <code>discountFor</code> corre duas vezes: uma chamado pelo <code>main</code>, outra de dentro do <code>finalPrice</code>. (Corri isto no JDK 25.)</p>
+</details>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0013-interfaces">
+  <li><label><input type="checkbox"><span>Tentei <code>new DiscountPolicy()</code> e li o erro <code>is abstract; cannot be instantiated</code></span></label></li>
+  <li><label><input type="checkbox"><span>Tirei o <code>discountFor</code> de um dos records e li o erro <code>does not override abstract method</code></span></label></li>
+  <li><label><input type="checkbox"><span>Escrevi <code>DiscountPolicy p = new PercentOff(10); p.percent();</code> e li o <code>cannot find symbol</code></span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: o exercício da secção 6, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0013\</code> com o comparador a dizer ✓, <strong>e</strong> o <code>Checks.java</code> com os casos limite</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: <code>sealed</code> + <code>NoDiscount</code> + <code>describe</code>, com o erro do <code>permits</code> lido</span></label></li>
+</ul>
+
+<h3>Exercício · os descontos do checkout</h3>
+<p>Em <code>exercicios\0013\</code>, quatro ficheiros: <code>DiscountPolicy.java</code>, <code>PercentOff.java</code>, <code>FixedOff.java</code> e <code>Main.java</code>. Corre com <code>java Main.java</code>.
+Em todos os casos, o subtotal recebido tem 2 casas decimais e é ≥ 0 (subtotais negativos ou <code>null</code> não são testados).</p>
+<ol>
+  <li><code>public interface DiscountPolicy</code> com:
+    <ul>
+      <li>o abstract method <code>BigDecimal discountFor(BigDecimal subtotal)</code>: devolve o <strong>valor do desconto</strong> (não o preço final);</li>
+      <li>o default method <code>BigDecimal finalPrice(BigDecimal subtotal)</code>: devolve o subtotal menos o desconto, com 2 casas decimais.</li>
+    </ul>
+  </li>
+  <li><code>public record PercentOff(int percent) implements DiscountPolicy</code>:
+    <ul>
+      <li><code>percent</code> de 1 a 100, inclusive. Fora disso (0, −5, 101) → <code>IllegalArgumentException</code> com a mensagem <code>Percent must be between 1 and 100</code>.</li>
+      <li><code>discountFor</code> devolve <code>percent</code> % do subtotal, arredondado a 2 casas com <code>HALF_EVEN</code>. Exemplos: 10 % de 0.25 → <code>0.02</code>; 15 % de 19.99 → <code>3.00</code>;
+      100 % de 19.99 → <code>19.99</code> (preço final <code>0.00</code>); qualquer percentagem de 0.00 → <code>0.00</code>.</li>
+    </ul>
+  </li>
+  <li><code>public record FixedOff(BigDecimal amount) implements DiscountPolicy</code>:
+    <ul>
+      <li><code>amount</code> <code>null</code>, zero ou negativo → <code>IllegalArgumentException</code> com a mensagem <code>Amount must be positive</code>.</li>
+      <li>O <code>amount</code> fica guardado com 2 casas decimais: <code>new FixedOff(new BigDecimal("5"))</code> imprime <code>FixedOff[amount=5.00]</code>. Valores com mais de 2 casas não são testados.</li>
+      <li><code>discountFor</code> devolve o <code>amount</code>, mas <strong>nunca mais do que o subtotal</strong>, sempre com 2 casas: 5.00 sobre 40.00 → <code>5.00</code>; 5.00 sobre 3.00 → <code>3.00</code>
+      (preço final <code>0.00</code>); 5 sobre 5.00 → <code>5.00</code> (preço final <code>0.00</code>); 5.00 sobre 0.00 → <code>0.00</code>.</li>
+    </ul>
+  </li>
+</ol>
+<p>O <code>main</code>:</p>
+<pre><code class="language-java">BigDecimal subtotal = new BigDecimal("40.00");
+DiscountPolicy[] policies = {
+    new PercentOff(10),
+    new FixedOff(new BigDecimal("5")),
+    new FixedOff(new BigDecimal("50.00"))
+};
+for (DiscountPolicy policy : policies) {
+    IO.println(policy + " -> " + policy.finalPrice(subtotal));
+}
+IO.println("Discount on 0.25: " + new PercentOff(10).discountFor(new BigDecimal("0.25")));
+new PercentOff(0);</code></pre>
+<div class="output-check">
+<pre class="out"><code>PercentOff[percent=10] -> 36.00
+FixedOff[amount=5.00] -> 35.00
+FixedOff[amount=50.00] -> 0.00
+Discount on 0.25: 0.02
+Exception in thread "main" java.lang.IllegalArgumentException: Percent must be between 1 and 100</code></pre>
+</div>
+<p class="note inline">
+Cola só até à primeira linha do erro. A saída do <code>main</code> não cobre todos os casos. Cria também <code>Checks.java</code>, com um <code>void main()</code> que imprime o resultado de
+<strong>cada exemplo</strong> das regras acima (o formato é livre, não passa pelo comparador) e corre com <code>java Checks.java</code>. Os casos que lançam exception param o programa,
+por isso experimenta-os um de cada vez, na última linha (o <code>try/catch</code> chega na fase 5). Cola-me a saída: é o teu primeiro conjunto de testes, o que o JUnit vai automatizar na fase 6.
+Eu corro as tuas classes com os mesmos casos.
+</p>
+
+<div class="callout win">
+  <span class="label">Desafio · selar os descontos</span>
+  <p>Acrescenta <code>NoDiscount.java</code>: <code>public record NoDiscount() implements DiscountPolicy</code>, cujo desconto é sempre <code>0.00</code>. Torna a interface <code>sealed</code>,
+  com <code>permits PercentOff, FixedOff, NoDiscount</code>. Depois, cria um record <code>BuyThreePayTwo</code> que implementa <code>DiscountPolicy</code>, corre e lê o erro; apaga-o.</p>
+  <p>No <code>Main.java</code>, escreve <code>String describe(DiscountPolicy policy)</code> com uma switch expression <strong>sem <code>default</code></strong>. O método devolve (não imprime) uma String que depende do tipo do object <em>e dos dados que ele guarda</em>:</p>
+  <ul>
+    <li><code>PercentOff</code>: a percentagem desse object, seguida de <code>% off</code>. Ex.: <code>PercentOff(10)</code> → <code>10% off</code>; <code>PercentOff(25)</code> → <code>25% off</code>.</li>
+    <li><code>FixedOff</code>: o amount guardado (já com 2 casas), seguido de um espaço e <code>off</code>. Ex.: <code>FixedOff(5)</code> → <code>5.00 off</code>; <code>FixedOff(12.5)</code> → <code>12.50 off</code>.</li>
+    <li><code>NoDiscount</code>: sempre <code>No discount</code>.</li>
+  </ul>
+  <p>Também testo valores que não aparecem no <code>main</code> (como <code>PercentOff(25)</code>), por isso um texto fixo não passa.
+  Acrescenta <code>new NoDiscount()</code> ao fim do array e troca o <code>policy + " -> "</code> por <code>describe(policy) + " -> "</code>. O resto do <code>main</code> fica igual.</p>
+  <div class="output-check">
+<pre class="out"><code>10% off -> 36.00
+5.00 off -> 35.00
+50.00 off -> 0.00
+No discount -> 40.00
+Discount on 0.25: 0.02
+Exception in thread "main" java.lang.IllegalArgumentException: Percent must be between 1 and 100</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): o Marketing quer lançar o "leve 3, pague 2" (a unidade mais barata de cada 3 iguais sai grátis). Com o contrato atual,
+  <code>discountFor(BigDecimal subtotal)</code>, consegues escrever esta class? Se não, o que falta ao contrato, e o que acontece ao <code>PercentOff</code> e ao <code>FixedOff</code> quando
+  o mudares? Pensa também em quem decide se dois descontos se podem acumular (o <code>XMAS10</code> com o "leve 3, pague 2"): o desconto, o checkout, ou outra coisa?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Uma interface não tem código para correr nos abstract methods, por isso não se cria um object dela: DiscountPolicy is abstract; cannot be instantiated. Crias objects de quem a implementa.">
+  <p class="q">1. Escreves <code>DiscountPolicy p = new DiscountPolicy();</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Erro de compilação: a interface não se instancia</button>
+    <button>Compila, e cria um desconto que vale zero</button>
+    <button>Compila, mas lança exception quando a linha corre</button>
+    <button>Compila, e o p fica sempre a null</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O compiler só olha para o tipo da variável. DiscountPolicy não promete percent(), por isso é cannot find symbol, mesmo que o object o tenha. Num type pattern (case PercentOff p) já podes.">
+  <p class="q">2. <code>DiscountPolicy p = new PercentOff(10);</code> e depois <code>p.percent();</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Erro de compilação: o tipo DiscountPolicy não tem percent</button>
+    <button>Compila e devolve 10: o object é um PercentOff</button>
+    <button>Compila, mas lança exception porque p não é PercentOff</button>
+    <button>Compila e devolve 0, valor por omissão do int</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O compiler aceita a chamada pelo tipo DiscountPolicy; ao correr, a JVM olha para o object (#3, um FixedOff) e corre o discountFor do FixedOff. É o dynamic dispatch.">
+  <p class="q">3. <code>DiscountPolicy p = new FixedOff(new BigDecimal("5"));</code> e <code>p.finalPrice(subtotal)</code>. Que <code>discountFor</code> corre lá dentro?</p>
+  <div class="opts">
+    <button>O do FixedOff, escolhido pelo object ao correr</button>
+    <button>O da interface, porque o finalPrice é default</button>
+    <button>Nenhum: o compiler não sabe qual, e recusa</button>
+    <button>O do PercentOff, o primeiro a ser escrito</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Os default methods existem para evoluir interfaces: o List ganhou forEach e sort no Java 8 sem partir as classes que já o implementavam. Quem implementa pode reescrever o default com @Override.">
+  <p class="q">4. Para que é que o Java 8 trouxe os <code>default</code> methods?</p>
+  <div class="opts">
+    <button>Acrescentar methods sem partir quem já implementava</button>
+    <button>Dar fields às interfaces, como nas classes</button>
+    <button>Impedir que quem implementa reescreva aquele method</button>
+    <button>Tornar opcional implementar os abstract methods todos</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O @Override pede ao compiler que confirme que o method cumpre um method de cima. Com discountfor (f minúsculo), recusa: method does not override or implement a method from a supertype. Sem a annotation, compilava um method novo que ninguém chamava (e aqui o record nem compilaria, por falta do discountFor).">
+  <p class="q">5. Num record que implementa <code>DiscountPolicy</code>, escreves <code>@Override public BigDecimal discountfor(...)</code>, com <code>f</code> minúsculo. O que acontece?</p>
+  <div class="opts">
+    <button>O compiler recusa: não cumpre nenhum method de cima</button>
+    <button>Compila: o Java ignora maiúsculas nos nomes de method</button>
+    <button>Compila, e corre sempre o discountFor da própria interface</button>
+    <button>Compila, mas lança exception na primeira chamada que fizeres</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Com permits, o compiler conhece todos os tipos possíveis. Uma switch expression pode cobri-los todos sem default, e um tipo novo no permits faz o compiler apontar cada switch por decidir, como com o enum.">
+  <p class="q">6. O que ganhas ao tornar a <code>DiscountPolicy</code> <code>sealed</code>?</p>
+  <div class="opts">
+    <button>Um switch sobre o tipo fica exaustivo, sem default</button>
+    <button>Os records deixam de precisar de escrever o @Override</button>
+    <button>Cada object existe uma única vez, como no enum</button>
+    <button>O dynamic dispatch fica mais rápido, com menos tipos</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h3>Classifica: dados ou class nova?</h3>
+<p>A pergunta da secção 5: <em>dá para criar só com valores, num formulário do backoffice?</em> Então são dados (uma linha na tabela de códigos). <em>Precisa de uma conta que o código ainda não faz?</em> Então é uma class nova que implementa <code>DiscountPolicy</code>, com deploy. Os tipos que já existem são <code>PercentOff</code> e <code>FixedOff</code>. (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> ou <kbd>2</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada pedido do Marketing para onde vai parar.">
+  <div class="sd-bucket" data-key="data">dados · linha na tabela de códigos</div>
+  <div class="sd-bucket" data-key="class">class nova · implementa DiscountPolicy</div>
+  <div class="sd-item" data-key="data" data-why="É uma percentagem, e o PercentOff já existe: basta uma linha BLACK25 · PERCENT · 25.">Lançar o BLACK25, com 25 % de desconto</div>
+  <div class="sd-item" data-key="class" data-why="Precisa de saber as linhas da encomenda (quantidades, preço unitário), que o subtotal não tem. É uma conta nova, logo uma class nova (e talvez um contrato novo).">"Leve 3, pague 2" nas t-shirts</div>
+  <div class="sd-item" data-key="data" data-why="Mudar um valor numa linha que já existe. Sem developer, sem deploy.">Passar o XMAS10 de 10 % para 15 %</div>
+  <div class="sd-item" data-key="data" data-why="Datas de início e fim são dados do código promocional (colunas na tabela), como a campanha da Black Friday da Lição 11.">O SUMMER15 só vale de 1 a 31 de agosto</div>
+  <div class="sd-item" data-key="class" data-why="A percentagem depende do subtotal (5 % até 100 €, 10 % acima): é uma regra que nenhum dos tipos atuais sabe fazer.">Desconto progressivo: 5 % até 100 €, 10 % acima</div>
+  <div class="sd-item" data-key="data" data-why="É um FixedOff de 10 € com outro código. Um valor novo num tipo que já existe.">Um vale de 10 € para quem se inscrever na newsletter</div>
+  <div class="sd-item" data-key="class" data-why="O desconto deixa de ser sobre o subtotal e passa a ser sobre os portes: outra conta, outro tipo.">Portes grátis como desconto, em vez de valor</div>
+</div>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/IandI/createinterface.html">Java Tutorials: Interfaces</a> (~15 min, as páginas "Defining an Interface" até
+  "Default Methods"). É do JDK 8, por isso não tem <code>sealed</code>; para esse, a <a href="https://openjdk.org/jeps/409">JEP 409</a> tem a motivação e exemplos curtos.
+  Para ir mais fundo: <em>Effective Java</em>, Items 64 ("Refer to objects by their interfaces") e 21 ("Design interfaces for posterity", os riscos dos default methods).</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, do quiz e do drag and drop (1.ª verificação), a resposta
+  à pergunta de Produto, confirma o ✓ do comparador, cola a saída do <code>Checks.java</code> e deixa os ficheiros em <code>exercicios\0013\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0012-enum-orderstatus-e-switch.html">← Lição 12</a>
+    <a href="../reference/java-basico.html#interfaces">Referência: interfaces</a>
+    <a href="0014-inheritance-e-abstract-class.html">Lição 14 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

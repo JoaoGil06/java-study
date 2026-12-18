@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 4 · Decidir e repetir: conditionals e loops</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 4 · ~30 min · Fundamentos</p>
+  <h1>Decidir e repetir: conditionals e loops</h1>
+  <p class="subtitle">No fim, o teu programa reparte qualquer valor em prestações justas, cêntimo a cêntimo, exatamente como descreveste: 33,34 · 33,34 · 33,33.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Com DOWN a base nunca passa do valor exato, por isso o resto nunca é negativo. Revisão da Lição 3.">
+  <p class="q">Na allocation, porque é que a base se arredonda com <code>DOWN</code>?</p>
+  <div class="opts">
+    <button>Garante que o resto nunca fica negativo</button>
+    <button>É o modo que a lei portuguesa obriga a usar</button>
+    <button>Arredonda sempre para o número par mais perto</button>
+    <button>Evita a exception de divisão sem fim nenhum</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="HALF_UP afasta o empate do zero: 2,345 → 2,35. Revisão da Lição 3.">
+  <p class="q">Quanto dá <code>new BigDecimal("2.345").setScale(2, RoundingMode.HALF_UP)</code>?</p>
+  <div class="opts">
+    <button><code>2.35</code></button>
+    <button><code>2.34</code></button>
+    <button><code>2.30</code></button>
+    <button><code>2.40</code></button>
+  </div>
+</div>
+
+<h2>Até agora, o código corria em linha reta</h2>
+<p>
+Todos os teus programas executaram todas as linhas, de cima para baixo, uma única vez. Mas as regras de negócio <em>decidem</em>
+("se o total passar de 100 €…") e <em>repetem</em> ("para cada prestação…"). Para isso existem duas ferramentas, a que se chama
+<strong>control flow</strong> (controlo de fluxo):
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  subgraph D ["Conditional: decidir"]
+    direction TB
+    Q{"condição?"} -- true --> A["faz A"]
+    Q -- false --> B["faz B"]
+  end
+  subgraph L ["Loop: repetir"]
+    direction TB
+    C{"ainda há<br/>voltas?"} -- true --> X["faz o corpo"] --> C
+    C -- false --> S["segue em frente"]
+  end
+  D ~~~ L
+</pre>
+<figcaption>Uma conditional escolhe um caminho. Um loop volta atrás enquanto a condição for verdadeira.</figcaption>
+</figure>
+
+<h2>1 · Conditionals: <code>if</code> / <code>else if</code> / <code>else</code></h2>
+<p>
+O <strong>conditional</strong> (condição) executa um bloco só se uma expressão <code>boolean</code> for <code>true</code>.
+Já escreveste estas expressões: <code>total.compareTo(threshold) &gt; 0</code> é um <code>boolean</code>.
+Imagina portes de envio por escalões:
+</p>
+<pre><code class="language-java">void main() {
+    BigDecimal total = new BigDecimal("75.00");
+    BigDecimal shipping;
+
+    if (total.compareTo(new BigDecimal("100")) &gt; 0) {
+        shipping = new BigDecimal("0.00");
+    } else if (total.compareTo(new BigDecimal("50")) &gt; 0) {
+        shipping = new BigDecimal("2.99");
+    } else {
+        shipping = new BigDecimal("4.99");
+    }
+
+    IO.println("Shipping: " + shipping + " €");
+}</code></pre>
+<pre class="out"><code>Shipping: 2.99 €</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  T["total"] --> A{"&gt; 100?"}
+  A -- sim --> F["0.00"]
+  A -- não --> B{"&gt; 50?"}
+  B -- sim --> M["2.99"]
+  B -- não --> E["4.99"]
+</pre>
+<figcaption>As condições são testadas por ordem. A primeira verdadeira ganha, e as outras nem são avaliadas.</figcaption>
+</figure>
+<p>
+Repara: <strong>a ordem importa</strong>. Se testasses primeiro <code>&gt; 50</code>, um total de 150 € entraria aí e pagaria 2,99 €.
+Um <code>else if</code> só é testado quando todos os anteriores falharam.
+</p>
+<p class="note inline">
+Se apagares o <code>else</code> final, o compiler recusa o <code>IO.println(shipping)</code> com
+<code>variable shipping might not have been initialized</code>: há um caminho em que <code>shipping</code> nunca recebe valor.
+É o static typing a trabalhar outra vez por ti (testado no JDK 25).
+</p>
+
+<h2>2 · Loops: o <code>for</code></h2>
+<p>O <strong>loop</strong> (ciclo) <code>for</code> repete um bloco um número controlado de vezes. Tem quatro partes:</p>
+<pre><code class="language-java">for (int i = 1; i &lt;= 3; i++) {
+    IO.println("Installment " + i);
+}</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  I["1 · init<br/>int i = 1"] --> C{"2 · condition<br/>i &lt;= 3 ?"}
+  C -- true --> B["3 · body<br/>println(i)"] --> U["4 · update<br/>i++"] --> C
+  C -- false --> E["fim do loop"]
+</pre>
+<figcaption>O init corre uma vez. Depois: condition → body → update, até a condition ser false.</figcaption>
+</figure>
+<pre class="out"><code>Installment 1
+Installment 2
+Installment 3</code></pre>
+<p><code>i++</code> é uma forma curta de escrever <code>i = i + 1</code>.</p>
+
+<h2>3 · Juntar os dois: a tua allocation justa</h2>
+<p>
+A tua ideia era: cada prestação recebe a base, e enquanto sobrar resto, a prestação leva mais um cêntimo.
+Em código, isso é um <code>if</code> dentro de um <code>for</code>:
+</p>
+<pre><code class="language-java">void main() {
+    BigDecimal amount = new BigDecimal("100.01");
+    int count = 3;
+    BigDecimal cent = new BigDecimal("0.01");
+
+    BigDecimal base = amount.divide(BigDecimal.valueOf(count), 2, RoundingMode.DOWN);
+    BigDecimal remainder = amount.subtract(base.multiply(BigDecimal.valueOf(count)));
+    BigDecimal sum = BigDecimal.ZERO;
+
+    for (int i = 1; i &lt;= count; i++) {
+        BigDecimal installment = base;
+        if (remainder.compareTo(BigDecimal.ZERO) &gt; 0) {
+            installment = installment.add(cent);
+            remainder = remainder.subtract(cent);
+        }
+        sum = sum.add(installment);
+        IO.println("Installment " + i + ": " + installment + " €");
+    }
+    IO.println("Sum: " + sum + " €");
+}</code></pre>
+
+<h3>Antes de correr: faz o trace à mão</h3>
+<p>
+Um sénior não corre o código para descobrir o que ele faz: <strong>prevê</strong> primeiro, depois confirma.
+A técnica chama-se <strong>trace table</strong> (tabela de rastreio): uma linha por volta do loop, uma coluna por variável.
+Para 100,01 € a base é 33,33. Calcula tu o resto inicial e preenche esta tabela numa folha:
+</p>
+<table>
+  <thead><tr><th><code>i</code></th><th><code>remainder</code> (antes)</th><th>entra no <code>if</code>?</th><th><code>installment</code></th><th><code>remainder</code> (depois)</th><th><code>sum</code></th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+    <tr><td>2</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+    <tr><td>3</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+  </tbody>
+</table>
+<p>Só depois corre o programa e compara. Se a tua tabela e o programa discordarem, um dos dois está errado, e descobrir qual é o melhor treino que há.</p>
+
+<div class="quiz" data-correct="0" data-why="100,01 − 3 × 33,33 = 0,02: há dois cêntimos para repartir, um em cada uma das duas primeiras voltas.">
+  <p class="q">Para 100,01 € em 3 prestações, quanto vale <code>remainder</code> antes do loop começar?</p>
+  <div class="opts">
+    <button><code>0.02</code></button>
+    <button><code>0.01</code></button>
+    <button><code>0.03</code></button>
+    <button><code>0.00</code></button>
+  </div>
+</div>
+
+<ul class="checklist" data-key="0004-control-flow">
+  <li><label><input type="checkbox"><span>Corri os portes por escalões com 75,00 e vi <code>Shipping: 2.99 €</code></span></label></li>
+  <li><label><input type="checkbox"><span>Apaguei o <code>else</code> final e vi o compiler recusar</span></label></li>
+  <li><label><input type="checkbox"><span>Preenchi a trace table à mão <em>antes</em> de correr <code>FairInstallments.java</code></span></label></li>
+  <li><label><input type="checkbox"><span>Confirmei 33.34 · 33.34 · 33.33 e testei 200.00 / 3</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong> feito (abaixo)</span></label></li>
+</ul>
+
+<div class="callout win">
+  <span class="label">Desafio · portes por escalões, testados como um profissional</span>
+  <p>
+  Em <code>exercicios\0004\Shipping.java</code>, implementa os portes por escalões e imprime três linhas.
+  Corre-o com <strong>cada um</strong> dos totais da tabela (muda o valor e volta a correr) e confirma que a saída é <em>caractere a caractere</em> a esperada:
+  </p>
+  <table>
+    <thead><tr><th><code>total</code></th><th>Saída esperada</th></tr></thead>
+    <tbody>
+      <tr><td><code>20.00</code></td><td><code>Order total: 20.00 €</code> · <code>Shipping: 4.99 €</code> · <code>To pay: 24.99 €</code></td></tr>
+      <tr><td><code>50.00</code></td><td><code>Order total: 50.00 €</code> · <code>Shipping: 4.99 €</code> · <code>To pay: 54.99 €</code></td></tr>
+      <tr><td><code>100.00</code></td><td><code>Order total: 100.00 €</code> · <code>Shipping: 2.99 €</code> · <code>To pay: 102.99 €</code></td></tr>
+      <tr><td><code>100.01</code></td><td><code>Order total: 100.01 €</code> · <code>Shipping: 0.00 €</code> · <code>To pay: 100.01 €</code></td></tr>
+    </tbody>
+  </table>
+  <p class="note inline">
+  Atenção à última linha: <code>BigDecimal.ZERO</code> imprime <code>0</code>, não <code>0.00</code> (testado no JDK 25). Se a tua saída disser <code>Shipping: 0 €</code>, não cumpre a especificação.
+  Descobre porquê (dica: lembra-te da scale) e corrige.
+  </p>
+  <p>
+  Repara nos totais escolhidos: <code>50.00</code> e <code>100.00</code> estão <em>exatamente</em> nos limites. Escolher os valores de teste nos limites
+  chama-se <strong>boundary value testing</strong> (teste de valores-limite), e é onde vivem quase todos os bugs de regras de negócio. Tu já pensas assim desde a Lição 1.
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="O primeiro teste verdadeiro ganha: 150 > 50 é true, e o else if dos 100 nunca chega a ser testado.">
+  <p class="q">1. Se o código testar <code>&gt; 50</code> <em>antes</em> de <code>&gt; 100</code>, quanto paga um total de 150 €?</p>
+  <div class="opts">
+    <button>2,99 € porque o primeiro teste verdadeiro ganha</button>
+    <button>0,00 € porque o Java escolhe o teste mais exato</button>
+    <button>4,99 € porque nenhum dos testes chega a correr</button>
+    <button>Dá erro porque as duas condições são verdadeiras</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="init (1 vez) → condition → body → update → condition… até a condition ser false.">
+  <p class="q">2. Num <code>for (int i = 1; i &lt;= 3; i++)</code>, qual é a ordem em cada volta?</p>
+  <div class="opts">
+    <button>condition, depois body, depois update</button>
+    <button>update, depois condition, depois body</button>
+    <button>body, depois update, depois condition</button>
+    <button>condition, depois update, depois body</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Dentro do if, o resto diminui um cêntimo; só as primeiras voltas (tantas quantos os cêntimos de resto) recebem o extra.">
+  <p class="q">3. Na allocation justa, quantas prestações recebem um cêntimo extra?</p>
+  <div class="opts">
+    <button>Tantas quantos os cêntimos do resto inicial</button>
+    <button>Sempre apenas a primeira prestação da lista</button>
+    <button>Todas, para que fiquem exatamente iguais</button>
+    <button>Nenhuma, porque o DOWN já resolve tudo isso</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Os limites (50, 100) são onde as regras com > e >= se distinguem; é aí que os bugs aparecem.">
+  <p class="q">4. Para testar a regra dos portes, que totais dão mais garantias?</p>
+  <div class="opts">
+    <button>Os valores exatamente nos limites e à volta</button>
+    <button>Valores aleatórios bem longe dos limites</button>
+    <button>Apenas um valor grande e outro pequeno</button>
+    <button>Só valores redondos sem casas decimais</button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://dev.java/learn/language/constructs/basics/controlling-flow/">dev.java: Control Flow Statements</a> (~15 min).
+  Lê as secções do <em>if-then-else</em> e do <em>for</em>. Também fala do <code>while</code> e do <code>switch</code>, que vamos usar mais à frente.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz, envia a tua trace table
+  (pode ser uma foto ou texto) e deixa o <code>Shipping.java</code> em <code>exercicios\0004\</code> para eu o rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0003-arredondamentos-iva-e-o-centimo-perdido.html">← Lição 3</a>
+    <a href="../reference/java-basico.html">Referência: Java básico</a>
+    <a href="0005-methods-e-a-call-stack.html">Lição 5 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

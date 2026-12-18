@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 11 · static e final: constantes e o record Money</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 11 · ~35 min · Orientação a objetos · fase 2</p>
+  <h1>static e final: uma regra de negócio, um só sítio</h1>
+  <p class="subtitle">No fim, sabes pôr as regras da loja (portes grátis, IVA) em constantes com nome, criar dinheiro com <code>Money.euros("10.00")</code> e dizer o que o <code>final</code> garante e o que não garante.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Só os compact source files (só void main(), sem class à volta) importam java.base sozinhos (JEP 512). Um ficheiro com class explícita só recebe java.lang; o BigDecimal vive em java.math. Foi o teu erro da Lição 10.">
+  <p class="q">1. Em <code>GiftCard.java</code>, que começa com <code>class GiftCard {</code> e não tem imports, um field é <code>BigDecimal</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Erro de compilação: cannot find symbol</button>
+    <button>Compila, porque o java.base é automático</button>
+    <button>Compila, porque BigDecimal está em java.lang</button>
+    <button>Compila, mas falha ao correr o programa</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um valor não muda: somar dá um Money novo, tal como o BigDecimal.add. As outras mudam o próprio object ou perdem a moeda. Foi o cartão que falhaste no drag and drop da Lição 10.">
+  <p class="q">2. Um <code>record Money(BigDecimal amount, String currency)</code> precisa de somar dois valores. Que assinatura escolhes?</p>
+  <div class="opts">
+    <button><code>Money plus(Money other)</code></button>
+    <button><code>void plus(Money other)</code></button>
+    <button><code>void setAmount(Money v)</code></button>
+    <button><code>BigDecimal plus(BigDecimal o)</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A aritmética de int dá a volta sem avisar (JLS §15.18.2): Integer.MAX_VALUE + 1 dá Integer.MIN_VALUE, -2147483648. Não há exception. Na Lição 8 achaste que lançava uma.">
+  <p class="q">3. <code>int total = Integer.MAX_VALUE;</code> e depois <code>total = total + 1;</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Fica negativo, sem aviso nenhum</button>
+    <button>Lança ArithmeticException ao correr</button>
+    <button>Erro de compilação: número grande</button>
+    <button>Fica igual ao Integer.MAX_VALUE</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O equals do BigDecimal compara o valor e a scale: 5.50 tem scale 2, 5.5 tem scale 1, por isso dá false (Javadoc do BigDecimal.equals). Para comparar só o valor, usa compareTo, que dá 0. Foi a pergunta que falhaste na Lição 9.">
+  <p class="q">4. O que dá <code>new BigDecimal("5.50").equals(new BigDecimal("5.5"))</code>?</p>
+  <div class="opts">
+    <button>false: a scale é diferente</button>
+    <button>true: o valor é o mesmo</button>
+    <button>true: ignora os zeros finais</button>
+    <button>Erro: obriga a usar compareTo</button>
+  </div>
+</div>
+
+<h2>O problema: o número que ninguém sabe o que é</h2>
+<p>Abre o código de uma loja com uns anos e encontras isto em três ficheiros diferentes:</p>
+<pre><code class="language-java">if (subtotal.compareTo(new BigDecimal("50.00")) >= 0) { ... }          // Checkout.java
+IO.println("Free shipping from 50.00 €");                              // Banner.java
+BigDecimal missing = new BigDecimal("50.00").subtract(subtotal);       // CartPage.java</code></pre>
+<p>
+O <code>50.00</code> é um <strong>magic number</strong> (número mágico): um valor solto no código, sem nome que diga o que é. O Marketing decide que os portes passam a ser grátis a partir
+de 40 €. Alguém muda dois dos três sítios. O banner diz 40 €, o checkout cobra portes a quem gasta 45 €, e o apoio ao cliente recebe as reclamações.
+</p>
+<p>A solução tem duas palavras do Java: <code>static</code> (pertence à class) e <code>final</code> (não muda). Juntas, dão-te uma <strong>constant</strong> (constante): a regra com nome, num só sítio.</p>
+
+<h2>1 · <code>static</code>: da class, não de cada object</h2>
+<p>
+Até agora, cada field era de um object: cada <code>GiftCard</code> tem o <strong>seu</strong> <code>balance</code>. É um <strong>instance field</strong> (field de instância).
+Com <code>static</code>, o field passa a ser da <strong>class</strong>: chama-se <strong>static field</strong> ou <strong>class variable</strong> (variável de classe), e existe uma só cópia,
+partilhada por todos. A especificação diz: "If a field is declared <code>static</code>, there exists exactly one incarnation of the field, no matter how many instances (possibly zero)
+of the class may eventually be created" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.3.1.1">JLS §8.3.1.1</a>).
+Repara no "possibly zero": o field static existe mesmo sem nenhum object criado.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TB
+  C["Order (a class)<br/>static created = 2"]
+  A["object #1<br/>number = 1"] -- "partilha" --> C
+  B["object #2<br/>number = 2"] -- "partilha" --> C
+</pre>
+<figcaption>Cada object tem o seu <code>number</code>. O <code>created</code> só existe uma vez, na class.</figcaption>
+</figure>
+
+<p>Vê a diferença a acontecer. Antes de carregares em "Seguinte", tenta prever o valor de <code>created</code>.</p>
+
+<div class="stack-sim">
+<pre><code class="language-java">class Order {
+    static int created = 0;   // one copy, in the class
+    final int number;         // one per object
+
+    Order() {
+        created++;
+        number = created;
+    }
+}
+
+void main() {
+    Order a = new Order();
+    Order b = new Order();
+    IO.println(a.number + " " + b.number + " " + Order.created);
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 12, "stack": [ { "name": "main" } ],
+   "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>0</code>" } ],
+   "say": "Antes do primeiro <code>new Order()</code>, a JVM <strong>inicializa a class</strong>, uma única vez (<a href=\"https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.4.1\">JLS §12.4.1</a>): o <code>created</code> nasce a 0. Ainda não há nenhuma encomenda. Prevê: quanto vale <code>created</code> depois do <code>created++</code>?" },
+ { "line": 6, "stack": [ { "name": "main", "at": 12 }, { "name": "Order()", "vars": [["this", "→ #1"]] } ],
+   "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>1</code>" },
+             { "id": "#1", "type": "Order", "note": "number = <code>0</code> (ainda por atribuir)" } ],
+   "say": "O <code>new</code> criou o #1 e o constructor está a correr. <code>created++</code> mexe no field da <strong>class</strong>, não no object: passa a 1." },
+ { "line": 7, "stack": [ { "name": "main", "at": 12 }, { "name": "Order()", "vars": [["this", "→ #1"]] } ],
+   "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>1</code>" },
+             { "id": "#1", "type": "Order", "note": "number = <code>1</code>" } ],
+   "say": "<code>number = created</code> copia o 1 para o field <strong>deste</strong> object. O <code>number</code> é <code>final</code>: a partir daqui nunca mais muda." },
+ { "line": 13, "stack": [ { "name": "main", "vars": [["a", "→ #1"]] } ],
+   "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>1</code>" },
+             { "id": "#1", "type": "Order", "note": "number = <code>1</code>" } ],
+   "say": "De volta ao <code>main</code>, com <code>a</code> a apontar para o #1. Prevê: na segunda encomenda, o <code>created</code> recomeça do 0 ou continua?" },
+ { "line": 6, "stack": [ { "name": "main", "at": 13, "vars": [["a", "→ #1"]] }, { "name": "Order()", "vars": [["this", "→ #2"]] } ],
+   "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>2</code>" },
+             { "id": "#1", "type": "Order", "note": "number = <code>1</code>" },
+             { "id": "#2", "type": "Order", "note": "number = <code>0</code> (ainda por atribuir)" } ],
+   "say": "Continua. Há só um <code>created</code>, e o #2 vê o mesmo que o #1 viu: passa a 2. O <code>number</code> do #1 não é tocado." },
+ { "line": 7, "stack": [ { "name": "main", "at": 13, "vars": [["a", "→ #1"]] }, { "name": "Order()", "vars": [["this", "→ #2"]] } ],
+   "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>2</code>" },
+             { "id": "#1", "type": "Order", "note": "number = <code>1</code>" },
+             { "id": "#2", "type": "Order", "note": "number = <code>2</code>" } ],
+   "say": "O #2 fica com <code>number = 2</code>." },
+ { "line": 14, "stack": [ { "name": "main", "vars": [["a", "→ #1"], ["b", "→ #2"]] } ],
+   "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>2</code>" },
+             { "id": "#1", "type": "Order", "note": "number = <code>1</code>" },
+             { "id": "#2", "type": "Order", "note": "number = <code>2</code>" } ],
+   "out": "1 2 2",
+   "say": "Repara como se lê cada um: <code>a.number</code> pede o field a um object; <code>Order.created</code> pede-o à <strong>class</strong>, sem precisar de nenhum object." },
+ { "line": 15, "stack": [], "heap": [ { "id": "class", "type": "Order (static)", "note": "created = <code>2</code>" } ],
+   "say": "Fim. Para guardar: o field <code>static</code> é um só e pertence à class; cada field sem <code>static</code> existe uma vez por object." }
+]
+</script>
+</div>
+
+<h3>Static methods: os que já usas</h3>
+<p>
+Um method também pode ser <code>static</code>: chama-se pela class, sem object. Já usaste vários: <code>Math.max(a, b)</code>, <code>BigDecimal.valueOf(1999, 2)</code>,
+<code>Integer.parseInt("3")</code>. E já usaste static fields: <code>Integer.MAX_VALUE</code>, <code>BigDecimal.ZERO</code>.
+</p>
+<p>
+Como não há object, um static method <strong>não tem <code>this</code></strong> e não chega aos instance fields. O tutorial oficial: "class methods cannot use the <code>this</code> keyword
+as there is no instance for <code>this</code> to refer to" (<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/classvars.html">Java Tutorials, Understanding Class Members</a>).
+Se tentares, o compiler responde:
+</p>
+<pre class="err"><code>error: non-static variable balance cannot be referenced from a static context</code></pre>
+<p>A pergunta que decide: <strong>"isto depende do estado de um object concreto?"</strong> Se sim, é de instância (<code>card.redeem(…)</code>). Se não, pode ser static (<code>Math.max</code>).</p>
+
+<div class="callout">
+  <span class="label">Cuidado: static que muda</span>
+  <p>
+  O contador <code>created</code> funciona num programa que corre sozinho no teu computador. Num servidor, não. Lá, o mesmo programa atende muitos clientes ao mesmo tempo, e todos
+  partilham esse único <code>created</code>: dois clientes podem ler o mesmo valor antes de qualquer um o somar, e ficar ambos com a encomenda n.º 7. E quando o servidor reinicia,
+  o contador volta a 0. Por isso, num backend os números das encomendas vêm da base de dados (fase 7).
+  </p>
+  <p><strong>Regra prática: static <em>final</em> (constante), sim; static que muda, quase nunca.</strong></p>
+</div>
+
+<h2>2 · Constantes: <code>static final</code></h2>
+<p>
+Junta as duas palavras e tens uma constante: <code>static</code> (uma só, da class) e <code>final</code> (atribuída uma vez, nunca mais muda). Por convenção, o nome é em maiúsculas
+com <code>_</code> entre palavras: "the names of constant values are spelled in uppercase letters. If the name is composed of more than one word, the words are separated by an
+underscore" (<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/classvars.html">Java Tutorials</a>).
+</p>
+<pre><code class="language-java">public final class Pricing {
+    public static final BigDecimal FREE_SHIPPING_THRESHOLD = new BigDecimal("50.00");
+    private static final BigDecimal VAT_RATE = new BigDecimal("0.23");
+    ...
+}
+
+// anywhere else:
+if (subtotal.compareTo(Pricing.FREE_SHIPPING_THRESHOLD) >= 0) { ... }</code></pre>
+<p>
+O Marketing muda os 50 € para 40 €? Mudas <strong>uma</strong> linha, e o checkout, o banner e o carrinho mudam juntos. E quem lê <code>FREE_SHIPPING_THRESHOLD</code> percebe a regra
+sem precisar de comentário.
+</p>
+<p class="note inline">
+<code>public</code> ou <code>private</code>? A mesma regra da Lição 10: <code>private</code> por defeito. Só fica <code>public</code> se outras classes precisarem do valor (o banner precisa do
+limiar; ninguém fora do <code>Pricing</code> precisa da taxa de IVA).
+</p>
+
+<h2>3 · <code>final</code> nos quatro sítios</h2>
+<p>O <code>final</code> quer sempre dizer "isto fica fechado", mas o que fica fechado depende de onde o pões:</p>
+<table>
+  <tr><th>Onde</th><th>O que fecha</th><th>Se tentares</th></tr>
+  <tr><td>Variável local ou parâmetro<br><code>final int x = 1;</code></td>
+      <td>"A <code>final</code> variable may only be assigned to once" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.12.4">JLS §4.12.4</a>)</td>
+      <td><code>cannot assign a value to final variable x</code></td></tr>
+  <tr><td>Field<br><code>private final String code;</code></td>
+      <td>Atribuído exatamente uma vez, até ao fim do constructor (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.3.1.2">JLS §8.3.1.2</a>)</td>
+      <td><code>variable code might not have been initialized</code></td></tr>
+  <tr><td>Method<br><code>public final void redeem(…)</code></td>
+      <td>Uma class filha não o pode substituir (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.3.3">JLS §8.4.3.3</a>)</td>
+      <td>erro ao fazer override (Lição 14)</td></tr>
+  <tr><td>Class<br><code>public final class Pricing</code></td>
+      <td>Ninguém a pode <strong>estender</strong> (criar uma class filha dela) (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.1.1.2">JLS §8.1.1.2</a>)</td>
+      <td><code>cannot inherit from final String</code></td></tr>
+</table>
+<p>
+Estender uma class (<strong>inheritance</strong>, herança) é criar outra class que herda tudo dela e pode substituir methods. É a Lição 14; por agora basta saber que o <code>final</code>
+numa class proíbe isso. A <code>String</code> é <code>final</code>, e um record também o é sempre: "a record class is implicitly <code>final</code>"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.1.1.2">JLS §8.1.1.2</a>). É uma das regras da receita de immutable da Lição 10: se alguém pudesse
+estender a <code>String</code>, podia criar uma "String" que muda.
+</p>
+
+<h3><code>final</code> não é immutable</h3>
+<p>
+Este é o ponto que mais engana. O <code>final</code> fecha a <strong>variável</strong>: ela aponta sempre para o mesmo object. Não diz nada sobre o <strong>object</strong> em si.
+</p>
+<pre><code class="language-java">final GiftCard card = new GiftCard("GIFT-RITA", new BigDecimal("50"));
+card.redeem(new BigDecimal("20"));                    // compiles: same card, new balance
+card = new GiftCard("GIFT-JOAO", BigDecimal.TEN);     // error: cannot assign a value to final variable card</code></pre>
+<p>
+Por isso a constante <code>VAT_RATE</code> é segura: é <code>final</code> <strong>e</strong> o <code>BigDecimal</code> é immutable. Uma constante que aponte para um object mutable
+(um array, um <code>GiftCard</code>) pode ser alterada por qualquer pessoa, mesmo sendo <code>static final</code>.
+</p>
+
+<h3>No caderno</h3>
+<p>Para cada linha: compila? Se compilar, o que imprime a última?</p>
+<pre><code class="language-java">static final BigDecimal[] RATES = { new BigDecimal("0.23"), new BigDecimal("0.13") };
+
+void main() {
+    RATES[1] = new BigDecimal("0.06");        // (a)
+    RATES = new BigDecimal[3];                // (b)
+    final GiftCard card = new GiftCard("GIFT-JOAO", new BigDecimal("10"));
+    card.redeem(new BigDecimal("4"));         // (c)
+    IO.println(RATES[1] + " " + card.getBalance());
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p>(a) compila: o array é mutable, o <code>final</code> só fecha a variável <code>RATES</code>. (b) não compila: <code>cannot assign a value to static final variable RATES</code>.
+  (c) compila: o cartão é mutable. Tirando a linha (b), imprime <code>0.06 6.00</code>. Uma taxa de IVA "constante" acabou de mudar: é por isso que as constantes devem apontar para
+  objects immutable.</p>
+</details>
+
+<h2>4 · Static factory method: criar com nome</h2>
+<p>
+Na Lição 10 falhaste o "valor em dinheiro" no drag and drop. Vamos escrevê-lo, porque é um dos records mais úteis de um backend. Um valor de dinheiro é montante <strong>e</strong> moeda:
+10 € e 10 $ não são o mesmo valor.
+</p>
+<pre><code class="language-java">public record Money(BigDecimal amount, String currency) {
+    public static final String EUR = "EUR";
+    public static final Money ZERO_EUR = euros("0");
+
+    public Money {                       // compact constructor
+        amount = amount.setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    public static Money euros(String amount) {   // static factory
+        return new Money(new BigDecimal(amount), EUR);
+    }
+
+    public Money plus(Money other) {     // returns a new Money
+        return new Money(amount.add(other.amount), currency);
+    }
+}</code></pre>
+<p>Três coisas novas:</p>
+<ol class="steps">
+  <li><strong>Reatribuir no compact constructor.</strong> No compact constructor (Lição 9) podes dar um valor novo ao parâmetro <code>amount</code> antes de ele ser guardado
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.10.4">JLS §8.10.4</a>). Assim, todo o <code>Money</code> nasce com 2 casas, venha de onde vier.</li>
+  <li><strong>Static factory method</strong> (método de fábrica estático). <code>Money.euros("10.00")</code> é um static method que devolve um object novo. É o Item 1 de
+  <em>Effective Java</em>: "Consider static factory methods instead of constructors". A vantagem principal é ter <strong>nome</strong>:
+  <code>Money.euros("10.00")</code> lê-se melhor do que <code>new Money(new BigDecimal("10.00"), "EUR")</code>. Já usaste outros: <code>BigDecimal.valueOf</code>, <code>List.of</code>.</li>
+  <li><strong>Constantes do próprio tipo.</strong> <code>Money.ZERO_EUR</code> é como o <code>BigDecimal.ZERO</code>. Só é seguro porque o <code>Money</code> é immutable (secção 3).</li>
+</ol>
+
+<h3>Utility class: só static, nunca um object</h3>
+<p>
+O <code>Pricing</code> não guarda estado: só tem constantes e static methods. Não faz sentido criar <code>new Pricing()</code>. Para o impedir, o constructor fica <code>private</code>
+(<em>Effective Java</em>, Item 4, "Enforce noninstantiability with a private constructor"). A class <code>Math</code> do JDK é assim. Chama-se uma <strong>utility class</strong> (classe utilitária):
+</p>
+<pre><code class="language-java">public final class Pricing {
+    private Pricing() {          // nobody can do new Pricing()
+    }
+
+    public static Money shippingFor(Money subtotal) { ... }
+}</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  M["Main"] -- "Money.euros(…)" --> F["static factory"]
+  F -- "new Money" --> V["Money<br/>immutable"]
+  M -- "Pricing.shippingFor(…)" --> P["Pricing<br/>só static"]
+  P -- "usa" --> K["FREE_SHIPPING_THRESHOLD<br/>SHIPPING_FEE"]
+</pre>
+<figcaption>O <code>Main</code> nunca escreve <code>new</code> nem números soltos: pede à factory e à utility class.</figcaption>
+</figure>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0011-static-final">
+  <li><label><input type="checkbox"><span>Escrevi um static method que usa <code>balance</code> e li o erro <code>non-static variable … static context</code></span></label></li>
+  <li><label><input type="checkbox"><span>Tentei <code>class PromoCode extends String {}</code> e li o erro</span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: o exercício da secção 3, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0011\</code> com o comparador a dizer ✓, <strong>e</strong> testei eu próprio os casos que a saída não cobre</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: o <code>withVat</code>, com o comparador a dizer ✓</span></label></li>
+</ul>
+
+<h3>Exercício · o dinheiro e as regras da loja</h3>
+<p>Em <code>exercicios\0011\</code>, três ficheiros: <code>Money.java</code>, <code>Pricing.java</code> e <code>Main.java</code>. Corre com <code>java Main.java</code>. Lembra-te dos imports.</p>
+<p><code>public record Money(BigDecimal amount, String currency)</code>, com:</p>
+<ol>
+  <li>A constante <code>public static final String EUR = "EUR";</code> e a constante <code>public static final Money ZERO_EUR</code> (0,00 €).</li>
+  <li>Compact constructor:
+    <ul>
+      <li><code>currency</code> <code>null</code> ou com <code>length()</code> diferente de 3 → <code>IllegalArgumentException</code> com <code>Currency must have 3 letters: </code> seguido da moeda (ex.: <code>Currency must have 3 letters: EURO</code>). Só verificas o comprimento: <code>"E1R"</code> passa;</li>
+      <li>guarda o <code>amount</code> sempre com 2 casas, com <code>RoundingMode.HALF_EVEN</code>.</li>
+    </ul>
+  </li>
+  <li><code>public static Money euros(String amount)</code>.</li>
+  <li><code>public Money plus(Money other)</code>: devolve um <code>Money</code> novo com <code>this.amount + other.amount</code>, na moeda do <code>this</code>. O <code>this</code> e o <code>other</code> ficam iguais.</li>
+  <li><code>public Money times(int quantity)</code>: devolve um <code>Money</code> novo com <code>amount × quantity</code>, na moeda do <code>this</code>.
+    <ul>
+      <li><code>quantity</code> negativa → <code>IllegalArgumentException</code> com <code>Quantity must not be negative: </code> seguido da quantidade (ex.: <code>Quantity must not be negative: -2</code>);</li>
+      <li><code>times(0)</code> é válido e dá <code>0.00</code> na mesma moeda.</li>
+    </ul>
+  </li>
+  <li><code>public boolean isAtLeast(Money other)</code>: <code>true</code> se este valor for maior ou igual ao outro.</li>
+  <li>Em <code>plus</code> e em <code>isAtLeast</code>, moedas diferentes → <code>IllegalArgumentException</code> com <code>Currency mismatch: EUR vs USD</code> (esta moeda, depois a outra).
+  Escreve a verificação <strong>uma vez</strong>, num <code>private</code> method, e chama-o nos dois.</li>
+</ol>
+<p><code>public final class Pricing</code>, utility class, com:</p>
+<ol>
+  <li><code>FREE_SHIPPING_THRESHOLD</code> (50,00 €) e <code>SHIPPING_FEE</code> (3,99 €), ambos <code>public static final Money</code>;</li>
+  <li>constructor <code>private</code>;</li>
+  <li><code>public static Money shippingFor(Money subtotal)</code>: devolve o custo de envio de uma encomenda com este subtotal.
+    <ul>
+      <li>subtotal maior ou igual a <code>FREE_SHIPPING_THRESHOLD</code> (50,00 € ou mais) → devolve <code>ZERO_EUR</code> (envio grátis);</li>
+      <li>subtotal menor que <code>FREE_SHIPPING_THRESHOLD</code> → devolve <code>SHIPPING_FEE</code>;</li>
+      <li>subtotal noutra moeda (ex.: USD) → <code>IllegalArgumentException</code> com <code>Currency mismatch: USD vs EUR</code> (a moeda do subtotal, depois EUR).</li>
+    </ul>
+  </li>
+</ol>
+<p>O <code>main</code>. Repara que os casos cobrem os dois lados do limiar e o limiar exato:</p>
+<pre><code class="language-java">Money book = Money.euros("12.50");
+Money mug = Money.euros("7.5");
+Money subtotal = book.times(3).plus(mug);
+IO.println("Subtotal: " + subtotal.amount() + " " + subtotal.currency());
+IO.println("Shipping at 45.00: " + Pricing.shippingFor(subtotal).amount());
+IO.println("Shipping at 49.99: " + Pricing.shippingFor(Money.euros("49.99")).amount());
+IO.println("Shipping at 50: " + Pricing.shippingFor(Money.euros("50")).amount());
+IO.println("Shipping at 120.00: " + Pricing.shippingFor(Money.euros("120.00")).amount());
+IO.println(Money.ZERO_EUR);
+Money dollars = new Money(new BigDecimal("10"), "USD");
+IO.println(subtotal.plus(dollars));</code></pre>
+<div class="output-check">
+<pre class="out"><code>Subtotal: 45.00 EUR
+Shipping at 45.00: 3.99
+Shipping at 49.99: 3.99
+Shipping at 50: 0.00
+Shipping at 120.00: 0.00
+Money[amount=0.00, currency=EUR]
+Exception in thread "main" java.lang.IllegalArgumentException: Currency mismatch: EUR vs USD</code></pre>
+</div>
+<p class="note inline">
+Cola só até à primeira linha do erro. Os nomes e as mensagens têm de ser exatamente estes. Vou correr a tua class com outros dados: moedas <code>"EURO"</code> e <code>null</code>,
+<code>isAtLeast</code> com moedas diferentes, <code>times(0)</code>, <code>times(-2)</code>, e um <code>Money.euros("0.125")</code> (com <code>HALF_EVEN</code> dá <code>0.12</code>). Antes de me mostrares,
+testa-os tu.
+</p>
+
+<div class="callout win">
+  <span class="label">Desafio · o IVA</span>
+  <p>Acrescenta ao <code>Pricing</code> a constante <code>private static final BigDecimal VAT_RATE</code> (23%) e <code>public static Money withVat(Money net)</code>, que devolve o
+  valor com IVA, na mesma moeda, arredondado a 2 casas com <code>HALF_EVEN</code> (a mesma regra da <a href="0003-arredondamentos-iva-e-o-centimo-perdido.html">Lição 3</a>).
+  Dica: o compact constructor já arredonda por ti. Antes da linha do <code>ZERO_EUR</code>, acrescenta:</p>
+<pre><code class="language-java">IO.println("VAT 10.00: " + Pricing.withVat(Money.euros("10.00")).amount());
+IO.println("VAT 1.50: " + Pricing.withVat(Money.euros("1.50")).amount());
+IO.println("VAT 0.99: " + Pricing.withVat(Money.euros("0.99")).amount());</code></pre>
+  <div class="output-check">
+<pre class="out"><code>Subtotal: 45.00 EUR
+Shipping at 45.00: 3.99
+Shipping at 49.99: 3.99
+Shipping at 50: 0.00
+Shipping at 120.00: 0.00
+VAT 10.00: 12.30
+VAT 1.50: 1.84
+VAT 0.99: 1.22
+Money[amount=0.00, currency=EUR]
+Exception in thread "main" java.lang.IllegalArgumentException: Currency mismatch: EUR vs USD</code></pre>
+  </div>
+  <p class="note inline">O <code>1.50</code> não está lá por acaso: 1,50 × 1,23 = 1,845. Com <code>HALF_UP</code> daria <code>1.85</code>; com <code>HALF_EVEN</code> dá <code>1.84</code>.</p>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): na Black Friday, o Marketing quer portes grátis a partir de 30 €, só durante 3 dias, e quer poder mudar isto sem chamar um
+  developer. O <code>FREE_SHIPPING_THRESHOLD</code> como <code>static final</code> serve? Se não, onde devia viver esse valor, e quem o pode mudar?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Um field static tem exatamente uma cópia, da class, mesmo com zero objects (JLS §8.3.1.1). Os três objects partilham-na.">
+  <p class="q">1. A class <code>Order</code> tem <code>static int created</code>. Criaste três encomendas. Quantas cópias de <code>created</code> existem?</p>
+  <div class="opts">
+    <button>Uma, partilhada pelas três encomendas</button>
+    <button>Três, uma dentro de cada encomenda</button>
+    <button>Quatro, três nos objects e uma na class</button>
+    <button>Nenhuma, até alguém ler o seu valor</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um static method não tem this, por isso não chega a instance fields: non-static variable balance cannot be referenced from a static context.">
+  <p class="q">2. No <code>GiftCard</code> escreves <code>static boolean isEmpty() { return balance.signum() == 0; }</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Erro de compilação: contexto static</button>
+    <button>Compila e usa o saldo do último cartão</button>
+    <button>Compila e devolve sempre o valor false</button>
+    <button>Compila, mas lança exception ao correr</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O final fecha a variável (aponta sempre para o mesmo cartão), não o object. O GiftCard é mutable: o redeem muda o saldo.">
+  <p class="q">3. <code>final GiftCard card = new GiftCard("GIFT-RITA", new BigDecimal("50"));</code> e depois <code>card.redeem(new BigDecimal("20"));</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Compila, e o saldo passa a 30.00</button>
+    <button>Erro: o object final não pode mudar</button>
+    <button>Compila, mas o saldo fica nos 50.00</button>
+    <button>Compila, mas lança exception ao correr</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Tem só constantes e static methods: não há estado para guardar num object. O constructor private impede new Pricing() (Effective Java, Item 4).">
+  <p class="q">4. Porque é que o constructor do <code>Pricing</code> é <code>private</code>?</p>
+  <div class="opts">
+    <button>Para ninguém criar objects de uma class só static</button>
+    <button>Para as constantes ficarem escondidas de fora</button>
+    <button>Para o compiler aceitar os seus static methods</button>
+    <button>Para outra class poder estender o Pricing</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A String é final: ninguém a pode estender. É parte do que a torna immutable de forma garantida.">
+  <p class="q">5. O que acontece com <code>class PromoCode extends String {}</code>?</p>
+  <div class="opts">
+    <button>Erro: cannot inherit from final String</button>
+    <button>Compila: PromoCode passa a ser uma String</button>
+    <button>Compila, mas só com um constructor vazio</button>
+    <button>Erro só ao correr, ao criar um PromoCode</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A vantagem principal de um static factory method é o nome (Effective Java, Item 1). Money.euros(...) diz o que cria; o new Money(...) obriga a saber os detalhes.">
+  <p class="q">6. Qual a principal vantagem de <code>Money.euros("10.00")</code> sobre <code>new Money(new BigDecimal("10.00"), "EUR")</code>?</p>
+  <div class="opts">
+    <button>Tem um nome que diz o que está a criar</button>
+    <button>É mais rápido, porque não usa o new</button>
+    <button>Deixa o Money mudar depois de criado</button>
+    <button>Dispensa o compact constructor do Money</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h3>Classifica: <code>static</code> ou de instância?</h3>
+<p>A pergunta é sempre a mesma: <em>depende do estado de um object concreto?</em> (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> ou <kbd>2</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para onde o declararias.">
+  <div class="sd-bucket" data-key="static"><code>static</code> · da class</div>
+  <div class="sd-bucket" data-key="instance">de instância · de cada object</div>
+  <div class="sd-item" data-key="static" data-why="É igual para todas as encomendas: uma constante, static final.">A taxa de IVA de 23% usada em todas as encomendas</div>
+  <div class="sd-item" data-key="instance" data-why="Cada cartão tem o seu: o da Rita e o do João são valores diferentes.">O saldo de um cartão-oferta</div>
+  <div class="sd-item" data-key="static" data-why="Uma regra da loja, a mesma para todos: FREE_SHIPPING_THRESHOLD.">O valor a partir do qual os portes são grátis</div>
+  <div class="sd-item" data-key="instance" data-why="Cada cartão tem o seu código, e é final: nunca muda depois de criado.">O código de um cartão, como GIFT-RITA</div>
+  <div class="sd-item" data-key="static" data-why="Só precisa do texto que recebe: não depende do estado de nenhum object, como o Integer.parseInt.">Verificar se um texto tem o formato de código postal (0000-000)</div>
+  <div class="sd-item" data-key="instance" data-why="Muda o saldo de um cartão concreto: precisa do this.">O method redeem, que tira valor ao saldo</div>
+  <div class="sd-item" data-key="static" data-why="Ainda não existe nenhum Money: é a factory que o cria. Static factory method.">Money.euros("10.00"), que cria um Money</div>
+  <div class="sd-item" data-key="instance" data-why="Soma este valor (this) com outro: depende de um Money concreto, mesmo devolvendo um novo.">O method plus, que soma dois Money</div>
+  <div class="sd-item" data-key="instance" data-why="Cada encomenda vai para a sua morada.">A morada de entrega de uma encomenda</div>
+</div>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/javaOO/classvars.html">Java Tutorials: Understanding Class Members</a> (~10 min): static fields, static methods e constantes,
+  com o exemplo de um contador de bicicletas igual ao <code>created</code> da secção 1. Para ir mais fundo: <em>Effective Java</em>, de Joshua Bloch, Items 1 ("Consider static factory
+  methods instead of constructors") e 4 ("Enforce noninstantiability with a private constructor").</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz e do drag and drop (1.ª verificação), a resposta à pergunta de
+  Produto, confirma o ✓ do comparador e deixa os ficheiros em <code>exercicios\0011\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0010-giftcard-class-e-encapsulation.html">← Lição 10</a>
+    <a href="../reference/java-basico.html#static-final">Referência: static e final →</a>
+    <a href="0012-enum-orderstatus-e-switch.html">Lição 12 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

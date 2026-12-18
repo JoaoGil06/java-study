@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 19 · Git: commit, log e diff (guardar cada passo)</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/git-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 19 · ~40 min · Ponte: ferramentas mínimas · 3 de 4</p>
+  <h1>Git: commit, log e diff (guardar cada passo)</h1>
+  <p class="subtitle">No fim, sabes criar um repositório, guardar cada passo num <strong>commit</strong>, ver o que mudaste com o <code>git diff</code> antes de o guardar,
+  voltar ao último estado verde quando estragas alguma coisa e ler o histórico para descobrir <em>quem mudou o quê, e quando</em>. Numa empresa, todas as linhas de código passam
+  pelo Git. E um sénior usa o <code>git log</code> para responder a "quando é que isto deixou de funcionar?" em minutos, sem ficar uma tarde a adivinhar.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="É a prova que viste na Lição 18. Se o javac aceita o @Override, é um override e quem escolhe é a JVM, pelo object real. Se o method for static, o javac recusa: static methods cannot be annotated with @Override (verificado no JDK 25). Nesse caso, quem escolhe é o javac, pelo tipo declarado. O nome, os parâmetros, o public e o extends não chegam para separar override de hiding.">
+  <p class="q">1. Não sabes se o <code>fee()</code> de <code>ExpressShipping</code> é um override ou um static escondido (hiding). Qual é a forma mais rápida de tirar a dúvida no IntelliJ?</p>
+  <div class="opts">
+    <button>Pôr @Override por cima: se compilar, é um override</button>
+    <button>Ver se tem o mesmo nome e os parâmetros</button>
+    <button>Ver se os dois methods são public, não private</button>
+    <button>Ver se a subclass usa extends e não implements</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="Cada frame tem as suas variáveis, e o Variables só mostra as do frame selecionado. Clicar no frame do toCart, no painel Frames, mostra o rows sem correr mais código. Uma watch no frame de cima dá Cannot find local variable, como te aconteceu com o cart na Lição 17. O Step Out e o recomeço correm código.">
+  <p class="q">2. O debugger parou dentro do <code>Cart.add()</code>. Queres ver o array <code>rows</code> que o <code>OrderImport.toCart</code> recebeu, sem correr mais código. O que fazes?</p>
+  <div class="opts">
+    <button>Faço Step Out até sair do method main</button>
+    <button>Adiciono uma watch rows no frame de cima</button>
+    <button>Clico no frame do toCart no painel Frames</button>
+    <button>Recomeço o debug com um breakpoint no main</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="O final só impede que a variável stock passe a apontar para outro array. O array, que vive no heap, continua a poder mudar. final não quer dizer immutable (foi a pergunta 12 da revisão acumulada 1).">
+  <p class="q">3. <code>final int[] stock = {5, 3};</code> e, na linha seguinte, <code>stock[0] = 0;</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: stock é final e não pode mudar</button>
+    <button>Compila: o final fixa a reference, não o array</button>
+    <button>Compila, mas lança exception ao mudar a posição 0</button>
+    <button>Compila, mas a posição 0 continua a ter 5</button>
+  </div>
+</div>
+<div class="quiz" data-correct="3" data-why="O javac não sabe que 10/3 tem casas infinitas: isso depende dos valores, por isso só se descobre quando a linha corre. Sai ArithmeticException: Non-terminating decimal expansion; no exact representable decimal result. (verificado no JDK 25). Para dividir, indica a scale e o RoundingMode (Lição 3).">
+  <p class="q">4. <code>new BigDecimal("10").divide(new BigDecimal("3"))</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: falta dizer a scale e o rounding</button>
+    <button>Compila e dá 3.33, com duas casas por omissão</button>
+    <button>Compila e dá 3, porque o resultado é truncado</button>
+    <button>Compila, e só lança ArithmeticException quando a linha corre</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: "como é que isto estava antes?"</h2>
+<p>
+Na Lição 18, para provar que os testes apanhavam bugs, estragaste o código de propósito e depois tiveste de o repor <em>de memória</em>. Com três mudanças correu bem. Agora imagina
+uma equipa de dez pessoas, um ano de mudanças, e o checkout a cobrar portes a quem não devia. A pergunta "o que mudou, quem mudou, e porquê?" só tem resposta se cada passo tiver
+ficado guardado.
+</p>
+<p>
+O <strong>Git</strong> é um <strong>version control system</strong> (sistema de controlo de versões): guarda o histórico do projeto numa pasta escondida, <code>.git</code>, dentro do
+próprio projeto. Tudo o que vais fazer hoje é <strong>local</strong>, não precisa de internet nem de conta no GitHub. O GitHub, as branches e o trabalho em equipa ficam para a fase 6.
+</p>
+
+<h2>Um commit é um snapshot, não uma lista de diferenças</h2>
+<p>
+Um <strong>commit</strong> é uma fotografia do projeto inteiro num momento. Nas palavras do livro oficial, o Git "thinks about its data more like a stream of snapshots" e, "if files
+have not changed, Git doesn't store the file again, just a link to the previous identical file it has already stored"
+(<a href="https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F"><em>Pro Git</em> 1.3</a>). Cada commit guarda também o autor, a data, uma mensagem e uma ligação ao commit
+anterior, o <strong>parent</strong> (pai).
+</p>
+<p>
+Cada commit é identificado por um <strong>hash</strong> SHA-1: "a 40-character string composed of hexadecimal characters" (mesma fonte). O hash é calculado a partir do conteúdo. Se
+alguém mudar uma vírgula num commit antigo, o hash muda, e todos os commits seguintes também. É por isso que o histórico é de confiança. No dia a dia usas só os primeiros 7
+caracteres, como <code>59797b4</code>.
+</p>
+
+<h2>As três áreas</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  W["Working tree<br/>(o que vês no IntelliJ)"] -->|"git add"| S["Staging area<br/>(o próximo commit)"]
+  S -->|"git commit"| R["Repositório<br/>(.git: os commits)"]
+  S -.->|"git restore ficheiro"| W
+  R -.->|"git restore --staged ficheiro"| S
+  classDef wt fill:#3a2a1a,stroke:#ffb86c,color:#f8f8f2
+  classDef st fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  classDef rp fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class W wt
+  class S st
+  class R rp
+</pre>
+<figcaption>As setas cheias guardam: o <code>add</code> copia do working tree para a staging area, e o <code>commit</code> fotografa a staging area. As tracejadas desfazem: o
+<code>restore</code> copia na direção contrária (<a href="https://git-scm.com/docs/git-restore">git-restore</a>: "if <code>--staged</code> is given, the contents are restored from
+<code>HEAD</code>, otherwise from the index").</figcaption>
+</figure>
+<ul>
+  <li>O <strong>working tree</strong> (árvore de trabalho) são os ficheiros da pasta, os que editas.</li>
+  <li>A <strong>staging area</strong> (área de preparação, também chamada <em>index</em>) "stores information about what will go into your next commit"
+  (<a href="https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F"><em>Pro Git</em> 1.3</a>). É o próximo commit, em rascunho.</li>
+  <li>O <strong>repositório</strong> é a pasta <code>.git</code>, com todos os commits.</li>
+</ul>
+<p>
+Porque não fotografar logo a pasta inteira? Porque nem tudo o que mudaste pertence ao mesmo passo. O livro pede "make each commit a logically separate changeset"
+(<a href="https://git-scm.com/book/en/v2/Distributed-Git-Contributing-to-a-Project"><em>Pro Git</em> 5.2</a>). Se corrigiste um bug e, pelo caminho, mudaste nomes noutro ficheiro, a
+staging area deixa-te guardar as duas coisas em dois commits separados. No desafio de hoje vais ver o que acontece quando isso não se faz.
+</p>
+<p>
+Um ficheiro que o Git já conhece é <strong>tracked</strong> (seguido). Um ficheiro novo, que ainda nunca teve <code>add</code>, é <strong>untracked</strong> (não seguido), e o Git
+ignora-o nos commits até lhe fazeres <code>add</code>.
+</p>
+
+<h3>Ao vivo: os primeiros commits</h3>
+<p>As saídas são reais, do Git 2.44 (a versão que tens instalada). Antes de cada clique, tenta prever o que muda nas três caixas. Com o foco na animação, as setas
+<kbd>←</kbd> <kbd>→</kbd> também avançam.</p>
+
+<div class="git-sim">
+<script type="application/json">
+[
+  { "cmd": "git init -b main",
+    "out": "Initialized empty Git repository in C:/.../loja/.git/",
+    "say": "O <code>git init</code> cria a pasta <code>.git</code>, e o <code>-b main</code> dá o nome <code>main</code> à branch inicial. Os dois ficheiros já existiam na pasta, mas o Git ainda não os conhece. Que estado achas que o <code>git status</code> lhes vai dar?",
+    "wt": [["Cart.java", "v1", "untracked"], ["CartTest.java", "v1", "untracked"]], "idx": [], "commits": [], "hl": ["repo"] },
+  { "cmd": "git status",
+    "out": "On branch main\n\nNo commits yet\n\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\tCart.java\n\tCartTest.java\n\nnothing added to commit but untracked files present (use \"git add\" to track)",
+    "say": "<strong>Untracked</strong>: o Git vê os ficheiros, mas não os vai pôr em nenhum commit até lhes fazeres <code>add</code>. O <code>git status</code> não muda nada, só mostra. Usa-o antes e depois de cada comando: diz-te sempre em que área está cada ficheiro.",
+    "wt": [["Cart.java", "v1", "untracked"], ["CartTest.java", "v1", "untracked"]], "idx": [], "commits": [], "hl": ["wt"] },
+  { "cmd": "git add Cart.java CartTest.java",
+    "say": "O <code>add</code> <strong>copia</strong> a versão atual (v1) de cada ficheiro para a staging area. O <code>add</code> não imprime nada quando corre bem. O que vai ficar no commit?",
+    "wt": [["Cart.java", "v1", "clean"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v1", "staged"], ["CartTest.java", "v1", "staged"]], "commits": [], "hl": ["idx"] },
+  { "cmd": "git commit -m \"Add cart with tests\"",
+    "out": "[main (root-commit) 59797b4] Add cart with tests\n 2 files changed, 5 insertions(+)\n create mode 100644 Cart.java\n create mode 100644 CartTest.java",
+    "say": "O commit <code>59797b4</code> é uma fotografia da staging area. A staging area <strong>não fica vazia</strong>: continua com as duas v1, agora iguais ao último commit (o <strong>HEAD</strong>). <em>root-commit</em> quer dizer que é o 1.º commit, sem parent.",
+    "wt": [["Cart.java", "v1", "clean"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v1", "same"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] }], "hl": ["repo"] },
+  { "act": "no IntelliJ, mudas MAX_LINES de 20 para 30 no Cart.java e guardas",
+    "say": "Editar só mexe no working tree. O Cart.java passa a v2 e fica <strong>modified</strong>: diferente da staging area. Antes de guardar um passo, convém ver o que mudou. Que comando mostra isso?",
+    "wt": [["Cart.java", "v2", "modified"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v1", "same"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] }], "hl": ["wt"] },
+  { "cmd": "git diff",
+    "out": "diff --git a/Cart.java b/Cart.java\nindex 5fdfc72..3aeb27f 100644\n--- a/Cart.java\n+++ b/Cart.java\n@@ -1,3 +1,3 @@\n public class Cart {\n-    private static final int MAX_LINES = 20;\n+    private static final int MAX_LINES = 30;\n }",
+    "say": "O <code>git diff</code> sem argumentos \"compares what is in your working directory with what is in your staging area\". A linha com <code>-</code> saiu, a linha com <code>+</code> entrou. O <code>@@ -1,3 +1,3 @@</code> diz que o excerto começa na linha 1 e tem 3 linhas, antes e depois.",
+    "wt": [["Cart.java", "v2", "modified"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v1", "same"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] }], "hl": ["wt", "idx"] },
+  { "cmd": "git add Cart.java",
+    "say": "A v2 passa para a staging area. Se correres agora <code>git diff</code>, não aparece <strong>nada</strong>: o working tree e a staging area são iguais. Para ver o que vai entrar no commit, usa <code>git diff --staged</code>, que compara a staging area com o último commit.",
+    "wt": [["Cart.java", "v2", "clean"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v2", "staged"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] }], "hl": ["idx"] },
+  { "act": "voltas a mexer: MAX_LINES passa para 50, e guardas",
+    "say": "Agora o Cart.java tem <strong>três versões ao mesmo tempo</strong>: v1 no último commit, v2 na staging area e v3 no disco. Se fizeres commit já, qual delas entra?",
+    "wt": [["Cart.java", "v3", "modified"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v2", "staged"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] }], "hl": ["wt", "idx"] },
+  { "cmd": "git commit -m \"Raise cart limit to 30 lines\"",
+    "out": "[main bbb91fd] Raise cart limit to 30 lines\n 1 file changed, 1 insertion(+), 1 deletion(-)",
+    "say": "Entra a <strong>v2</strong>, a da staging area. A v3 continua só no disco, ainda modified. O livro avisa: \"If you modify a file after you run <code>git add</code>, you have to run <code>git add</code> again\". O novo commit aponta para o anterior (parent), e o HEAD avança.",
+    "wt": [["Cart.java", "v3", "modified"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v2", "same"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] },
+                { "id": "bbb91fd", "msg": "Raise cart limit to 30 lines", "files": ["Cart.java v2", "CartTest.java v1 (link)"] }], "hl": ["repo"] },
+  { "cmd": "git log --oneline",
+    "out": "bbb91fd (HEAD -> main) Raise cart limit to 30 lines\n59797b4 Add cart with tests",
+    "say": "O histórico, do mais recente para o mais antigo, um commit por linha. Repara no snapshot do <code>bbb91fd</code>: o CartTest.java não mudou, por isso o Git não o guardou outra vez, só uma ligação (link) para a v1 que já tinha.",
+    "wt": [["Cart.java", "v3", "modified"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v2", "same"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] },
+                { "id": "bbb91fd", "msg": "Raise cart limit to 30 lines", "files": ["Cart.java v2", "CartTest.java v1 (link)"] }], "hl": ["repo"] },
+  { "cmd": "git restore Cart.java",
+    "say": "O 50 foi um engano, e queres voltar atrás. O <code>restore</code> copia a versão da staging area (v2) por cima do ficheiro do disco. A v3 <strong>perde-se para sempre</strong>, porque nunca esteve em nenhum commit. O livro chama-lhe \"a dangerous command\". O <code>git status</code> diria agora <code>nothing to commit, working tree clean</code>.",
+    "wt": [["Cart.java", "v2", "clean"], ["CartTest.java", "v1", "clean"]], "idx": [["Cart.java", "v2", "same"], ["CartTest.java", "v1", "same"]],
+    "commits": [{ "id": "59797b4", "msg": "Add cart with tests", "files": ["Cart.java v1", "CartTest.java v1"] },
+                { "id": "bbb91fd", "msg": "Raise cart limit to 30 lines", "files": ["Cart.java v2", "CartTest.java v1 (link)"] }], "hl": ["wt"] }
+]
+</script>
+</div>
+<p class="note inline">As citações da animação vêm do <a href="https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository"><em>Pro Git</em> 2.2</a> e do
+<a href="https://git-scm.com/book/en/v2/Git-Basics-Undoing-Things">2.4</a>. No <code>git log</code>, o <code>(HEAD -&gt; main)</code> diz-te em que commit estás.</p>
+
+<h2>Ler o histórico</h2>
+<table>
+  <thead><tr><th>Comando</th><th>Mostra</th></tr></thead>
+  <tbody>
+    <tr><td><code>git log --oneline</code></td><td>Um commit por linha: hash curto e mensagem</td></tr>
+    <tr><td><code>git log --stat</code></td><td>Cada commit com a lista dos ficheiros mudados e quantas linhas entraram e saíram</td></tr>
+    <tr><td><code>git log -p</code></td><td>Cada commit com o seu diff completo (o <em>patch</em>)</td></tr>
+    <tr><td><code>git log -p -- main\Cart.java</code></td><td>O mesmo, só para os commits que mexeram nesse ficheiro</td></tr>
+    <tr><td><code>git show 59797b4</code></td><td>Um commit: autor, data, mensagem e o diff dele</td></tr>
+    <tr><td><code>git diff 59797b4 bbb91fd</code></td><td>Tudo o que mudou entre dois commits</td></tr>
+  </tbody>
+</table>
+<p>
+Fonte: <a href="https://git-scm.com/book/en/v2/Git-Basics-Viewing-the-Commit-History"><em>Pro Git</em> 2.3</a>. Quando a saída não cabe no ecrã, o Git abre-a num
+<strong>pager</strong> (paginador): <kbd>Espaço</kbd> avança uma página, <kbd>↓</kbd> uma linha, <kbd>/</kbd> procura texto, e <kbd>q</kbd> sai. Se o terminal parecer
+"preso" depois de um <code>git log</code>, carrega em <kbd>q</kbd>.
+</p>
+
+<h2>Desfazer, com cuidado</h2>
+<table>
+  <thead><tr><th>Situação</th><th>Comando</th><th>Cuidado</th></tr></thead>
+  <tbody>
+    <tr><td>Estraguei um ficheiro e ainda não fiz <code>add</code></td><td><code>git restore ficheiro</code></td><td>As mudanças perdem-se: não estão em lado nenhum</td></tr>
+    <tr><td>Fiz <code>add</code> de um ficheiro que não era para este commit</td><td><code>git restore --staged ficheiro</code></td><td>Seguro: só mexe na staging area, o disco fica igual</td></tr>
+    <tr><td>Um commit antigo tem um bug</td><td>Um commit <strong>novo</strong> que o corrige</td><td>Não se reescreve histórico que outras pessoas já têm</td></tr>
+  </tbody>
+</table>
+<p>
+A última linha é uma regra de equipa. O livro di-lo a propósito do rebase: "Do not rebase commits that exist outside your repository and that people may have based work on"
+(<a href="https://git-scm.com/book/en/v2/Git-Branching-Rebasing"><em>Pro Git</em> 3.6</a>). Os comandos que reescrevem histórico (<code>--amend</code>, <code>rebase</code>,
+<code>reset</code>) ficam para a fase 6. Hoje, um erro antigo corrige-se sempre com um commit novo.
+</p>
+
+<h2>Mensagens de commit</h2>
+<p>As regras do <a href="https://git-scm.com/book/en/v2/Distributed-Git-Contributing-to-a-Project"><em>Pro Git</em> 5.2</a>, que são as que vais encontrar nas equipas:</p>
+<ul>
+  <li>Uma 1.ª linha "no more than about 50 characters" que resume o passo.</li>
+  <li>No <strong>imperative</strong> (imperativo): "Fix bug" and not "Fixed bug" or "Fixes bug.". Lê-se como "este commit vai… <em>Reject zero quantity</em>".</li>
+  <li>Em inglês, como o código.</li>
+  <li>Um commit, uma mudança lógica. "fixes", "changes" e "wip" não dizem nada a quem lê o <code>git log</code> às 23h, com a produção em baixo.</li>
+</ul>
+
+<h2>O que não entra: <code>.gitignore</code></h2>
+<p>
+Os <code>.class</code> gerados pelo <code>javac</code> não se guardam: qualquer pessoa os volta a gerar a partir do código. Um ficheiro <code>.gitignore</code> na raiz do repositório
+lista o que o Git deve ignorar. A linha <code>out/</code> ignora a pasta <code>out</code> inteira, porque "if there is a separator at the end of the pattern then the pattern will only
+match directories". Atenção: "Files already tracked by Git are not affected" (<a href="https://git-scm.com/docs/gitignore">gitignore</a>). Por isso, o <code>.gitignore</code> cria-se
+<strong>antes</strong> do 1.º <code>add</code>.
+</p>
+
+<h2>Montar (uma vez só)</h2>
+<p>
+A pasta <code>exercicios\0019\</code> tem duas subpastas. A <code>loja\</code> tem o teu código e os teus testes da Lição 18, ainda sem Git. A <code>portes\</code> é um repositório
+que já tem histórico: 5 commits da Rita e do João. A pasta do curso também é um repositório Git. Quando fazes <code>git init</code> dentro da <code>loja</code>, crias um repositório
+separado. O Git usa sempre a pasta <code>.git</code> mais próxima, a subir a partir da pasta onde estás.
+</p>
+<ul class="checklist" data-key="0019-setup">
+  <li><label><input type="checkbox"><span>A <code>0018</code> passou para <code>exercicios-passados</code>. Se o IntelliJ ainda a mostrar como Sources Root, desmarca-a.</span></label></li>
+  <li><label><input type="checkbox"><span><code>loja\main</code> e <code>portes\main</code>: <em>Mark Directory as</em> → <em>Sources Root</em>. <code>loja\test</code> e <code>portes\test</code>: <em>Test Sources Root</em>. O JUnit da Lição 18 já está no módulo.</span></label></li>
+  <li><label><input type="checkbox"><span>Abre o terminal do IntelliJ: <em>View</em> → <em>Tool Windows</em> → <em>Terminal</em>. Os comandos <code>git</code> são iguais em PowerShell e em Git Bash.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git config user.name</code> e <code>git config user.email</code> mostram o teu nome e o teu email. Ficam gravados em cada commit que fizeres.</span></label></li>
+  <li><label><input type="checkbox"><span>Se o IntelliJ te perguntar se quer adicionar ficheiros ao Git, ou avisar que encontrou uma "VCS root", responde <em>Cancel</em> ou ignora o aviso. Hoje, os <code>add</code> fazes tu, no terminal.</span></label></li>
+</ul>
+<div class="callout win">
+  <span class="label">Avisos que podes ignorar</span>
+  <p><code>warning: in the working copy of '…', LF will be replaced by CRLF the next time Git touches it</code> é só o Git a avisar que acerta os fins de linha (o Windows usa
+  CRLF). Não é um erro, e o commit é feito na mesma.</p>
+</div>
+
+<h2>Exercício</h2>
+
+<h3>Parte 1: o teu primeiro repositório</h3>
+<ul class="checklist" data-key="0019-p1">
+  <li><label><input type="checkbox"><span><code>cd exercicios\0019\loja</code> e depois <code>git init -b main</code>.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git rev-parse --show-toplevel</code> tem de acabar em <code>/loja</code>. Se acabar noutra pasta, estás no repositório errado: para e diz-me.</span></label></li>
+  <li><label><input type="checkbox"><span>Cria o ficheiro <code>.gitignore</code> na pasta <code>loja</code> (no IntelliJ: botão direito → <em>New</em> → <em>File</em>), com uma só linha: <code>out/</code>.</span></label></li>
+  <li><label><input type="checkbox"><span><code>javac -d out main\*.java</code>. Isto cria a pasta <code>out</code>, com os <code>.class</code>.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git status</code>: aparecem <code>.gitignore</code>, <code>main/</code> e <code>test/</code>, e a <code>out/</code> não.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git add .</code> (o ponto quer dizer "esta pasta e tudo o que está dentro dela"), <code>git status</code> outra vez, e depois <code>git commit -m "…"</code>, com uma mensagem tua.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git log --oneline</code> mostra 1 commit.</span></label></li>
+</ul>
+
+<h3>Parte 2: uma mudança, vista antes de guardada</h3>
+<p>Nova regra para o <code>OrderImport.toCart</code>. A quantidade de cada linha tem de ser um número inteiro maior ou igual a 1:</p>
+<ul>
+  <li>Se não for, o <code>toCart</code> lança <code>IllegalArgumentException</code> com a mensagem <code>Invalid quantity in row N: X</code>. <code>N</code> é o número da linha, a contar
+  de 1. <code>X</code> é o campo da quantidade, sem os espaços à volta.</li>
+  <li>Casos que vou verificar: <code>{"SOCKS;0;4,50"}</code> → <code>Invalid quantity in row 1: 0</code>; <code>{"MUG;1;7.50", "SOCKS;-2;4,50"}</code> →
+  <code>Invalid quantity in row 2: -2</code>; <code>{"SOCKS;x;4,50"}</code> → <code>Invalid quantity in row 1: x</code>; <code>{"SOCKS;2.5;4,50"}</code> →
+  <code>Invalid quantity in row 1: 2.5</code>; <code>{"SOCKS; 0 ;4,50"}</code> → <code>Invalid quantity in row 1: 0</code>.</li>
+  <li>Se a quantidade e o preço da mesma linha forem os dois inválidos, a mensagem é a da quantidade: <code>{"SOCKS;x;abc"}</code> → <code>Invalid quantity in row 1: x</code>.</li>
+  <li>O que já funcionava continua igual: <code>{"SOCKS; 3 ;4,50"}</code> dá uma linha com quantidade 3, e <code>{"SOCKS;1;abc"}</code> continua a dar
+  <code>Invalid price in row 1: abc</code>.</li>
+</ul>
+<p>Faz assim, por esta ordem:</p>
+<ul class="checklist" data-key="0019-p2">
+  <li><label><input type="checkbox"><span>No <code>OrderImportTest</code>, escreve primeiro pelo menos 3 testes novos: o <code>0</code>, o <code>-2</code> na 2.ª linha e o <code>x</code>. Corre-os e vê-os a vermelho.</span></label></li>
+  <li><label><input type="checkbox"><span>Muda o <code>OrderImport</code> até ficar tudo verde (os testes antigos também).</span></label></li>
+  <li><label><input type="checkbox"><span><code>git status</code> (dois ficheiros modified) e <code>git diff</code>. Lê o diff: é mesmo isto que queres guardar?</span></label></li>
+  <li><label><input type="checkbox"><span><code>git add test\OrderImportTest.java</code>. A seguir, <code>git diff</code> só mostra o <code>OrderImport</code>, e <code>git diff --staged</code> só mostra o teste. Confirma.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git add main\OrderImport.java</code> e <code>git commit</code>. Os dois ficheiros vão no mesmo commit: são uma só mudança lógica.</span></label></li>
+</ul>
+<p>
+O que vou verificar: no <code>loja</code>, o <code>git log</code> tem <strong>exatamente 2 commits</strong>, na branch <code>main</code>. O 1.º contém o <code>.gitignore</code>, os 4
+ficheiros de <code>main</code> e os 3 de <code>test</code>, e nada da <code>out</code>. O 2.º mexe só no <code>OrderImport.java</code> e no <code>OrderImportTest.java</code>. As duas
+mensagens estão em inglês e no imperativo, com 50 caracteres no máximo. O texto é escolha tua. No fim, o <code>git status</code> diz <code>nothing to commit, working tree clean</code>.
+Vou também correr os teus testes contra quatro <code>OrderImport</code> partidos: um aceita o <code>0</code>, outro aceita negativos, outro conta as linhas a partir de 0 e outro deixa
+o <code>x</code> sair como <code>NumberFormatException</code>. Cada um tem de pôr pelo menos um teste teu a vermelho.
+</p>
+
+<h3>Parte 3: a rede de segurança</h3>
+<ul class="checklist" data-key="0019-p3">
+  <li><label><input type="checkbox"><span>No <code>Cart</code>, muda <code>MAX_LINES</code> para <code>2</code> e corre o <code>CartTest</code>: fica vermelho.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git status</code> e <code>git diff</code>: a mudança aparece, linha a linha.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git restore main\Cart.java</code>. Corre os testes: verdes. O <code>git status</code> volta a dizer <code>working tree clean</code>.</span></label></li>
+</ul>
+<p>Na Lição 18 repuseste o código de memória. A partir de agora, se fizeres commit a cada passo verde, voltar ao último estado bom é um comando.</p>
+
+<h3>Desafio: quem partiu os portes grátis?</h3>
+<p>
+No <code>portes</code>, a regra é: encomendas de 50,00 € ou mais não pagam portes. Corre o <code>ShippingCostTest</code>: o <code>shipsForFreeAtExactly50()</code> está vermelho, com
+<code>expected: &lt;0.00&gt; but was: &lt;3.99&gt;</code>. Quando foi escrito, estava verde. Usa só o histórico (<code>git log</code>, <code>git log -p</code>, <code>git show</code>,
+<code>git diff</code>) para descobrir que commit o partiu.
+</p>
+<ul>
+  <li>Diz-me o hash curto desse commit, o autor, e a linha antes e depois.</li>
+  <li>Corrige com <strong>um commit novo</strong>. O <code>git diff</code> do teu commit mostra uma só linha a sair e uma a entrar. Os 5 commits que já lá estão ficam iguais, com os
+  mesmos hashes: não uses <code>--amend</code>, <code>rebase</code> nem <code>reset</code>. A mensagem segue as regras da Parte 2.</li>
+  <li>No fim: os 7 testes verdes e o <code>git status</code> com <code>working tree clean</code>.</li>
+</ul>
+<p>Repara também na mensagem do commit culpado e no tamanho do diff dele. Vais precisar disso na pergunta de Produto.</p>
+
+<h2>Classifica os comandos</h2>
+<div class="sort-drop" data-prompt="Arrasta cada comando ou ação para o sítio que muda. Se não mudar nada, vai para 'Só mostra'.">
+  <div class="sd-bucket" data-key="le">Só mostra (não muda nada)</div>
+  <div class="sd-bucket" data-key="wt">Muda o working tree</div>
+  <div class="sd-bucket" data-key="idx">Muda a staging area</div>
+  <div class="sd-bucket" data-key="repo">Cria um commit</div>
+  <div class="sd-item" data-key="le" data-why="O status só compara as áreas e mostra o resultado."><code>git status</code></div>
+  <div class="sd-item" data-key="le" data-why="O diff --staged compara a staging area com o HEAD, sem mexer em nenhuma das duas."><code>git diff --staged</code></div>
+  <div class="sd-item" data-key="idx" data-why="O add copia a versão do disco para a staging area. O ficheiro no disco fica igual."><code>git add main\OrderImport.java</code></div>
+  <div class="sd-item" data-key="idx" data-why="Com --staged, o restore só mexe na staging area: copia a versão do HEAD para lá. O teu ficheiro no disco fica como estava."><code>git restore --staged main\OrderImport.java</code></div>
+  <div class="sd-item" data-key="wt" data-why="Sem --staged, o restore copia a versão da staging area por cima do ficheiro no disco. É o comando perigoso: as mudanças sem add perdem-se."><code>git restore main\Cart.java</code></div>
+  <div class="sd-item" data-key="wt" data-why="Editar e guardar no IntelliJ só muda o ficheiro no disco. O Git só repara no próximo status.">Mudar o <code>MAX_LINES</code> no IntelliJ e guardar</div>
+  <div class="sd-item" data-key="repo" data-why="O commit fotografa a staging area e junta o snapshot ao histórico."><code>git commit -m "Reject zero quantity"</code></div>
+  <div class="sd-item" data-key="le" data-why="O log só lê o histórico. Mesmo com -p, nada muda."><code>git log -p</code></div>
+</div>
+
+<h2>Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="O commit fotografa a staging area, e o add copiou a versão desse momento. A edição seguinte fica só no disco, modified, até fazeres add outra vez. Pro Git 2.2: 'If you modify a file after you run git add, you have to run git add again'.">
+  <p class="q">1. Fazes <code>git add Cart.java</code>, voltas a editar o <code>Cart.java</code>, guardas e fazes <code>git commit</code>. O que fica no commit?</p>
+  <div class="opts">
+    <button>A versão do Cart.java do momento do git add</button>
+    <button>A versão mais recente, a que está no disco</button>
+    <button>As duas versões do Cart.java, uma em cada commit</button>
+    <button>Nenhuma: o Git recusa o commit até fazeres add</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="Sem argumentos, o git diff compara o working tree com a staging area. Depois do add, as duas são iguais, por isso não aparece nada. Para ver o que vai entrar no commit: git diff --staged.">
+  <p class="q">2. Mudaste o <code>Cart.java</code> e fizeste <code>git add Cart.java</code>. Sem mais mudanças, corres <code>git diff</code>, sem argumentos. O que aparece?</p>
+  <div class="opts">
+    <button>As mudanças do Cart.java em relação ao último commit</button>
+    <button>O ficheiro Cart.java inteiro, porque acabou de ser adicionado</button>
+    <button>Nada: compara o working tree com a staging area</button>
+    <button>Um erro: o diff só funciona depois do commit</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="Pro Git 1.3: o Git pensa nos dados como 'a stream of snapshots', e os ficheiros que não mudaram são só 'a link to the previous identical file'. O git diff calcula as diferenças quando lhe pedes; não é isso que fica guardado.">
+  <p class="q">3. O que guarda o Git em cada commit?</p>
+  <div class="opts">
+    <button>Só as linhas que mudaram desde o commit anterior</button>
+    <button>Um snapshot do projeto, com links para ficheiros iguais</button>
+    <button>Só os ficheiros alterados, e nada sobre os restantes</button>
+    <button>Uma cópia do .git inteiro, incluindo os outros commits</button>
+  </div>
+</div>
+<div class="quiz" data-correct="3" data-why="Sem --staged, o restore copia a versão da staging area por cima do ficheiro. As mudanças sem add nunca estiveram em nenhum commit nem na staging area, por isso perdem-se. Pro Git 2.4: 'git restore <file> is a dangerous command'.">
+  <p class="q">4. O <code>Cart.java</code> tem mudanças a que ainda não fizeste <code>add</code>. Corres <code>git restore Cart.java</code>. O que acontece a essas mudanças?</p>
+  <div class="opts">
+    <button>Ficam guardadas no .git, e podes recuperá-las mais tarde</button>
+    <button>Passam para a staging area, prontas para o commit</button>
+    <button>Nada: o restore sem opções só mexe na staging</button>
+    <button>Perdem-se: o ficheiro volta à versão da staging area</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Imperativo, curta, e diz o que o commit faz. 'Fixed' e 'Rejects' são exatamente os dois exemplos que o Pro Git 5.2 manda evitar ('Fixed bug', 'Fixes bug'). A outra mistura três assuntos e não diz o que mudou.">
+  <p class="q">5. Qual destas mensagens segue as regras do <em>Pro Git</em>?</p>
+  <div class="opts">
+    <button>Reject zero quantity in order import</button>
+    <button>Fixed zero quantity in order import</button>
+    <button>Rejects zero quantity in order import</button>
+    <button>Changes to quantity, cart and parcel</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="'Files already tracked by Git are not affected' (documentação do gitignore). O ficheiro continua tracked e entra nos próximos commits. É por isso que o .gitignore se cria antes do primeiro add. Para deixar de seguir um ficheiro já seguido, há o git rm --cached, que fica para a fase 6.">
+  <p class="q">6. Já fizeste commit do <code>out/Cart.class</code>. Depois acrescentas <code>out/</code> ao <code>.gitignore</code>. O que acontece ao <code>Cart.class</code>?</p>
+  <div class="opts">
+    <button>Sai do repositório no próximo commit, sem mais nada</button>
+    <button>Continua seguido: o .gitignore não afeta ficheiros já seguidos</button>
+    <button>É apagado do disco e de todos os commits</button>
+    <button>O Git recusa o .gitignore até apagares o ficheiro</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (2 ou 3 frases): às 21h da Black Friday, o checkout começa a cobrar portes a quem devia tê-los grátis. O último deploy tem um só commit,
+<code>fixes</code>, com 37 ficheiros mudados. Se fossem 6 commits pequenos, com mensagens claras, o que mudava nos minutos seguintes, para a equipa e para a Rita, que está a meio de
+uma compra?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><em>Pro Git</em>, capítulo 2: <a href="https://git-scm.com/book/en/v2/Git-Basics-Recording-Changes-to-the-Repository">2.2 Recording Changes</a>,
+  <a href="https://git-scm.com/book/en/v2/Git-Basics-Viewing-the-Commit-History">2.3 Viewing the Commit History</a> e
+  <a href="https://git-scm.com/book/en/v2/Git-Basics-Undoing-Things">2.4 Undoing Things</a> (~25 min). É gratuito e é o livro oficial do Git. Se quiseres o porquê dos
+  snapshots, lê antes a <a href="https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F">secção 1.3</a>. Resumo para consulta:
+  <a href="../reference/ferramentas.html#git">Referência: ferramentas → Git</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Se um comando der uma mensagem que não percebes, cola-a no chat. Quando acabares, diz-me o resultado do
+  aquecimento, do quiz e da classificação, o hash, o autor e a linha do desafio, e a resposta à pergunta de Produto. Deixa tudo em <code>exercicios\0019\</code>: eu vejo os
+  repositórios e corro os testes. A seguir vem a última lição da ponte, o reforço da fase 1 (<code>&amp;&amp;</code>, <code>||</code>, short-circuit e loops).</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0018-junit-os-testes-do-enunciado-num-clique.html">← Lição 18: JUnit</a>
+    <a href="../reference/ferramentas.html#git">Referência: ferramentas</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

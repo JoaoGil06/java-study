@@ -1,0 +1,18 @@
+# Lição 16: acessos certos nos 7 casos do probe; saída e desafio por verificar; "pré-autorizar" proposto como check, não como reserva
+
+Lição 16 reportada em 2026-12-16: quiz 6/6, aquecimento 3/4 (falhou a Q3, "qual destas escolhas é da JVM"), drag and drop 7/8 (falhou `TaxTable`: o cartão não dizia em que package vivia a class, ambiguidade minha, corrigida), "fiz tudo".
+
+**Evidence (código, `exercicios/0016/`, JDK 25):** o `AccessProbe` dá os 7 erros exatos (`authorize()` `protected` nas 3 subclasses, fields `private`, `redeem` package-private, `Masking` package-private). Mas:
+- a saída do `Main` não bate: `shop.payments.Payment of 100.00 ...` (e a mensagem `shop.payments.Payment already done`). Os textos foram reescritos, muito provavelmente pelo Refactor → Move do IntelliJ com "Search in comments and strings". O comparador teria dado ✗: 8.ª evidência de "feito" sem verificar;
+- `Masking` sem constructor `private` (`new Masking()` compila em `shop.payments`);
+- desafio: `Status.java` de topo em vez de `GiftCard.Status` (o `GiftCard.Status.BLOCKED` do enunciado dá `cannot find symbol`; as linhas do desafio não estão no `Main`); field `public Status status` (qualquer package desbloqueia o cartão: `lost.status = Status.ACTIVE` e um `topUp` de 100 passa); o bloqueio é verificado depois do valor (`topUp(-5)` e `topUp(0)` num cartão bloqueado → `IllegalArgumentException`); `validateCardIsBlocked()` lança quando está bloqueado (o nome diz o contrário, como o `isAtLeast` invertido da L11); `pay()` reescrito no `GiftCardPayment` para verificar o bloqueio, que passa a estar em dois sítios.
+
+**Evidence (Produto):** recusou tornar o `authorize()` público pela razão certa (hoje faz `redeem`). Propôs um `boolean isEnabled` no `GiftCardPayment` e um method que confirma o saldo e o devolve. Isso é uma **consulta**, não uma **reserva**: o saldo não fica guardado (outro pagamento pode gastá-lo entre a confirmação e o checkout: time-of-check to time-of-use), o estado fica no object errado (o `Payment` nasce no checkout; no carrinho ainda não existe), não diz em que package nem com que acesso, e não trata a Rita que nunca paga (a reserva tem de expirar). Modelo de referência: hold/capture/release com prazo (Stripe), com o `held` no `GiftCard` e `available = balance − held`.
+
+**Implications:**
+- Compile time vs runtime voltou a falhar um dia depois do 8/8 (fluência, não storage strength): manter o plano de reforço espaçado (L17, L19, teste da fase 2), com superfícies novas; perguntar qual opção escolheu na Q3.
+- "Uma regra num só sítio": a verificação do bloqueio pertence ao `GiftCard`; retomar na fase 13 (DRY) e no DDD (a invariante vive no aggregate).
+- Check vs hold reaparece nas transações (fase 7: race conditions, `SELECT ... FOR UPDATE`, optimistic locking) e na reserva de stock: usar o caso do cartão-presente.
+- Ferramentas que reescrevem código (IDE, IA) também mudam o que não deviam: verificar sempre a saída depois de um refactor automático (fase 16, programar com IA).
+
+**Fecho (2026-12-16):** corrigido em duas rondas (textos repostos, constructor `private` na `Masking`, `Status.java` apagado, field `private`, bloqueio antes do valor, `ensureNotBlocked()`; depois o enum nested passou de `private` a `public`, porque é devolvido pelo `status()` público). Tudo verificado. Na Q3 do aquecimento escolheu o overload `line(p)` como escolha da JVM: a pista falsa é o verbo "corre" ("qual corre" soa a runtime), e é o mesmo erro do `ReceiptPrinter` da L15. Lição a reter: **um tipo que aparece na assinatura de um method `public` faz parte da API e tem de ser tão visível como ele.**

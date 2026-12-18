@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progresso · onde estou no curso</title>
+<meta name="claude:search" content="Página de progresso de um curso de backend Java em português: mostra a fase e a lição atuais e a lista de lições de cada uma das 34 fases, agrupadas em 4 etapas, com o estado de cada lição. Fundo negro, barras de progresso e fases que abrem e fecham.">
+<link rel="stylesheet" href="../assets/style.css">
+<style>
+  .ui { font-family: system-ui, sans-serif; }
+  .here-card { border: 1px solid var(--accent-2); border-radius: 10px; padding: 1.1rem 1.25rem; margin: 1.5rem 0 2rem; background: #15121d; }
+  .here-card .lbl { font-family: system-ui, sans-serif; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ok); margin: 0; }
+  .here-card .big { font-size: 1.5rem; color: #fff; margin: .2rem 0 .1rem; line-height: 1.25; }
+  .here-card .path { color: var(--muted); font-size: .9rem; margin: 0 0 .6rem; }
+  .here-card .next { font-size: .9rem; margin: .6rem 0 0; }
+  .bar { height: 8px; background: #1e1e24; border-radius: 99px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); border-radius: 99px; }
+  .bar-row { display: flex; justify-content: space-between; font-family: system-ui, sans-serif; font-size: .75rem; color: var(--muted); margin: .25rem 0 .9rem; }
+  .stage { margin-top: 2.5rem; }
+  .stage h2 { margin-bottom: .2rem; }
+  .stage .sub { color: var(--muted); font-size: .85rem; margin: 0 0 .6rem; }
+  details.phase { border: 1px solid var(--rule); border-radius: 8px; margin: .5rem 0; background: #0f0f12; }
+  details.phase[open] { background: #121216; }
+  details.phase.current { border-color: var(--accent-2); }
+  details.phase > summary { cursor: pointer; list-style: none; display: grid; grid-template-columns: 2.2rem minmax(0,1fr) auto; gap: .6rem; align-items: center; padding: .7rem .9rem; min-height: 44px; }
+  details.phase > summary::-webkit-details-marker { display: none; }
+  details.phase > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+  .pnum { font-family: system-ui, sans-serif; font-size: .8rem; color: var(--accent-2); text-align: center; border: 1px solid #3a3a46; border-radius: 6px; padding: .15rem 0; }
+  .pname { color: #fff; }
+  .pname small { display: block; color: var(--muted); font-size: .75rem; font-family: system-ui, sans-serif; }
+  .pstat { font-family: system-ui, sans-serif; font-size: .75rem; color: var(--muted); white-space: nowrap; }
+  .pstat.done { color: var(--ok); }
+  .pstat.cur { color: var(--accent); }
+  ol.lessons { list-style: none; margin: 0; padding: 0 .9rem .8rem; }
+  ol.lessons li { display: grid; grid-template-columns: 1.4rem 3.2rem minmax(0,1fr); gap: .5rem; align-items: baseline; padding: .35rem 0; border-top: 1px solid var(--rule); font-size: .92rem; }
+  .ico { text-align: center; font-family: system-ui, sans-serif; }
+  .num { font-family: system-ui, sans-serif; font-size: .75rem; color: var(--muted); white-space: nowrap; }
+  li.s-done .ico { color: var(--ok); }
+  li.s-current { background: #1d1a29; border-radius: 4px; }
+  li.s-current .ico { color: var(--accent); }
+  li.s-current .ttl::after { content: "  ← estás aqui"; color: var(--ok); font-family: system-ui, sans-serif; font-size: .75rem; }
+  li.s-ready .ico { color: var(--accent-2); }
+  li.s-planned { color: var(--muted); }
+  li.s-planned .ico { color: #55545a; }
+  li.k-test .ttl { font-style: italic; }
+  li.k-community .ttl { color: var(--accent-2); }
+  li.k-addendum .ttl { font-size: .85rem; }
+  li.k-addendum.s-planned .ttl { color: #8a8992; }
+  li.k-test.s-planned .ttl, li.k-mock .ttl { color: #d9b8ff; }
+  .tag { font-family: system-ui, sans-serif; font-size: .68rem; color: var(--muted); margin-left: .35rem; white-space: nowrap; }
+  .milestone { text-align: center; font-family: system-ui, sans-serif; color: var(--ok); margin: 1.6rem 0 0; letter-spacing: .05em; font-size: .85rem; }
+  .legend { display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; font-family: system-ui, sans-serif; font-size: .78rem; color: var(--muted); margin: .5rem 0 0; }
+  .legend b { font-weight: 400; }
+  .tools { display: flex; gap: .5rem; margin: 1rem 0 0; flex-wrap: wrap; }
+  .tools button { font-family: system-ui, sans-serif; font-size: .8rem; color: #fff; background: #1a1a20; border: 1px solid #3a3a46; border-radius: 6px; padding: .5rem .8rem; min-height: 40px; cursor: pointer; }
+  .tools button:hover { border-color: var(--accent-2); }
+  @media (max-width: 600px) {
+    ol.lessons li { grid-template-columns: 1.2rem 2.6rem minmax(0,1fr); font-size: .88rem; }
+    details.phase > summary { grid-template-columns: 2rem minmax(0,1fr); }
+    .pstat { grid-column: 2; }
+  }
+  @media print { details.phase { break-inside: avoid; } .tools { display: none; } }
+</style>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Referência · atualizada a cada lição</p>
+  <h1>Onde estou no curso</h1>
+  <p class="subtitle">A fase e a lição em que estás, e as lições que cada fase vai ter. Para os temas e o "porquê" de cada fase, vê o <a href="mapa-do-curso.html">mapa do curso</a>.</p>
+</header>
+
+<div class="here-card" id="here"></div>
+
+<h2>Progresso</h2>
+<div id="bars"></div>
+
+<div class="legend">
+  <span><b style="color:var(--ok)">✓</b> concluída</span>
+  <span><b style="color:var(--accent)">●</b> estás aqui</span>
+  <span><b style="color:var(--accent-2)">○</b> já criada, por fazer</span>
+  <span><b style="color:#55545a">·</b> planeada</span>
+</div>
+<p class="note inline">
+As lições a partir da fase 3 são um <strong>plano</strong>: a ordem pode mudar, e podem entrar lições de reforço se um teste mostrar pontos fracos. Por isso só têm número
+quando são criadas. Cada lição tem ~20–35 min. Ritmo atual: cerca de uma lição por dia.
+As <strong>adendas</strong> são páginas curtas (~10 min), geradas quando o projeto precisa do tema (regex, wildcards, fusos horários…):
+estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam nada. Ver o <a href="mapa-do-curso.html">mapa do curso</a>.
+</p>
+<div class="tools">
+  <button type="button" id="openAll">Abrir todas as fases</button>
+  <button type="button" id="closeAll">Fechar todas</button>
+</div>
+
+<div id="stages"></div>
+
+<footer class="lesson">
+  <nav>
+    <a href="mapa-do-curso.html">← Mapa do curso</a>
+    <a href="java-basico.html">Referência: Java básico →</a>
+    <a href="ferramentas.html">Referência: ferramentas →</a>
+  </nav>
+</footer>
+
+</main>
+
+<script>
+{
+  /* Estados: done (concluída), current (estás aqui), ready (criada, por fazer), planned.
+     Tipos: lesson (por defeito), test (teste de fase), mock (entrevista simulada), review (revisão acumulada),
+     addendum (adenda: página curta gerada quando o projeto precisa do tema; não conta nas barras).
+     Para atualizar: mudar "s" das lições e, quando uma lição é criada, dar-lhe "n" e "f". */
+  const STAGES = [
+    { id: "A", name: "Etapa A · Base Java", sub: "Fases 1–6, com uma ponte de ferramentas mínimas entre a 2 e a 3. A linguagem a fundo, com o que acontece por baixo.", end: null },
+    { id: "B", name: "Etapa B · Backend com Spring", sub: "Fases 7–12. Começa o projeto contínuo: a API de encomendas.", end: "◆ Marco 1 · Júnior ◆" },
+    { id: "C", name: "Etapa C · Intermédio: design de software", sub: "Fases 13–21. De \"funciona\" para \"é fácil de mudar\": o projeto é refatorado. Em paralelo, ao teu ritmo: o Money Tracker.", end: "◆ Marco 2 · Intermédio ◆" },
+    { id: "D", name: "Etapa D · Sénior: sistemas e pessoas", sub: "Fases 22–34. Redes, arquitetura, mensagens, microsserviços, Kubernetes, cloud, NoSQL, SRE, IA no backend, system design, liderança técnica. Em paralelo: o Money Tracker v2 e a bilheteira de eventos.", end: "◆ Marco 3 · Sénior ◆" },
+    { id: "E", name: "Projetos finais", sub: "Depois do Marco 3: dois projetos que aplicam tudo. Revalidados no fim da Etapa D.", end: null }
+  ];
+
+  const P = (t, k) => ({ t, s: "planned", k: k || "lesson" });
+
+  const PHASES = [
+    { n: 1, st: "A", name: "Fundamentos", note: "Aprovada com 17,8/20", lessons: [
+      { n: 1, t: "Primeiro programa tipado", s: "done", f: "0001-primeiro-programa-tipado.html" },
+      { n: 2, t: "Dinheiro com BigDecimal", s: "done", f: "0002-dinheiro-com-bigdecimal.html" },
+      { n: 3, t: "Arredondamentos, IVA e o cêntimo perdido", s: "done", f: "0003-arredondamentos-iva-e-o-centimo-perdido.html" },
+      { n: 4, t: "Conditionals e loops", s: "done", f: "0004-conditionals-e-loops.html" },
+      { n: 5, t: "Methods e a call stack", s: "done", f: "0005-methods-e-a-call-stack.html" },
+      { n: 6, t: "Arrays, stack e heap", s: "done", f: "0006-arrays-stack-e-heap.html" },
+      { n: 7, t: "Strings, concatenação e códigos promocionais", s: "done", f: "0007-strings-concatenacao-e-codigos-promocionais.html" },
+      { n: 8, t: "Type casting, divisão e overflow", s: "done", f: "0008-type-casting-divisao-e-overflow.html" },
+      { t: "Teste da fase 1 · 17,8/20", s: "done", k: "test", f: "../tests/0001-teste-fase-1.html" }
+    ]},
+    { n: 2, st: "A", name: "Orientação a objetos", lessons: [
+      { n: 9, t: "record OrderLine: o teu primeiro tipo", s: "done", f: "0009-record-orderline-o-teu-primeiro-tipo.html" },
+      { n: 10, t: "GiftCard: class e encapsulation", s: "done", f: "0010-giftcard-class-e-encapsulation.html" },
+      { n: 11, t: "static e final: constantes e o record Money", s: "done", f: "0011-static-final-e-money.html" },
+      { n: 12, t: "enum: os estados de uma encomenda e a switch expression", s: "done", f: "0012-enum-orderstatus-e-switch.html" },
+      { n: 13, t: "Interfaces e polymorphism: DiscountPolicy, default methods, sealed", s: "done", f: "0013-interfaces-e-polymorphism.html" },
+      { n: 14, t: "Inheritance e abstract class: Payment (cartão, MB WAY); interface vs abstract class", s: "done", f: "0014-inheritance-e-abstract-class.html" },
+      { n: 15, t: "Por baixo: static vs dynamic binding, overloading vs overriding", s: "done", f: "0015-overloading-vs-overriding.html" },
+      { n: 16, t: "Packages, access modifiers, nested classes e sair do ficheiro único; modules em leve", s: "done", f: "0016-packages-e-access-modifiers.html" },
+      { t: "Revisão acumulada 1 (Lições 1 a 14) · 17/20", s: "done", k: "review", f: "../tests/0002-revisao-acumulada-1.html" },
+      { t: "Teste da fase 2 · 16,4/20", s: "done", k: "test", f: "../tests/0003-teste-fase-2.html" }
+    ]},
+    { n: "2→3", id: "ponte", st: "A", name: "Ponte: ferramentas mínimas", lessons: [
+      { n: 17, t: "Debugger: parar, inspecionar, avançar (e o dynamic dispatch ao vivo)", s: "done", f: "0017-debugger-parar-inspecionar-avancar.html" },
+      { n: 18, t: "JUnit: os testes do enunciado num clique", s: "done", f: "0018-junit-os-testes-do-enunciado-num-clique.html" },
+      { n: 19, t: "Git: commit, log e diff (guardar cada passo)", s: "current", f: "0019-git-commit-log-e-diff.html" },
+      P("Reforço da fase 1: &&, || e short-circuit; while, break e continue")
+    ]},
+    { n: 3, st: "A", name: "Memória e JVM", lessons: [
+      P("Da fonte ao bytecode: class loading e javap"),
+      P("Pass-by-value: o que é copiado numa chamada, references incluídas"),
+      P("Wrapper classes e autoboxing: o == que mente acima de 127"),
+      P("Recursão e StackOverflowError: a árvore de categorias da loja"),
+      P("Object lifecycle: quando um object deixa de ser alcançável"),
+      P("Garbage collector: o que faz e quando"),
+      P("equals e hashCode: o contrato"),
+      P("JIT: porque é que o Java \"aquece\""),
+      P("Teste da fase 3", "test")
+    ]},
+    { n: 4, st: "A", name: "Coleções e algoritmos", lessons: [
+      P("Array vs ArrayList: um array que cresce, por dentro (e o Big-O de get e contains)"),
+      P("Generics: List<OrderLine>, type erasure e var"),
+      P("HashMap por dentro: hashCode, buckets, collisions (e porque é O(1))"),
+      P("Set e o contrato equals/hashCode na prática"),
+      P("Coleções immutable e defensive copies: o record Order com uma List"),
+      P("Iterator e ConcurrentModificationException: remover linhas durante o ciclo"),
+      P("Teste da fase 4", "test")
+    ]},
+    { n: 5, st: "A", name: "Java moderno", lessons: [
+      P("Exceptions: try/catch/finally e a stack a desenrolar"),
+      P("Checked vs unchecked e exceptions de domínio"),
+      P("try-with-resources: o recurso que fica aberto"),
+      P("Optional: a ausência sem null"),
+      P("Lambdas e functional interfaces (a partir das anonymous classes)"),
+      P("Ordenar: Comparable e Comparator.comparing"),
+      P("Stream API e porque é lazy"),
+      P("Datas com java.time: Instant, LocalDateTime e ZonedDateTime"),
+      P("Teste da fase 5", "test")
+    ]},
+    { n: 6, st: "A", name: "Ferramentas e testes", lessons: [
+      P("Git em equipa: branches, pull requests, merge vs rebase"),
+      P("Maven: do código ao .jar"),
+      P("Dependency management: semver, transitive dependencies e conflitos de versões"),
+      P("Logging com SLF4J e Logback"),
+      P("JUnit a fundo: testes parametrizados e casos limite"),
+      P("Mockito: test doubles"),
+      P("Teste da fase 6", "test"),
+      P("Comunidade: um encontro do Lisbon JUG", "community"),
+      P("Entrevista simulada · fim da Etapa A", "mock")
+    ]},
+    { n: 7, st: "B", name: "Bases de dados", lessons: [
+      P("Docker para devs: imagens, containers e o PostgreSQL com docker compose"),
+      P("SQL no PostgreSQL: SELECT, WHERE, ORDER BY"),
+      P("INSERT, UPDATE, DELETE e constraints: a base de dados também defende as regras"),
+      P("Data modeling e normalization: clientes, encomendas, linhas"),
+      P("Joins: INNER, LEFT e o NULL que aparece"),
+      P("GROUP BY, HAVING e agregações: o relatório de vendas por mês"),
+      P("Subqueries: clientes sem encomendas e outras perguntas do negócio"),
+      P("Indexes: como uma B-tree acelera uma pesquisa"),
+      P("Transactions e ACID: o que \"atómico\" garante"),
+      P("JDBC à mão: PreparedStatement e SQL injection"),
+      P("Migrations com Flyway"),
+      P("Dinheiro, datas (timestamptz e UTC) e enums na base de dados"),
+      P("Teste da fase 7", "test")
+    ]},
+    { n: 8, st: "B", name: "Rede e HTTP", lessons: [
+      P("Como a internet funciona: IP, DNS e TCP em visão geral"),
+      P("HTTP/1.1 à mão: pedido e resposta com curl"),
+      P("Methods e status codes"),
+      P("Headers, cookies e sessões: stateful vs stateless"),
+      P("HTTPS em visão geral"),
+      P("Encoding: bytes, chars, o charset do Content-Type e o € que virou ?"),
+      P("JSON e serialização"),
+      P("REST: recursos e URLs"),
+      P("OpenAPI: o contrato da API"),
+      P("Um servidor HTTP à mão, só com o JDK"),
+      P("StringBuilder: montar a resposta à mão num ciclo", "addendum"),
+      P("Teste da fase 8", "test")
+    ]},
+    { n: 9, st: "B", name: "Spring Boot", lessons: [
+      P("Annotations e reflection: como o Spring, o Jackson e o JUnit leem o teu código"),
+      P("IoC e dependency injection: à mão, depois com o Spring"),
+      P("Beans, scopes e o arranque da aplicação"),
+      P("Auto-configuration, starters e o BOM do Spring Boot"),
+      P("O primeiro controller da API de encomendas (e o primeiro ADR)"),
+      P("Jackson: datas, null, campos desconhecidos e BigDecimal em JSON"),
+      P("Validation de pedidos"),
+      P("Regex: o @Pattern do código postal 1000-001", "addendum"),
+      P("Error handling e Problem Details"),
+      P("Upload de ficheiros: a fotografia do produto (multipart)"),
+      P("Ficheiros e I/O: guardar a fotografia no disco", "addendum"),
+      P("Configuration e profiles (o limiar da Black Friday)"),
+      P("Fusos horários: a meia-noite da Black Friday em Lisboa ou em UTC?", "addendum"),
+      P("AOP: um dynamic proxy à mão, depois o do Spring"),
+      P("Teste da fase 9", "test")
+    ]},
+    { n: 10, st: "B", name: "Persistência com JPA", lessons: [
+      P("Entities e mapeamento (e porque não um record)"),
+      P("Spring Data repositories"),
+      P("Entity lifecycle e persistence context"),
+      P("Relationships: Order e OrderLine"),
+      P("Lazy vs eager loading e a LazyInitializationException"),
+      P("O problema N+1: JOIN FETCH e @EntityGraph"),
+      P("Entities vs DTOs: o que sai pela API"),
+      P("Mapping entity ↔ DTO com MapStruct; Lombok vs record"),
+      P("@Transactional por dentro"),
+      P("Auditing e soft delete: quem mudou, e apagar sem apagar"),
+      P("Spring Data JDBC como alternativa"),
+      P("Teste da fase 10", "test")
+    ]},
+    { n: 11, st: "B", name: "Testes a fundo", lessons: [
+      P("Unit vs integration tests e a test pyramid"),
+      P("@SpringBootTest: o contexto e porque é lento"),
+      P("@WebMvcTest e MockMvc: testar o controller"),
+      P("@DataJpaTest e Testcontainers com um PostgreSQL real"),
+      P("Testes que não mentem: dados e assertions"),
+      P("CI mínimo: GitHub Actions a correr os testes a cada push"),
+      P("Teste da fase 11", "test")
+    ]},
+    { n: 12, st: "B", name: "Segurança", lessons: [
+      P("Authentication vs authorization"),
+      P("Palavras-passe: hashing com bcrypt (e porque não MD5 nem SHA-256)"),
+      P("Spring Security e a filter chain"),
+      P("Wildcards e generic methods: Collection<? extends GrantedAuthority>", "addendum"),
+      P("Authorization a fundo: RBAC, ABAC e o dono do recurso (BOLA)"),
+      P("JWT"),
+      P("OAuth2 e OpenID Connect com o Keycloak"),
+      P("CORS e CSRF"),
+      P("OWASP Top 10 e API Security Top 10 na API de encomendas"),
+      P("RGPD: o essencial para quem programa"),
+      P("Teste da fase 12", "test"),
+      P("Revalidar os projetos paralelos", "review"),
+      P("Entrevista simulada · Marco júnior", "mock")
+    ]},
+    { n: "P1", st: "C", name: "Projeto paralelo: Money Tracker em produção (ao teu ritmo)", note: "projeto concluído", lessons: [
+      P("Fechar o âmbito: utilizadores, contas, categorias, movimentos"),
+      P("Cada utilizador só vê o que é seu"),
+      P("Linux básico para servidores: SSH, utilizadores, firewall"),
+      P("PostgreSQL na VPS e o .jar como serviço systemd"),
+      P("Nginx como reverse proxy e HTTPS com Let's Encrypt"),
+      P("Opcional, depois da fase 21: subir o deploy pelos degraus 2 e 3"),
+      P("README e explicar as decisões")
+    ]},
+    { n: 13, st: "C", name: "Design orientado a objetos", lessons: [
+      P("Código legível: nomes, methods pequenos, comentários e Javadoc"),
+      P("Cohesion e coupling"),
+      P("SOLID: SRP e OCP"),
+      P("SOLID: LSP"),
+      P("SOLID: ISP e DIP"),
+      P("Composition over inheritance"),
+      P("Code smells, Law of Demeter e complexidade ciclomática"),
+      P("Effective Java: os itens que mais importam"),
+      P("Teste da fase 13", "test")
+    ]},
+    { n: 14, st: "C", name: "Design patterns", lessons: [
+      P("Factory e Builder (method chaining e fluent APIs)"),
+      P("Singleton, e porque o Spring o resolve por ti"),
+      P("Adapter e Facade"),
+      P("Decorator e Proxy (@Transactional)"),
+      P("Strategy e State (o OrderStatus revisitado)"),
+      P("Observer e eventos"),
+      P("Template Method e Chain of Responsibility"),
+      P("Command"),
+      P("Repository, Service Layer e DTO"),
+      P("Unit of Work e Identity Map no Hibernate"),
+      P("Teste da fase 14", "test")
+    ]},
+    { n: 15, st: "C", name: "Arquitetura de aplicação", lessons: [
+      P("Layered architecture: package by layer vs package by feature"),
+      P("Transaction Script vs Domain Model: o anemic domain model"),
+      P("Hexagonal architecture: refatorar o projeto"),
+      P("Clean architecture e a dependency rule (verificada com ArchUnit)"),
+      P("Modular monolith com Spring Modulith"),
+      P("Event Storming: descobrir o domínio com o negócio"),
+      P("DDD tático: entities, value objects (o Money!) e aggregates"),
+      P("DDD estratégico: bounded contexts e anti-corruption layer"),
+      P("Teste da fase 15", "test")
+    ]},
+    { n: 16, st: "C", name: "Refactoring, código legado e code review", lessons: [
+      P("O catálogo de refactorings e os small steps"),
+      P("Testes como safety net"),
+      P("Legacy code sem testes: characterization tests e strangler fig"),
+      P("Upgrades grandes: Spring Boot 2 → 3, javax → jakarta, Java 17 → 25"),
+      P("Code review: dar e receber comentários num pull request"),
+      P("Programar com IA: rever o código que não escreveste"),
+      P("Teste da fase 16", "test")
+    ]},
+    { n: 17, st: "C", name: "Design de APIs, integrações e jobs", lessons: [
+      P("Resource modeling (e operações longas: 202 Accepted)"),
+      P("Versioning"),
+      P("Pagination (offset vs keyset), filtering e sorting"),
+      P("Idempotency: o pagamento que chega duas vezes"),
+      P("Erros padronizados com Problem Details"),
+      P("HTTP clients (RestClient, @HttpExchange), timeouts e retries com Resilience4j"),
+      P("SDKs de terceiros e clientes gerados (OpenAPI Generator): o Stripe atrás de um adapter"),
+      P("Bibliotecas partilhadas: semver e backward compatibility"),
+      P("Webhooks"),
+      P("Scheduled jobs com @Scheduled"),
+      P("Spring Batch: a faturação mensal, com a fatura em PDF por email"),
+      P("Locale e formatação de moeda: 49,90 € vs €49.90 na fatura", "addendum"),
+      P("Jobs com várias instâncias: ShedLock"),
+      P("Teste da fase 17", "test")
+    ]},
+    { n: 18, st: "C", name: "Bases de dados a fundo", lessons: [
+      P("Composite indexes e o leftmost prefix"),
+      P("Covering indexes"),
+      P("EXPLAIN e EXPLAIN ANALYZE, linha a linha"),
+      P("Isolation levels e as suas anomalias"),
+      P("MVCC"),
+      P("Row locks, table locks e SELECT … FOR UPDATE"),
+      P("Deadlocks na base de dados"),
+      P("Window functions: o top 3 de produtos por categoria"),
+      P("Row-Level Security: os dados de cada tenant"),
+      P("Teste da fase 18", "test")
+    ]},
+    { n: 19, st: "C", name: "Desempenho e cache", lessons: [
+      P("Medir antes de otimizar (e os antipadrões: chatty I/O, retry storm)"),
+      P("Profiling"),
+      P("Connection pooling"),
+      P("Estratégias de cache: cache-aside, write-through, write-behind"),
+      P("Redis"),
+      P("HTTP caching"),
+      P("Cache invalidation e cache stampede: quando a cache mente"),
+      P("Teste da fase 19", "test")
+    ]},
+    { n: 20, st: "C", name: "Concorrência", lessons: [
+      P("Threads e executors"),
+      P("Queue e Deque: a fila de tarefas de um executor", "addendum"),
+      P("Race conditions: o saldo do GiftCard com dois pedidos"),
+      P("synchronized e explicit locks"),
+      P("Deadlocks e thread dumps"),
+      P("Atomics e CAS"),
+      P("Concurrent collections"),
+      P("ThreadLocal e scoped values: o contexto que não passa para outra thread"),
+      P("CompletableFuture e @Async"),
+      P("Optimistic vs pessimistic locking"),
+      P("Virtual threads"),
+      P("Programação reativa: WebFlux vs virtual threads"),
+      P("Teste da fase 20", "test")
+    ]},
+    { n: 21, st: "C", name: "Produção: entrega e observabilidade", lessons: [
+      P("Docker para produção: multi-stage, imagens pequenas, utilizador não-root"),
+      P("CI, continuous delivery e continuous deployment"),
+      P("Degraus 1 e 2 da escada do deploy: VPS à mão e GitHub Actions com SSH (boilerplate)"),
+      P("Degrau 3: Docker e registry; rollback = imagem anterior"),
+      P("O pipeline a fundo: etapas, artefactos, cache e o que bloqueia um merge"),
+      P("Ambientes e promoção da mesma imagem; secrets no CI"),
+      P("Deployment strategies: recreate, rolling, blue-green; zero-downtime deploy"),
+      P("Rollback, e porque é que as migrations o dificultam"),
+      P("Actuator e métricas: Micrometer, Prometheus e Grafana"),
+      P("Structured logging e Loki"),
+      P("Tracing com OpenTelemetry e Jaeger"),
+      P("Twelve-factor"),
+      P("Migrations sem downtime: expand/contract"),
+      P("Feature flags"),
+      P("Análise estática e dependências no CI: SonarQube, SpotBugs, Dependabot"),
+      P("On-call e diagnóstico de incidentes"),
+      P("Teste da fase 21", "test"),
+      P("Revalidar os projetos paralelos", "review"),
+      P("Entrevista simulada · Marco intermédio (técnica, comportamental e um design doc)", "mock")
+    ]},
+    { n: "P2", st: "D", name: "Projeto paralelo: Money Tracker v2 (ao teu ritmo)", note: "projeto concluído", lessons: [
+      P("Hexagonal e DDD: Account como aggregate"),
+      P("Patterns onde resolvem um problema real"),
+      P("Importar extratos com idempotency"),
+      P("Relatórios mensais: índices, EXPLAIN e cache"),
+      P("Dois movimentos em simultâneo: optimistic locking"),
+      P("Docker e CI/CD"),
+      P("Observabilidade: Prometheus, Grafana, Jaeger e Loki")
+    ]},
+    { n: "P3", st: "D", name: "Projeto paralelo: bilheteira de eventos (ao teu ritmo)", note: "projeto concluído", lessons: [
+      P("Modelo: eventos, lugares, reservas e bilhetes"),
+      P("Modular monolith: um módulo por bounded context"),
+      P("CQRS na disponibilidade dos lugares"),
+      P("Nunca vender o mesmo lugar duas vezes: 3 soluções medidas"),
+      P("Reservas temporárias que expiram"),
+      P("Pagamentos simulados: idempotency e webhooks"),
+      P("Abertura de vendas: cache, rate limiting e fila de espera"),
+      P("Observabilidade: dashboards, traces e logs da abertura de vendas"),
+      P("Teste de carga e incidente provocado"),
+      P("Extrair pagamentos para um serviço próprio")
+    ]},
+    { n: 22, st: "D", name: "Redes a fundo", lessons: [
+      P("O modelo TCP/IP em camadas, IP e routing"),
+      P("TCP a fundo: handshake, flow control, congestion control"),
+      P("UDP"),
+      P("DNS: resolution, records, TTL"),
+      P("TLS 1.3, certificados (PKI) e mTLS"),
+      P("HTTP/2: multiplexing"),
+      P("HTTP/3 e QUIC: porque trocou TCP por UDP"),
+      P("Reverse proxies e load balancers (L4 vs L7, algoritmos)"),
+      P("CDNs"),
+      P("Teste da fase 22", "test")
+    ]},
+    { n: 23, st: "D", name: "Arquitetura de sistemas", lessons: [
+      P("Architecture characteristics"),
+      P("Escalar na vertical e na horizontal: o que tem de ser stateless"),
+      P("Estilos: modular monolith, microservices, event-driven, microkernel, serverless"),
+      P("Service granularity"),
+      P("Fitness functions"),
+      P("Multi-tenancy: coluna tenant_id, schema ou base de dados por tenant"),
+      P("Teste da fase 23", "test")
+    ]},
+    { n: 24, st: "D", name: "Sistemas distribuídos: mensagens e consistência", lessons: [
+      P("Messaging com Kafka e RabbitMQ (competing consumers)"),
+      P("Eventual consistency"),
+      P("Outbox pattern: por polling ou por CDC com Debezium"),
+      P("Sagas: choreography vs orchestration (e o Temporal)"),
+      P("Idempotent consumers e backpressure"),
+      P("Event sourcing"),
+      P("CQRS"),
+      P("Teste da fase 24", "test")
+    ]},
+    { n: 25, st: "D", name: "Microsserviços na prática", lessons: [
+      P("Do bounded context ao serviço (strangler fig)"),
+      P("Gerar os serviços com IA: o foco passa do código para a montagem"),
+      P("Comunicação síncrona entre serviços"),
+      P("API Gateway e BFF"),
+      P("Service discovery (Eureka, Consul ou o DNS do Kubernetes) e configuração centralizada"),
+      P("Resilience com Resilience4j: circuit breaker, retries, bulkhead, rate limiting"),
+      P("Database per service e distributed tracing"),
+      P("Contract testing: Pact e Spring Cloud Contract"),
+      P("Teste da fase 25", "test")
+    ]},
+    { n: 26, st: "D", name: "Kubernetes e service mesh", lessons: [
+      P("Containers em produção: o que o Docker não resolve"),
+      P("Pods, deployments e services"),
+      P("Ingress e probes: liveness, readiness, startup"),
+      P("ConfigMaps, Secrets, requests e limits"),
+      P("Autoscaling e rolling updates"),
+      P("Graceful shutdown: SIGTERM e os pedidos a meio"),
+      P("Helm vs Kustomize; GitOps com Argo CD (degrau 5: push vs pull)"),
+      P("Service mesh com Istio: sidecars, mTLS e canary releases"),
+      P("Teste da fase 26", "test")
+    ]},
+    { n: 27, st: "D", name: "Cloud (AWS) e Infrastructure as Code", lessons: [
+      P("Regions, availability zones e o modelo de responsabilidade"),
+      P("IAM e least privilege"),
+      P("VPC e subnets: a rede na cloud"),
+      P("EC2, RDS e S3"),
+      P("AWS SDK for Java: credentials chain, S3, presigned URLs e LocalStack"),
+      P("ECS e EKS: containers na AWS"),
+      P("Degrau 4: ECR, ECS Fargate e GitHub Actions com OIDC"),
+      P("Serverless: AWS Lambda com Java, cold start e SnapStart"),
+      P("ALB e NLB: load balancers da AWS"),
+      P("Terraform: state, modules, plan e apply"),
+      P("Custos e o Well-Architected Framework"),
+      P("Teste da fase 27", "test")
+    ]},
+    { n: 28, st: "D", name: "Dados distribuídos e NoSQL", lessons: [
+      P("Replication e replication lag"),
+      P("Partitioning e sharding"),
+      P("CAP e PACELC"),
+      P("Tempo e relógios: porque os servidores não concordam"),
+      P("Consenso: Raft e leader election"),
+      P("Distributed locks e fencing tokens"),
+      P("NoSQL: document, key-value, wide-column, graph"),
+      P("MongoDB na prática"),
+      P("Elasticsearch: inverted index e relevance"),
+      P("Manter a pesquisa em sincronia com a base de dados"),
+      P("OLTP vs OLAP: os relatórios fora da base de dados da loja"),
+      P("Teste da fase 28", "test")
+    ]},
+    { n: 29, st: "D", name: "Fiabilidade (SRE) e segurança de sistemas", lessons: [
+      P("SLI, SLO e error budgets"),
+      P("Alerting: alertas que valem a pena"),
+      P("Load testing com k6 ou Gatling"),
+      P("Capacity planning"),
+      P("Chaos engineering"),
+      P("Incident response"),
+      P("Backups e disaster recovery: RPO, RTO e point-in-time recovery"),
+      P("Threat modeling"),
+      P("Secrets management, zero trust e supply chain (SBOM, Log4Shell)"),
+      P("RGPD a fundo: retenção, esquecimento e pseudonymization"),
+      P("Teste da fase 29", "test")
+    ]},
+    { n: 30, st: "D", name: "JVM e concorrência a fundo", lessons: [
+      P("Java Memory Model e happens-before"),
+      P("volatile"),
+      P("Lock-free algorithms"),
+      P("GC tuning"),
+      P("Profiling em produção com JFR e JDK Mission Control"),
+      P("Structured concurrency"),
+      P("Arranque rápido: GraalVM native image vs AOT cache (Project Leyden)"),
+      P("Teste da fase 30", "test")
+    ]},
+    { n: 31, st: "D", name: "Comunicação para além do REST", lessons: [
+      P("gRPC e Protocol Buffers"),
+      P("GraphQL: schema e resolvers"),
+      P("GraphQL: o N+1 nos resolvers e o DataLoader"),
+      P("Polling, long polling, WebSockets e Server-Sent Events"),
+      P("Ligações persistentes atrás de um load balancer"),
+      P("Teste da fase 31", "test")
+    ]},
+    { n: 32, st: "D", name: "IA no backend", lessons: [
+      P("Chamar um LLM a partir do Spring: Spring AI"),
+      P("Structured output e tool calling"),
+      P("RAG: embeddings e pgvector"),
+      P("Avaliar respostas, custos e latência"),
+      P("Prompt injection e segurança"),
+      P("MCP: expor a API da loja a agentes de IA"),
+      P("Teste da fase 32", "test")
+    ]},
+    { n: 33, st: "D", name: "System design", lessons: [
+      P("O método: requisitos, estimativas, desenho, trade-offs"),
+      P("Estimativas back-of-the-envelope"),
+      P("Encurtador de URLs e rate limiter"),
+      P("Feed e notificações"),
+      P("Pesquisa de produtos"),
+      P("Pagamentos"),
+      P("Entrevista simulada de system design", "mock")
+    ]},
+    { n: 34, st: "D", name: "Liderança técnica", lessons: [
+      P("Architecture decisions: ADRs, RFCs e diagramas C4"),
+      P("Code review como líder: padrões e cultura da equipa"),
+      P("Estimation e planning"),
+      P("Postmortems"),
+      P("Mentoring"),
+      P("Entrevistas técnicas, do outro lado da mesa"),
+      P("Ligar decisões técnicas ao negócio"),
+      P("Entrevista simulada · Marco sénior (técnica e comportamental)", "mock")
+    ]},
+    { n: "F1", st: "E", name: "A loja online em escala", note: "projeto concluído", lessons: [
+      P("Microsserviços gerados com IA: montar e ligar"),
+      P("Kafka, API Gateway e Kubernetes na AWS com Terraform"),
+      P("SLOs, observabilidade e o teste de carga da Black Friday")
+    ]},
+    { n: "F2", st: "E", name: "Um sistema desenhado por ti", note: "projeto concluído", lessons: [
+      P("Do problema ambíguo ao documento de system design e ADRs"),
+      P("Construir o que o problema pede"),
+      P("Operar, medir e apresentar")
+    ]}
+  ];
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const ICON = { done: "✓", current: "●", ready: "○", planned: "·" };
+  const href = f => f.startsWith("../") ? f : "../lessons/" + f;
+  const isUnit = l => (l.k || "lesson") === "lesson" || l.k === "test";
+  const isDone = l => l.s === "done";
+
+  // Onde estou
+  let curPhase = null, cur = null;
+  for (const p of PHASES) for (const l of p.lessons) if (l.s === "current") { curPhase = p; cur = l; }
+  const stage = STAGES.find(s => s.id === curPhase.st);
+  const after = curPhase.lessons.slice(curPhase.lessons.indexOf(cur) + 1).find(l => l.s !== "done");
+  const units = curPhase.lessons.filter(isUnit);
+  document.getElementById("here").innerHTML =
+    `<p class="lbl">Estás aqui</p>
+     <p class="big">${cur.f ? `<a href="${href(cur.f)}">${cur.n ? "Lição " + cur.n + " · " : ""}${esc(cur.t)}</a>` : `${cur.n ? "Lição " + cur.n + " · " : ""}${esc(cur.t)} (por criar)`}</p>
+     <p class="path">${esc(stage.name)} › Fase ${curPhase.n} · ${esc(curPhase.name)} › lição ${units.indexOf(cur) + 1} de ${units.length} da fase</p>
+     <div class="bar"><span style="width:${Math.round(100 * units.filter(isDone).length / units.length)}%"></span></div>
+     <div class="bar-row"><span>Fase ${curPhase.n}: ${units.filter(isDone).length} de ${units.length} concluídas</span></div>` +
+    (after ? `<p class="next">A seguir: ${after.n ? "Lição " + after.n + " · " : ""}${after.f ? `<a href="${href(after.f)}">${esc(after.t)}</a>` : esc(after.t)}${after.s === "ready" ? " (já criada)" : ""}</p>` : "");
+
+  // Barras: curso e etapas
+  const all = PHASES.flatMap(p => p.lessons).filter(isUnit);
+  const pct = (a, b) => Math.round(100 * a / b);
+  let bars = `<div class="bar"><span style="width:${pct(all.filter(isDone).length, all.length)}%"></span></div>
+    <div class="bar-row"><span>Curso: ${all.filter(isDone).length} de ~${all.length} lições e testes</span><span>${pct(all.filter(isDone).length, all.length)}%</span></div>`;
+  for (const s of STAGES) {
+    const u = PHASES.filter(p => p.st === s.id).flatMap(p => p.lessons).filter(isUnit);
+    const d = u.filter(isDone).length;
+    bars += `<div class="bar"><span style="width:${pct(d, u.length)}%"></span></div>
+      <div class="bar-row"><span>${esc(s.name)}</span><span>${d} de ~${u.length}</span></div>`;
+  }
+  document.getElementById("bars").innerHTML = bars;
+
+  // Etapas e fases
+  const lessonRow = l => {
+    const k = l.k || "lesson";
+    const num = l.n ? "L" + l.n : (k === "test" ? "teste" : k === "mock" ? "entrev." : k === "review" ? "revisão" : k === "community" ? "comunidade" : k === "addendum" ? "adenda" : "");
+    const t = l.f ? `<a href="${href(l.f)}">${esc(l.t)}</a>` : esc(l.t);
+    const tag = l.s === "ready" ? '<span class="tag">já criada</span>' : "";
+    return `<li class="s-${l.s} k-${k}"><span class="ico">${ICON[l.s]}</span><span class="num">${num}</span><span class="ttl">${t}${tag}</span></li>`;
+  };
+  const phaseStatus = p => {
+    const u = p.lessons.filter(isUnit), d = u.filter(isDone).length;
+    if (d === u.length) return `<span class="pstat done">✓ ${esc(p.note || "concluída")}</span>`;
+    if (p === curPhase) return `<span class="pstat cur">● ${d} de ${u.length}</span>`;
+    return `<span class="pstat">${p.lessons.filter(l => (l.k || "lesson") === "lesson").length} lições</span>`;
+  };
+  document.getElementById("stages").innerHTML = STAGES.map(s => {
+    const ps = PHASES.filter(p => p.st === s.id);
+    return `<section class="stage"><h2>${esc(s.name)}</h2><p class="sub">${esc(s.sub)}</p>` +
+      ps.map(p => `<details class="phase${p === curPhase ? " current" : ""}" id="fase-${p.id || p.n}"${p === curPhase ? " open" : ""}>
+        <summary><span class="pnum">${p.n}</span><span class="pname">${esc(p.name)}</span>${phaseStatus(p)}</summary>
+        <ol class="lessons">${p.lessons.map(lessonRow).join("")}</ol></details>`).join("") +
+      (s.end ? `<p class="milestone">${esc(s.end)}</p>` : "") + `</section>`;
+  }).join("");
+
+  const setAll = open => document.querySelectorAll("details.phase").forEach(d => d.open = open);
+  document.getElementById("openAll").addEventListener("click", () => setAll(true));
+  document.getElementById("closeAll").addEventListener("click", () => setAll(false));
+  window.addEventListener("beforeprint", () => setAll(true));
+  if (location.hash) { const d = document.querySelector(location.hash); if (d && d.tagName === "DETAILS") d.open = true; }
+}
+</script>
+</body>
+</html>

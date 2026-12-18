@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste da fase 2 · Orientação a objetos</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Teste · fase 2 · ~50 min · sem consultar nada</p>
+  <h1>Teste da fase 2: Orientação a objetos</h1>
+  <p class="subtitle">Records, classes, <code>static</code> e <code>final</code>, enum, interfaces, inheritance, overloading vs overriding e packages (Lições 9 a 16). Três partes: perguntas misturadas, um pequeno domínio de envios escrito de raiz, e três conceitos explicados por palavras tuas. Fecha as lições e a referência antes de começar.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Regras</span>
+  <ul>
+    <li><strong>Sem consultar:</strong> nem lições, nem referência, nem internet, nem IA (incluindo o autocomplete de IA do IDE: desliga-o). O autocomplete normal do IntelliJ pode ficar. O que não souberes é informação útil para mim, não um falhanço.</li>
+    <li><strong>Critério:</strong> ~80% na parte 1 (<strong>17 de 21</strong>: quiz à primeira + 1.ª verificação do drag and drop) e o código a cumprir a especificação à risca, incluindo os casos escondidos listados abaixo.</li>
+    <li>Se não passares, faço uma lição de reforço só sobre os pontos fracos e repetes a parte que falhou. É o normal.</li>
+  </ul>
+</div>
+
+<h2>Parte 1a · Quiz (~10 min)</h2>
+<p>As perguntas estão fora de ordem de propósito: misturar temas obriga a ir buscar cada resposta à memória.</p>
+
+<div class="quiz" data-correct="0" data-why="O a está declarado como Object, e o Object só tem equals(Object). O javac escolhe esse overload pelo tipo declarado; o equals(GiftCard) não é um override, é um method à parte. Ao correr, a JVM procura um override de equals(Object) no GiftCard, não encontra, e usa o do Object, que compara a reference: false. Lição 15. (Corri no JDK 25.)">
+  <p class="q">1. O <code>GiftCard</code> declara <code>public boolean equals(GiftCard other)</code>, que compara o <code>code</code>. Com <code>Object a = new GiftCard("G1");</code> e <code>GiftCard b = new GiftCard("G1");</code>, o que dá <code>a.equals(b)</code>?</p>
+  <div class="opts">
+    <button><code>false</code>: corre o <code>equals(Object)</code> herdado do Object</button>
+    <button><code>true</code>: a JVM escolhe o <code>equals(GiftCard)</code> ao correr</button>
+    <button>Erro de compilação: há dois <code>equals</code> no GiftCard</button>
+    <button><code>true</code>: os dois objects têm exatamente o mesmo code</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O record só fixa a seta: o componente stock aponta sempre para o mesmo array, mas o array continua mutable. final não quer dizer immutable. Para o proteger, o record teria de guardar (e devolver) uma cópia. Lições 6, 9 e 11.">
+  <p class="q">2. <code>record Shelf(int[] stock) {}</code>. Depois de <code>Shelf s = new Shelf(new int[]{5, 0, 2});</code> e <code>s.stock()[1] = 7;</code>, o que acontece?</p>
+  <div class="opts">
+    <button>Compila, e <code>s.stock()[1]</code> passa a valer 7</button>
+    <button>Não compila: os componentes de um record são final</button>
+    <button>Compila, mas a JVM lança uma exception nessa linha</button>
+    <button>Compila, e muda só uma cópia: <code>s</code> fica igual</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O topUp soma primeiro e só depois verifica o limite. A exception sai, mas o balance já ficou mudado: 550.00 num cartão com limite 500. Valida antes de mudar o estado. Lição 10. (Corri no JDK 25.)">
+  <p class="q">3. O <code>topUp</code> faz <code>balance = balance.add(value)</code> e só depois lança uma exception se o saldo passar de 500. Saldo 450.00, <code>topUp(100.00)</code> dentro de um <code>try/catch</code>. Quanto vale o saldo a seguir?</p>
+  <div class="opts">
+    <button><code>550.00</code></button>
+    <button><code>450.00</code></button>
+    <button><code>500.00</code></button>
+    <button><code>100.00</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Um field static pertence à class, não a cada object: há um só contador, partilhado pelos três. Lição 11.">
+  <p class="q">4. O <code>GiftCard</code> tem <code>static int created;</code> e o constructor faz <code>created++</code>. Depois de três <code>new GiftCard(...)</code>, quanto vale <code>GiftCard.created</code>?</p>
+  <div class="opts">
+    <button><code>3</code></button>
+    <button><code>1</code></button>
+    <button><code>0</code></button>
+    <button><code>2</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Uma switch expression sem default tem de cobrir todas as constantes. Com uma constante nova, o javac recusa cada switch que a esquece: o erro aparece ao compilar, em cada sítio, antes de chegar a produção. É a razão para não pôr default. Lição 12.">
+  <p class="q">5. Acrescentas <code>REFUNDED</code> ao enum <code>OrderStatus</code>. O que acontece às switch expressions sobre <code>OrderStatus</code> que não têm <code>default</code>?</p>
+  <div class="opts">
+    <button>Deixam de compilar até teres um case novo</button>
+    <button>Compilam, e lançam exception com REFUNDED</button>
+    <button>Compilam, e devolvem null para o REFUNDED</button>
+    <button>Compilam, e usam o primeiro case que existe</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Cada constante de um enum é um único object, criado uma vez. Por isso == é seguro (e não dá NullPointerException quando o status é null). Lição 12.">
+  <p class="q">6. Porque é que <code>order.status() == OrderStatus.PAID</code> é uma comparação correta?</p>
+  <div class="opts">
+    <button>Cada constante do enum existe como um único object</button>
+    <button>O javac troca o == por um equals em todos os enums</button>
+    <button>O == compara o nome das constantes, letra a letra</button>
+    <button>Não é correta: com enums tens de usar sempre equals</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O finalPrice é o default da interface, mas o discountFor que ele chama é escolhido pela JVM pelo object real: o do PercentOff. 50.00 − 5.00 = 45.00. Lição 13. (Corri no JDK 25.)">
+  <p class="q">7. <code>DiscountPolicy</code> tem um default <code>finalPrice(subtotal)</code> que devolve <code>subtotal - discountFor(subtotal)</code>. Com <code>DiscountPolicy p = new PercentOff(10);</code>, quanto dá <code>p.finalPrice(new BigDecimal("50.00"))</code>?</p>
+  <div class="opts">
+    <button><code>45.00</code></button>
+    <button><code>50.00</code></button>
+    <button><code>5.00</code></button>
+    <button>Erro de compilação</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Um method static não tem override: o javac escolhe-o pelo tipo declarado (Payment) e grava-o no bytecode. O object real não conta. Lição 15. (Corri no JDK 25.)">
+  <p class="q">8. <code>Payment</code> e <code>CardPayment</code> têm, cada um, <code>static String label()</code>. Com <code>Payment p = new CardPayment(...);</code>, o que devolve <code>p.label()</code>?</p>
+  <div class="opts">
+    <button>O label do Payment: escolhido pelo tipo declarado</button>
+    <button>O label do CardPayment: escolhido pelo object real</button>
+    <button>Não compila: um static não se chama numa variável</button>
+    <button>Lança exception: há dois label com a mesma assinatura</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Uma abstract class não se instancia, mas tem constructor: é ele que valida e guarda o amount, e corre quando cada subclass chama super(amount). Lição 14.">
+  <p class="q">9. O <code>Payment</code> é abstract. Pode ter um constructor?</p>
+  <div class="opts">
+    <button>Sim, e corre quando a subclass chama <code>super(...)</code></button>
+    <button>Não: uma abstract class nunca tem um constructor</button>
+    <button>Sim, mas só se o constructor for também abstract</button>
+    <button>Sim, e é chamado com <code>new Payment(...)</code> no main</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O que todos os pagamentos têm igual é estado (amount, paid) e um fluxo que ninguém pode mudar (final pay). Isso pede uma abstract class. Uma interface é um contrato sem estado de instância, que classes sem nada em comum podem cumprir (DiscountPolicy). Lição 14.">
+  <p class="q">10. Todos os pagamentos guardam <code>amount</code> e <code>paid</code> e seguem o mesmo <code>pay()</code>, que nenhuma subclass pode mudar. O que escolhes para o tipo de topo?</p>
+  <div class="opts">
+    <button>Uma abstract class, com os fields e o <code>final pay()</code></button>
+    <button>Uma interface, com os fields e um default <code>pay()</code></button>
+    <button>Um record, com os fields e um <code>pay()</code> para cada um</button>
+    <button>Um enum, com uma constante para cada tipo de pagamento</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="protected dá acesso ao próprio package e às subclasses. O Main não é nem uma coisa nem outra: authorize() has protected access in Payment, ao compilar. Lição 16.">
+  <p class="q">11. <code>authorize()</code> é <code>protected</code> no <code>Payment</code>, em <code>shop.payments</code>. O <code>Main</code>, no package por omissão, chama <code>card.authorize()</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: o Main não é do package nem subclass</button>
+    <button>Compila: protected é visível a quem tem o object</button>
+    <button>Compila, mas lança uma exception ao chegar à linha</button>
+    <button>Compila: o package por omissão vê todos os outros</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O tipo que um method público devolve faz parte da API: tem de ser tão visível como o method. Com o enum private, quem está fora não consegue escrever GiftCard.Status. Foi o que corrigiste no desafio da Lição 16.">
+  <p class="q">12. No <code>GiftCard</code>: <code>private enum Status { ACTIVE, BLOCKED }</code> e <code>public Status status()</code>. Noutro package, <code>GiftCard.Status s = card.status();</code> compila?</p>
+  <div class="opts">
+    <button>Não: o Status é private e não se pode nomear fora</button>
+    <button>Sim: o method é public, por isso o tipo também é</button>
+    <button>Sim, mas o valor chega sempre como null lá fora</button>
+    <button>Não: um enum nunca pode ficar dentro de uma class</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O compact constructor corre em cada new, antes de os componentes ficarem guardados: é o único sítio por onde todos os objects passam. Um teste no main só protege aquele main. Lição 9.">
+  <p class="q">13. Onde pões a regra "a quantidade tem de ser maior do que zero" para que não possa existir nenhum <code>OrderLine</code> com quantidade 0?</p>
+  <div class="opts">
+    <button>No compact constructor do record OrderLine</button>
+    <button>No main, num if antes de cada new OrderLine</button>
+    <button>No accessor quantity(), antes de a devolver</button>
+    <button>Num static method que valida a lista inteira</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Com sealed ... permits, o javac conhece a lista fechada de implementações: uma class que não está na lista não compila, e uma switch expression sobre o tipo pode ser exaustiva sem default. Lição 13.">
+  <p class="q">14. O que ganhas ao declarar <code>sealed interface DiscountPolicy permits PercentOff, FixedOff, NoDiscount</code>?</p>
+  <div class="opts">
+    <button>O javac conhece todas as implementações possíveis</button>
+    <button>A JVM escolhe a implementação mais rápida ao correr</button>
+    <button>Os objects que a implementam ficam todos immutable</button>
+    <button>As implementações deixam de precisar de @Override</button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<h2>Parte 1b · Quem apanha o erro? (~4 min)</h2>
+<p>Para cada linha, há três destinos possíveis. Antes de arrastar, faz a pergunta da revisão: <em>o problema depende de um tipo ou de um valor?</em> (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> a <kbd>3</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para o que acontece.">
+  <div class="sd-bucket" data-key="compile">não compila</div>
+  <div class="sd-bucket" data-key="exception">exception ao correr</div>
+  <div class="sd-bucket" data-key="silent">corre, com um resultado errado</div>
+  <div class="sd-item" data-key="compile" data-why="cannot assign a value to final variable card. O final fixa a seta: a variável não pode apontar para outro cartão (mas o cartão pode mudar por dentro). Lição 11."><code>final GiftCard card = new GiftCard(...);</code> e, mais abaixo, <code>card = new GiftCard(...);</code></div>
+  <div class="sd-item" data-key="compile" data-why="class is not allowed to extend sealed class: ShippingMethod (as it is not listed in its 'permits' clause). A lista é fechada ao compilar. Lição 13."><code>class Drone implements ShippingMethod</code>, com <code>ShippingMethod</code> sealed e o <code>Drone</code> fora do <code>permits</code></div>
+  <div class="sd-item" data-key="compile" data-why="status has private access in Shipment. A encapsulation é verificada pelo javac. Lições 10 e 16."><code>shipment.status = ShipmentStatus.DELIVERED;</code> no <code>Main</code>, com o field <code>private</code></div>
+  <div class="sd-item" data-key="exception" data-why="IllegalArgumentException do compact constructor. Para o javac, BigDecimal.ZERO é um BigDecimal como outro qualquer: o problema é o valor, por isso só aparece ao correr. Lição 9."><code>new Parcel("P-1", BigDecimal.ZERO)</code>, com um compact constructor que recusa pesos que não sejam positivos</div>
+  <div class="sd-item" data-key="exception" data-why="IllegalStateException do ship(). O javac não sabe em que estado está o object: o estado é um valor, guardado no heap ao correr. Lição 12."><code>shipment.ship();</code> duas vezes seguidas, com um <code>ship()</code> que recusa qualquer estado que não seja <code>CREATED</code></div>
+  <div class="sd-item" data-key="silent" data-why="fees() é um method novo, não um override. Como o fee() do Payment não é abstract, tudo compila e a JVM usa o do Payment: 0.00. O @Override teria feito disto um erro de compilação. Lições 14 e 15.">O <code>Payment</code> tem <code>public BigDecimal fee()</code>, que devolve 0.00. O <code>MbWayPayment</code> escreve <code>public BigDecimal fees()</code>, sem <code>@Override</code></div>
+  <div class="sd-item" data-key="silent" data-why="O javac escolhe o overload pelo tipo declarado (Payment), não pelo object real. Corre o line(Payment), e o recibo perde o detalhe do cartão. É o bug 2 da Lição 15.">O <code>ReceiptPrinter</code> tem <code>line(Payment)</code> e <code>line(CardPayment)</code>, e o recibo chama <code>line(p)</code> com <code>Payment p = new CardPayment(...)</code></div>
+</div>
+
+<h2>Parte 2 · Os envios da loja (~25 min)</h2>
+<p>
+A loja vai deixar a Rita e o João escolherem como recebem as encomendas. Escreve <strong>de raiz</strong>, em <code>exercicios\teste-fase-2\</code>, o package <code>shop.shipping</code>, sem copiar código de exercícios anteriores.
+O <code>Main.java</code> está mais abaixo e não o podes mudar.
+</p>
+
+<h3>Os tipos (todos <code>public</code>, em <code>shop.shipping</code>)</h3>
+<ul>
+  <li><code>Parcel</code>: um <strong>record</strong> com <code>String id</code> e <code>BigDecimal weightKg</code> (o peso em kg).</li>
+  <li><code>ShippingMethod</code>: uma <strong>sealed interface</strong>, implementada <strong>só</strong> por <code>Standard</code>, <code>Express</code> e <code>Pickup</code> (as três com um constructor sem argumentos). Tem <code>String name()</code>, <code>BigDecimal costFor(Parcel parcel)</code> e <code>String quote(Parcel parcel)</code>, que é um <strong>default method</strong> da interface.</li>
+  <li><code>ShipmentStatus</code>: um enum com <code>CREATED</code>, <code>SHIPPED</code> e <code>DELIVERED</code>.</li>
+  <li><code>Shipment</code>: uma class com o constructor <code>Shipment(Parcel parcel, ShippingMethod method)</code> e os methods <code>BigDecimal cost()</code>, <code>ShipmentStatus status()</code>, <code>void ship()</code>, <code>void deliver()</code> e <code>String summary()</code>.</li>
+</ul>
+
+<h3>Regras de negócio</h3>
+<ol class="steps">
+  <li><strong><code>Parcel</code>.</strong>
+    <ul>
+      <li>O <code>id</code> fica tal como foi dado (não é aparado). <code>null</code>, vazio ou só com espaços → <code>IllegalArgumentException</code> com a mensagem <code>Parcel id is required</code>.</li>
+      <li>O peso fica guardado com <strong>3 casas</strong> (gramas), arredondado com <code>HALF_UP</code>: <code>2.5</code> → <code>2.500</code>; <code>20.0004</code> → <code>20.000</code>; <code>0.0005</code> → <code>0.001</code>.</li>
+      <li>Peso <code>null</code>, ou que não seja positivo <strong>depois</strong> de arredondado (<code>0</code>, <code>-1</code>, <code>0.0004</code>) → <code>IllegalArgumentException</code> com a mensagem <code>Weight must be positive</code>. Se o id e o peso estiverem os dois errados, sai a mensagem do id.</li>
+      <li>Dois <code>Parcel</code> com o mesmo id e o mesmo peso são <code>equals</code>, mesmo que o peso tenha sido escrito com casas diferentes (<code>0.8</code> e <code>0.800</code>).</li>
+    </ul>
+  </li>
+  <li><strong><code>Standard</code></strong> (<code>name()</code> = <code>Standard</code>): <code>3.90</code> até 2 kg, inclusive. Acima disso, mais <code>1.20</code> por cada kg extra <strong>começado</strong>.
+    Exemplos: 0.001 kg → <code>3.90</code>; 2.000 → <code>3.90</code>; 2.001 → <code>5.10</code>; 3.000 → <code>5.10</code>; 3.001 → <code>6.30</code>; 12.300 → <code>17.10</code>.</li>
+  <li><strong><code>Express</code></strong> (<code>name()</code> = <code>Express</code>): exatamente o dobro do <code>Standard</code> para o mesmo volume. 0.800 kg → <code>7.80</code>; 12.300 → <code>34.20</code>.</li>
+  <li><strong><code>Pickup</code></strong> (<code>name()</code> = <code>Pickup</code>), levantamento em loja: <code>0.00</code> para volumes até 20 kg, inclusive (20.000 → <code>0.00</code>). Acima de 20 kg → <code>IllegalArgumentException</code> com a mensagem <code>Pickup accepts up to 20 kg: </code> seguida do id (ex.: <code>Pickup accepts up to 20 kg: P-4</code>).</li>
+  <li>Todos os custos vêm com <strong>2 casas</strong> (<code>0.00</code>, não <code>0</code>).</li>
+  <li><strong><code>quote</code></strong> devolve <code>&lt;name&gt; for &lt;id&gt;: &lt;custo&gt; €</code>, por exemplo <code>Express for P-2: 34.20 €</code>.</li>
+  <li><strong><code>Shipment</code>.</strong>
+    <ul>
+      <li>Parcel <code>null</code> → <code>IllegalArgumentException</code> <code>Parcel is required</code>; method <code>null</code> → <code>IllegalArgumentException</code> <code>Shipping method is required</code>. Com os dois <code>null</code>, sai a do parcel.</li>
+      <li>O custo é calculado <strong>quando o envio é criado</strong>: um <code>new Shipment</code> com <code>Pickup</code> e um volume acima de 20 kg lança a exception do Pickup ali mesmo. <code>cost()</code> devolve esse custo.</li>
+      <li>Um envio novo está em <code>CREATED</code>. As transições são estas, e só estas:</li>
+    </ul>
+  </li>
+</ol>
+
+<figure class="diagram">
+<pre class="mermaid">
+stateDiagram-v2
+  direction LR
+  [*] --> CREATED
+  CREATED --> SHIPPED: ship()
+  SHIPPED --> DELIVERED: deliver()
+</pre>
+<figcaption>O ciclo de vida de um <code>Shipment</code>. Qualquer outra chamada é recusada.</figcaption>
+</figure>
+
+<ol class="steps" start="8">
+  <li><strong>Transição recusada</strong> → <code>IllegalStateException</code> com a mensagem <code>Cannot &lt;ship|deliver&gt; &lt;id&gt;: status is &lt;estado atual&gt;</code>, por exemplo <code>Cannot deliver P-1: status is CREATED</code>. O estado fica igual ao que estava.</li>
+  <li><strong><code>summary()</code></strong> devolve <code>&lt;id&gt; | &lt;name&gt; | &lt;custo&gt; € | &lt;estado&gt;</code>, por exemplo <code>P-2 | Standard | 17.10 € | DELIVERED</code>.</li>
+  <li><strong>Acessos</strong>, verificados a partir de um ficheiro fora do package (na pasta do <code>Main</code>): o estado de um <code>Shipment</code> só muda através de <code>ship()</code> e <code>deliver()</code> (nenhum field nem method permite mudá-lo de outra forma); e uma class que tente <code>implements ShippingMethod</code> não compila.</li>
+</ol>
+
+<h3>O <code>Main.java</code> (copia-o tal como está)</h3>
+<pre><code class="language-java">import java.math.BigDecimal;
+import shop.shipping.*;
+
+void main() {
+    ShippingMethod standard = new Standard();
+    ShippingMethod express = new Express();
+    ShippingMethod pickup = new Pickup();
+
+    Parcel book = new Parcel("P-1", new BigDecimal("0.8"));
+    Parcel tv = new Parcel("P-2", new BigDecimal("12.3"));
+
+    IO.println(standard.quote(book));
+    IO.println(express.quote(tv));
+    IO.println(pickup.quote(tv));
+
+    Shipment shipment = new Shipment(tv, standard);
+    shipment.ship();
+    shipment.deliver();
+    IO.println(shipment.summary());
+    IO.println(shipment.status() == ShipmentStatus.DELIVERED);
+
+    try {
+        shipment.ship();
+    } catch (IllegalStateException e) {
+        IO.println(e.getMessage());
+    }
+
+    try {
+        new Parcel("  ", new BigDecimal("1"));
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+
+    Parcel sofa = new Parcel("P-3", new BigDecimal("20.0004"));
+    IO.println(new Shipment(sofa, pickup).summary());
+
+    Parcel piano = new Parcel("P-4", new BigDecimal("20.0005"));
+    try {
+        new Shipment(piano, pickup);
+    } catch (IllegalArgumentException e) {
+        IO.println(e.getMessage());
+    }
+
+    IO.println(book.equals(new Parcel("P-1", new BigDecimal("0.800"))));
+}</code></pre>
+
+<p>Para compilar e correr, no PowerShell, dentro de <code>exercicios\teste-fase-2</code>:</p>
+<pre><code class="language-bash">javac -d out Main.java shop\shipping\*.java
+java -cp out Main</code></pre>
+
+<p>A saída tem de ser exatamente:</p>
+<div class="output-check">
+<pre class="out"><code>Standard for P-1: 3.90 €
+Express for P-2: 34.20 €
+Pickup for P-2: 0.00 €
+P-2 | Standard | 17.10 € | DELIVERED
+true
+Cannot ship P-2: status is DELIVERED
+Parcel id is required
+P-3 | Pickup | 0.00 € | CREATED
+Pickup accepts up to 20 kg: P-4
+true</code></pre>
+</div>
+<p class="note inline">O ✓ do comparador é necessário, mas não chega. Na revisão corro o teu código com todos os casos das regras acima (ids <code>null</code>/vazio/espaços, pesos <code>null</code>/<code>0</code>/<code>-1</code>/<code>0.0004</code>/<code>0.0005</code>, cada fronteira do <code>Standard</code> e do <code>Pickup</code>, os dois <code>null</code> do <code>Shipment</code>, cada transição recusada e o estado depois dela, e os dois acessos do ponto 10). Também leio o código como numa revisão a sério: onde vive cada regra, e se alguma está repetida.</p>
+
+<h2>Parte 3 · Explica por palavras tuas (~10 min)</h2>
+<p>Escreve no caderno ou diretamente na conversa comigo. Três a cinco frases cada, como explicarias a um colega de Produto, com um exemplo da loja.</p>
+<ol class="steps">
+  <li>Qual é a diferença entre uma variável <code>final</code> e um object <strong>immutable</strong>? Dá um exemplo em que uma variável <code>final</code> aponta para algo que muda.</li>
+  <li>Overloading vs overriding: quem escolhe qual dos methods corre (o javac ou a JVM), e com base em quê? Usa um exemplo em que o tipo declarado da variável e o object real são diferentes.</li>
+  <li>Porque é que o <code>status</code> de um <code>Shipment</code> deve ser <code>private</code> e mudar só através de <code>ship()</code> e <code>deliver()</code>, em vez de ter um <code>setStatus</code> público? O que pode correr mal no negócio?</li>
+</ol>
+
+<h2>Entrega</h2>
+<ul class="checklist" data-key="teste-fase-2">
+  <li><label><input type="checkbox"><span>Fiz o quiz e o drag and drop sem consultar nada e anotei as duas pontuações (o drag and drop na 1.ª verificação, e quais cartões falhei)</span></label></li>
+  <li><label><input type="checkbox"><span><code>exercicios\teste-fase-2\</code> compila com o <code>javac</code> acima e o comparador diz ✓</span></label></li>
+  <li><label><input type="checkbox"><span>Escrevi as três explicações</span></label></li>
+</ul>
+
+<div class="callout">
+  <span class="label">Quando acabares</span>
+  <p>Diz-me a pontuação do quiz (e quais falhaste), a 1.ª verificação do drag and drop (e quais cartões), confirma o ✓ e manda-me as três explicações. Eu faço a revisão do código, como numa revisão de código a sério, com os casos escondidos.
+  Dúvidas sobre o enunciado podes perguntar já. Dúvidas sobre a matéria ficam para depois do teste: o teu professor (o agente) responde a tudo no fim.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0002-revisao-acumulada-1.html">← Revisão acumulada 1</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

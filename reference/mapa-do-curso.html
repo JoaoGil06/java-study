@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mapa do curso · Backend Java sénior</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/diagram.js" defer></script>
+<style>
+  .phase td:first-child { white-space: nowrap; color: var(--accent-2); font-family: system-ui, sans-serif; font-size: .8rem; }
+  .phase td:nth-child(3) { color: var(--muted); font-size: .85rem; }
+  tr.here td { background: #1d1a29; }
+  tr.here td:first-child::after { content: "  ← estás aqui"; color: var(--ok); }
+  .milestone { text-align: center; font-family: system-ui, sans-serif; color: var(--ok); margin: 2rem 0 .25rem; letter-spacing: .05em; }
+  .milestone + p { text-align: center; color: var(--muted); font-size: .85rem; font-style: italic; margin-top: 0; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Referência · atualizada a cada lição</p>
+  <h1>Mapa do curso</h1>
+  <p class="subtitle">De Produto a backend Java sénior de excelência. Profundidade em cada tema: primeiro à mão, depois a ferramenta.</p>
+</header>
+
+<h2>A visão geral</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["Etapa A<br/>Base Java<br/>fases 1–6"] --> B["Etapa B<br/>Backend Spring<br/>fases 7–12"]
+  B -->|"◆ júnior"| C["Etapa C<br/>Intermédio: design<br/>fases 13–21"]
+  C -->|"◆ intermédio"| D["Etapa D<br/>Sénior: sistemas<br/>fases 22–34"]
+  D -->|"◆ sénior"| P["2 projetos finais"]
+  P --> E(["Excelência"])
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2,stroke-width:2px
+  classDef goal fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  class A focus
+  class E goal
+</pre>
+<figcaption>34 fases em 4 etapas, com um marco no fim de cada uma, e 2 projetos finais que juntam tudo. O projeto contínuo (a API de encomendas da loja online) começa na fase 9 e é refeito com mais maturidade a cada etapa. O Money Tracker é um projeto paralelo, que não bloqueia as lições. Nenhuma lição depende do estado de um projeto: quando uma lição precisa de uma aplicação já feita (por exemplo, para aprender deploy), usa um boilerplate pronto.</figcaption>
+</figure>
+
+<h2>O que muda em cada nível</h2>
+<p>
+O conhecimento técnico acumula, mas o que separa os níveis é <strong>a dimensão do problema que resolves sozinho</strong>.
+Resumo inspirado no <a href="https://dropbox.github.io/dbx-career-framework/">Dropbox Engineering Career Framework</a>:
+</p>
+<table>
+  <thead><tr><th>Nível</th><th>Âmbito</th><th>No código</th></tr></thead>
+  <tbody>
+    <tr><td>Júnior</td><td>tarefas definidas, com orientação da equipa</td><td>código correto e testado</td></tr>
+    <tr><td>Intermédio</td><td>features e projetos definidos, com autonomia, dentro da equipa</td><td>boa separação de responsabilidades; decompõe problemas em componentes</td></tr>
+    <tr><td>Sénior</td><td>problemas ambíguos; envolve outras equipas</td><td>desenha componentes e sistemas; sabe quando refatorar a fundo; orienta outros devs</td></tr>
+  </tbody>
+</table>
+
+<h2>Avaliações</h2>
+<table>
+  <thead><tr><th>Quando</th><th>O quê</th></tr></thead>
+  <tbody>
+    <tr><td>Cada lição</td><td>aquecimento (4 perguntas de lições anteriores, com mais peso nos pontos fracos) + quiz final</td></tr>
+    <tr><td>A cada ~4 semanas</td><td>revisão acumulada, com temas antigos misturados</td></tr>
+    <tr><td>Fim de cada fase</td><td><strong>teste de fase</strong>: quiz misturado + código do zero sem consultar + explicar por palavras tuas (≈80% para passar)</td></tr>
+    <tr><td>Fim de cada etapa</td><td><strong>entrevista simulada</strong> ao nível do marco; nos Marcos 2 e 3, também com uma parte comportamental (método STAR: situação, tarefa, ação, resultado); no Marco 2, levas um design doc curto de uma feature da loja, escrito por ti, e defendes as escolhas</td></tr>
+    <tr><td>Quando quiseres</td><td><strong>teste a pedido</strong> sobre qualquer coisa que já tenhas visto: basta pedir</td></tr>
+  </tbody>
+</table>
+<p class="note inline">Testar não serve só para medir: recuperar da memória é o que fixa o conhecimento a longo prazo
+(<a href="https://pubmed.ncbi.nlm.nih.gov/16507066/">Roediger &amp; Karpicke, 2006</a>; <a href="https://pubmed.ncbi.nlm.nih.gov/19076480/">Cepeda et al., 2008</a>).</p>
+
+<h2>Comunidade</h2>
+<p>O curso assenta em três pernas: conhecimento (as fontes), prática (as lições e os projetos) e comunidade, onde pões à prova o que sabes fora daqui. O primeiro passo é um encontro do <a href="https://www.meetup.com/lisbon-jug">Lisbon JUG</a> antes do fim da Etapa A. Para quem muda de área, é também onde se conhecem pessoas e se sabe de vagas. No fim de cada etapa, revemos se queres ir mais longe.</p>
+
+<h2>Onde cada tema vive num pedido real</h2>
+<p>Cada tema do curso aparece nalgum ponto do caminho de um pedido HTTP pelo sistema. Este é o mapa mental que um sénior tem na cabeça:</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TB
+  CL["Cliente"] -->|"8 · 22 · TCP/IP, DNS, TLS, HTTP/2-3"| PX["Proxy reverso · 22<br/>API Gateway · 25"]
+  PX --> CT["Controller · 9 Spring MVC · 12 Segurança · 17 API"]
+  CT --> SV["Serviço: regra de negócio<br/>1–5 Java · 13–15 design · 20 concorrência"]
+  SV --> CA[("Cache · 19")]
+  SV --> RP["Repositório · 10 JPA"]
+  SV -.->|"24 · mensagens"| MQ[["Outros serviços"]]
+  RP --> DB[("Base de dados · 7 · 18<br/>locks, índices, EXPLAIN")]
+  classDef store fill:#1e1f29,stroke:#8be9fd,color:#f8f8f2
+  class CA,DB store
+</pre>
+<figcaption>A fase 15 (arquitetura) decide como estas caixas se separam. Memória, testes, concorrência e observabilidade atravessam todas elas.</figcaption>
+</figure>
+
+<h2>Etapa A · Base Java</h2>
+<table class="phase">
+  <thead><tr><th>Fase</th><th>Tópicos</th><th>Por baixo do capô</th></tr></thead>
+  <tbody>
+    <tr><td>1 · Fundamentos</td><td>types (tipos), variables e scope (âmbito), operators, conditionals (condições), loops (ciclos), arrays, strings, methods (métodos), type casting</td><td>lifecycle de um programa: código → <code>javac</code> → bytecode → JVM</td></tr>
+    <tr><td>2 · Orientação a objetos</td><td>classes e objects, encapsulation (encapsulamento), inheritance (herança), interfaces, abstraction (abstração), polymorphism (polimorfismo), <code>record</code>, <code>enum</code>, <code>static</code>, <code>final</code>, packages (pacotes), access modifiers (modificadores de acesso), nested classes (classes aninhadas: static nested e inner), modules (módulos)</td><td>static vs dynamic binding: como a JVM escolhe o método a chamar</td></tr>
+    <tr class="here"><td>Ponte · Ferramentas mínimas</td><td><strong>debugger</strong> (no IntelliJ: breakpoints, step into/over, ver os frames e os objects), <strong>JUnit</strong> (o essencial: <code>assertEquals</code>, <code>assertThrows</code>; a partir daqui cada exercício traz os testes do enunciado, e corres tudo com um clique), <strong>Git</strong> local (commit, log, diff); reforço da fase 1: operadores lógicos (<code>&amp;&amp;</code>, <code>||</code>, <code>!</code>) e short-circuit (avaliação em curto-circuito), <code>while</code>, <code>do-while</code>, <code>break</code> e <code>continue</code></td><td>porque é que <code>card == null || card.length() != 16</code> nunca rebenta e a ordem inversa rebenta; o dynamic dispatch a acontecer, passo a passo, no teu próprio código</td></tr>
+    <tr><td>3 · Memória e JVM</td><td>stack e heap, references (referências), pass-by-value (passagem por valor), <strong>wrapper classes e autoboxing</strong> (<code>int</code> vs <code>Integer</code>, o cache de −128 a 127, o <code>null</code> que rebenta ao virar <code>int</code>), <strong>recursion</strong> (recursão) e <code>StackOverflowError</code>, object lifecycle (ciclo de vida de objetos), garbage collector</td><td>porque é que <code>==</code> ≠ <code>equals</code>, também entre dois <code>Integer</code>; o que o GC faz; JIT</td></tr>
+    <tr><td>4 · Coleções e algoritmos</td><td>array vs <code>ArrayList</code> (com o Big-O que importa: <code>get</code> em O(1), <code>contains</code> em O(n)), generics e <code>var</code>, <code>Map</code>, <code>Set</code>, <strong>immutable collections</strong> (coleções imutáveis) e defensive copies (cópias defensivas), <code>Iterator</code> e <code>ConcurrentModificationException</code></td><td>HashMap por dentro: <code>hashCode</code>, buckets, collisions (colisões), contrato <code>equals</code>/<code>hashCode</code>; porque é que um <code>record</code> com uma <code>List</code> não é immutable</td></tr>
+    <tr><td>5 · Java moderno</td><td>exceptions (exceções) e try-with-resources (fechar a ligação à base de dados que o JDBC da fase 7 abre), <code>Optional</code>, anonymous classes (classes anónimas) e lambdas, functional interfaces (interfaces funcionais), <code>Comparable</code> e <code>Comparator</code>, Stream API, dates (datas) com <code>java.time</code>: <code>Instant</code> vs <code>LocalDateTime</code> vs <code>ZonedDateTime</code></td><td>checked vs unchecked exceptions; porque é que as Streams são lazy (preguiçosas)</td></tr>
+    <tr><td>6 · Ferramentas e testes</td><td>Git em equipa (branches, pull requests, merge vs rebase, conflitos), Maven/Gradle, <strong>dependency management</strong> (gestão de dependências: semantic versioning, transitive dependencies, conflitos de versões, <code>mvn dependency:tree</code>), logging (SLF4J + Logback), JUnit a fundo (testes parametrizados, casos limite), Mockito</td><td>o que o Maven faz entre o código e o <code>.jar</code></td></tr>
+  </tbody>
+</table>
+
+<p class="note inline"><strong>Adendas</strong> (decidido contigo em 2026-12-17). Alguns temas que estavam nas fases 4 e 5 aprendem-se melhor com o caso real à frente. Uma adenda é uma página curta (~10 min), gerada quando o projeto precisa do tema, com 2–3 perguntas de verificação; não conta como lição nem bloqueia nada, e o tema volta nos aquecimentos seguintes. Onde aparecem: <code>StringBuilder</code> (fase 8, a montar a resposta à mão no servidor HTTP), regex (fase 9, na validation), ficheiros e I/O (fase 9, no upload), fusos horários (fase 9, o limiar da Black Friday), wildcards e generic methods (fase 12, <code>Collection&lt;? extends GrantedAuthority&gt;</code>), <code>Locale</code> e formatação de moeda (fase 17, a fatura em PDF), <code>Queue</code>/<code>Deque</code> (fase 20, a fila de tarefas de um executor). Antes da entrevista simulada do Marco 1, confirma-se que nenhuma adenda prevista até à fase 12 ficou por fazer. Annotations e reflection passaram para a fase 9 e encoding para a fase 8, como lições.</p>
+
+<h2>Etapa B · Backend com Spring</h2>
+<table class="phase">
+  <thead><tr><th>Fase</th><th>Tópicos</th><th>Por baixo do capô</th></tr></thead>
+  <tbody>
+    <tr><td>7 · Bases de dados</td><td><strong>Docker para devs</strong> (imagens, containers, volumes, <code>docker compose</code> com o PostgreSQL da loja; o Testcontainers da fase 11 precisa dele), SQL (PostgreSQL): <code>SELECT</code>, <code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code>, <strong>constraints</strong> (<code>PRIMARY KEY</code>, <code>FOREIGN KEY</code>, <code>UNIQUE</code>, <code>CHECK</code>, <code>NOT NULL</code>), <code>GROUP BY</code>/<code>HAVING</code> e agregações (o relatório de vendas por mês), joins (incluindo <code>LEFT JOIN</code>), subqueries, data modeling (modelação) e normalization (normalização), indexes (índices) simples, transactions (transações) e ACID, JDBC à mão, migrations, <code>timestamptz</code> e guardar tudo em UTC</td><td>como um index (B-tree) acelera uma pesquisa; o que "atómico" garante realmente; porque é que <code>NULL = NULL</code> não é verdadeiro</td></tr>
+    <tr><td>8 · Rede e HTTP</td><td>como a internet funciona (visão geral), DNS, HTTP/1.1, headers (cabeçalhos), <strong>cookies e sessions</strong> (sessões): stateful vs stateless, HTTPS, REST, JSON, <strong>encoding</strong> (codificação de caracteres: UTF-8, bytes vs chars, o <code>charset</code> do <code>Content-Type</code>), OpenAPI, servidores web; <em>adenda: <code>StringBuilder</code></em></td><td>o caminho de um pedido do browser até ao teu código; o que o browser guarda e envia sozinho em cada pedido; porque é que o <code>€</code> vira <code>?</code> quando os bytes e o charset não batem certo</td></tr>
+    <tr><td>9 · Spring Boot</td><td><strong>annotations</strong> (anotações) e <strong>reflection</strong> (reflexão): como o Spring, o Jackson e o JUnit leem as tuas classes (e porque é que o JPA exige um constructor sem argumentos), IoC (o Hollywood principle: "não nos ligues, nós ligamos-te") e dependency injection (injeção de dependências), beans e scopes, auto-configuration, starters e o BOM do Spring Boot (porque não escreves versões), Spring MVC (e content negotiation), <strong>Jackson</strong> (serialização JSON: datas, <code>null</code>, campos desconhecidos, <code>BigDecimal</code>), file upload (multipart: a fotografia do produto), configuration, validation, error handling (tratamento de erros), AOP (um dynamic proxy à mão com <code>java.lang.reflect.Proxy</code>, depois o do Spring); o hábito de registar cada decisão do projeto num ADR (architecture decision record) curto; <em>adendas: regex, ficheiros e I/O, fusos horários</em></td><td>o que o Spring faz sozinho no arranque; servlet e servidor embutido</td></tr>
+    <tr><td>10 · Persistência com JPA</td><td>Spring Data JPA, Hibernate, entity lifecycle (ciclo de vida de entidades), relationships (relacionamentos), <strong>lazy vs eager loading</strong> (<code>FetchType</code>, <code>JOIN FETCH</code>, <code>@EntityGraph</code>), <strong>entities vs DTOs</strong> (o que sai pela API e porque não é a entity), <code>@Transactional</code>, Spring Data JDBC, mapping entity ↔ DTO com <strong>MapStruct</strong>, <strong>Lombok</strong> (e porque é que o <code>record</code> o tornou menos necessário), <strong>auditing</strong> (<code>@CreatedDate</code>, <code>@LastModifiedDate</code>) e soft delete (apagar sem apagar)</td><td>o SQL que o Hibernate gera; o problema N+1; o proxy que o Hibernate devolve numa relação lazy e porque rebenta fora da transação (<code>LazyInitializationException</code>)</td></tr>
+    <tr><td>11 · Testes a fundo</td><td>unit tests e integration tests (testes unitários e de integração), <code>@SpringBootTest</code>, test slices (<code>@WebMvcTest</code>, <code>@DataJpaTest</code>, <code>@MockitoBean</code>), MockMvc, Testcontainers, REST Assured (para reconhecer), test pyramid (pirâmide de testes), <strong>CI mínimo</strong> (GitHub Actions a correr os testes a cada push)</td><td>o que é um contexto Spring em teste e porque é lento</td></tr>
+    <tr><td>12 · Segurança</td><td>Spring Security, authentication e authorization (autenticação e autorização), <strong>authorization a fundo</strong>: roles (RBAC), atributos (ABAC) e o dono do recurso, hashing de palavras-passe (bcrypt; porque não MD5 nem SHA-256), JWT, OAuth2/OpenID (com o Keycloak como identity provider local; SAML para reconhecer), CORS e <strong>CSRF</strong> (e CSP para reconhecer), OWASP Top 10 e OWASP API Security Top 10, <strong>RGPD</strong> (o essencial para quem programa: que dados são pessoais, minimização, consentimento); <em>adenda: wildcards e generic methods</em></td><td>a filter chain (cadeia de filtros) do Spring Security; porque é que "cada cliente só vê as suas encomendas" é a falha n.º 1 das APIs (BOLA)</td></tr>
+  </tbody>
+</table>
+
+<p class="milestone">◆ MARCO 1 · JÚNIOR ◆</p>
+<p>Projeto contínuo (a loja online) completo no GitHub, com README, um ADR curto por decisão e CI a correr os testes; entrevistas técnicas júnior.</p>
+
+<h3>Projeto paralelo P1 · Money Tracker</h3>
+<p class="note inline">Um ramo paralelo, não um passo obrigatório: começa depois do Marco 1 e faz-se ao teu ritmo enquanto segues a Etapa C. Nada espera por ele.</p>
+<p>Uma API para gerir dinheiro pessoal: <strong>utilizadores</strong>, <strong>contas</strong> de cada utilizador (à ordem, poupança, cartão), <strong>categorias</strong> de despesas e rendimentos, e os <strong>movimentos</strong> que as ligam. Nada de extraordinário, mas completo: cada utilizador só vê as suas contas, o saldo nunca se perde num cêntimo, e está <strong>em produção numa VPS</strong>, com um link para mostrar nas entrevistas. É um segundo domínio, só teu, para aplicar sem guião o que as lições ensinam com a loja online.</p>
+<table class="phase">
+  <thead><tr><th>Parte</th><th>O quê</th><th>Fases que junta</th></tr></thead>
+  <tbody>
+    <tr><td>Domínio e dados</td><td>modelo de dados, migrations, entities e DTOs, <code>Money</code> com <code>BigDecimal</code></td><td>2, 5, 7, 10</td></tr>
+    <tr><td>API</td><td>endpoints REST, validation, Problem Details, pagination dos movimentos</td><td>8, 9</td></tr>
+    <tr><td>Qualidade</td><td>unit e integration tests com Testcontainers</td><td>6, 11</td></tr>
+    <tr><td>Segurança</td><td>registo e login, JWT, cada utilizador só acede ao que é seu</td><td>12</td></tr>
+    <tr><td><strong>Deploy numa VPS</strong></td><td>Linux básico (SSH, utilizadores, firewall), PostgreSQL no servidor, o <code>.jar</code> como serviço <code>systemd</code>, Nginx como reverse proxy, HTTPS com Let's Encrypt, um domínio. Opcional, quando chegares à fase 21: subir este deploy pelos degraus 2 e 3 da <a href="escada-do-deploy.html">escada do deploy</a> (as lições usam um boilerplate, não este projeto)</td><td>8 (e uma primeira visita à 22); 21 opcional</td></tr>
+  </tbody>
+</table>
+<p class="note inline">Os projetos são revalidados no fim de cada etapa: decidimos juntos o que construir para fixar o que acabaste de aprender.</p>
+
+
+<h2>Etapa C · Intermédio: design de software</h2>
+<p>Aqui o foco muda de "funciona" para "<strong>é fácil de mudar</strong>". O mesmo projeto (a loja online) é refatorado com o que aprendes.</p>
+<table class="phase">
+  <thead><tr><th>Fase</th><th>Tópicos</th><th>Por baixo do capô</th></tr></thead>
+  <tbody>
+    <tr><td>13 · Design orientado a objetos</td><td><strong>código legível</strong> (nomes, methods pequenos, comentários e Javadoc; DRY, KISS, YAGNI), SOLID, cohesion e coupling (coesão e acoplamento), composition over inheritance (composição em vez de herança), immutability (imutabilidade), Tell-Don't-Ask, Law of Demeter, command-query separation, code smells e cyclomatic complexity (complexidade ciclomática), boas práticas de <em>Effective Java</em></td><td>porque é que um código "fácil de mudar" tem dependências apontando para dentro</td></tr>
+    <tr><td>14 · Design patterns</td><td><strong>Creational:</strong> Factory, Builder (method chaining e fluent APIs), Singleton · <strong>Structural:</strong> Adapter, Decorator, Proxy, Facade · <strong>Behavioral:</strong> Strategy, Observer, Template Method, Chain of Responsibility, Command, State · <strong>Enterprise:</strong> Repository, Service Layer, DTO, Unit of Work, Identity Map</td><td>onde o próprio Spring usa cada padrão: <code>@Transactional</code> é um Proxy, <code>JdbcTemplate</code> é Template Method, o Hibernate implementa Unit of Work e Identity Map</td></tr>
+    <tr><td>15 · Arquitetura de aplicação</td><td>layered architecture (arquitetura em camadas; package by layer vs package by feature), <strong>Transaction Script vs Domain Model</strong> e o anemic domain model (modelo de domínio anémico), hexagonal architecture (ports &amp; adapters), clean architecture, modular monolith (monolito modular, com Spring Modulith), <strong>Event Storming</strong> (descobrir o domínio com o negócio), DDD tático (entities, value objects, aggregates) e estratégico (bounded contexts, context mapping, anti-corruption layer)</td><td>a dependency rule (regra de dependência): o domínio não conhece o framework, e o ArchUnit transforma essa regra num teste</td></tr>
+    <tr><td>16 · Refactoring, código legado e code review</td><td>catálogo de refactorings, refactoring com testes como safety net (rede de segurança), legacy code (código legado) sem testes, small steps (pequenos passos), strangler fig (substituir um sistema aos poucos), <strong>upgrades grandes</strong> (Spring Boot 2 → 3, <code>javax.*</code> → <code>jakarta.*</code>, Java 17 → 25), <strong>code review</strong> (dar e receber comentários num pull request), <strong>AI-assisted coding</strong> (programar com IA: rever o código que não escreveste, com os testes como rede)</td><td>como mudar a estrutura sem mudar o comportamento</td></tr>
+    <tr><td>17 · Design de APIs, integrações e jobs</td><td>resource modeling (modelação de recursos; HATEOAS para reconhecer), versioning, pagination (paginação: offset vs keyset), filtering e sorting (com queries dinâmicas), idempotency (idempotência), erros padronizados (Problem Details), operações longas (async request-reply: <code>202 Accepted</code>), HTTP clients (<code>RestClient</code> e clientes declarativos com <code>@HttpExchange</code> ou OpenFeign), timeouts e retries (Resilience4j), testes contra uma API simulada (WireMock), webhooks; <strong>SDKs de terceiros</strong> (ex.: Stripe Java): quando usar o SDK oficial e quando chamar a API com um HTTP client, configurar timeouts e retries do próprio SDK, isolá-lo atrás de uma interface tua (adapter); gerar clientes a partir de OpenAPI (OpenAPI Generator); <strong>bibliotecas partilhadas</strong> entre equipas (semver, backward compatibility, <code>@Deprecated</code> com prazo); <strong>scheduled jobs</strong> (<code>@Scheduled</code>), <strong>batch</strong> com Spring Batch (faturação mensal com a fatura em PDF enviada por email, reconciliação de pagamentos), jobs com várias instâncias (ShedLock); <em>adenda: <code>Locale</code> e formatação de moeda (<code>49,90 €</code> vs <code>€49.90</code>)</em></td><td>o que acontece quando o mesmo pedido chega duas vezes; o job de faturação que corre duas vezes quando a aplicação tem duas instâncias</td></tr>
+    <tr><td>18 · Bases de dados a fundo</td><td>composite indexes (índices compostos: ordem das colunas, leftmost prefix), covering indexes (índices de cobertura), <code>EXPLAIN</code> e <code>EXPLAIN ANALYZE</code>, execution plans (planos de execução), isolation levels (níveis de isolamento) e anomalias (dirty read, phantom…), MVCC, row locks e table locks, <code>SELECT … FOR UPDATE</code>, deadlocks na base de dados, <strong>window functions</strong> (o top 3 de produtos por categoria), Row-Level Security (isolar os dados de cada tenant na própria base de dados)</td><td>porque é que um índice <code>(cliente_id, data)</code> não serve para pesquisar só por <code>data</code>; ler um execution plan linha a linha</td></tr>
+    <tr><td>19 · Desempenho e cache</td><td>measure before optimizing (medir antes de otimizar), profiling, performance antipatterns (antipadrões de desempenho: chatty I/O, extraneous fetching, retry storm), connection pooling, in-memory cache, Redis, estratégias de cache (cache-aside, write-through, write-behind, refresh-ahead), HTTP caching, cache invalidation (invalidação de cache) e cache stampede</td><td>quando o cache mente: stale data (dados desatualizados) e invalidation</td></tr>
+    <tr><td>20 · Concorrência</td><td>threads e executors, race conditions, <code>synchronized</code>, explicit locks (<code>ReentrantLock</code>, <code>ReadWriteLock</code>), deadlocks (como surgem e como diagnosticar com thread dump), atomics e CAS, concurrent collections (coleções concorrentes), <strong>optimistic vs pessimistic locking</strong> (<code>@Version</code> vs <code>PESSIMISTIC_WRITE</code>), <code>ThreadLocal</code> e scoped values (porque é que o <code>@Transactional</code> e o contexto de segurança não passam para outra thread), <code>CompletableFuture</code> e <code>@Async</code>, virtual threads, reactive programming (programação reativa: WebFlux e Reactor), para reconhecer e saber quando usar; <em>adenda: <code>Queue</code> e <code>Deque</code></em></td><td>porque é que dois pedidos simultâneos podem corromper um saldo, e as 3 formas de impedir: lock em Java, lock na base de dados, optimistic locking com versão</td></tr>
+    <tr><td>21 · Produção: entrega e observabilidade</td><td><strong>CI/CD</strong> com um serviço boilerplate pronto (não depende dos projetos): CI vs continuous delivery vs continuous deployment; os degraus 1–3 da <a href="escada-do-deploy.html">escada do deploy</a> (VPS à mão → GitHub Actions com SSH → Docker e registry); imagens Docker para produção (multi-stage, imagens pequenas, utilizador não-root); o pipeline a fundo (etapas, artefactos, cache, o que bloqueia um merge); environments (ambientes: dev, staging, prod) e promoção da mesma imagem; <strong>deployment strategies</strong> (estratégias de deploy: recreate, rolling, blue-green); rollback; secrets no CI; Actuator, metrics (Micrometer → Prometheus → Grafana), structured logging (logs estruturados, Loki), tracing (OpenTelemetry → Jaeger), twelve-factor, on-call (escalas de prevenção), zero-downtime deploy, static analysis (análise estática: SonarQube, SpotBugs) e atualização de dependências (Dependabot, Renovate) no CI, <strong>feature flags</strong>, migrations sem downtime (expand/contract)</td><td>o que acontece num deploy; porque é que a mesma imagem passa por todos os ambientes sem ser reconstruída; porque é que uma migration torna o rollback difícil; diagnosticar um incidente a partir de logs e métricas; como lançar uma coluna nova sem parar a loja</td></tr>
+  </tbody>
+</table>
+
+<p class="milestone">◆ MARCO 2 · INTERMÉDIO ◆</p>
+<p>Entrega features de ponta a ponta com autonomia, com código que outros conseguem mudar com segurança.</p>
+
+<h3>Projeto paralelo P2 · Money Tracker v2</h3>
+<p class="note inline">Também em paralelo: depois do Marco 2, ao teu ritmo durante a Etapa D.</p>
+<p>O mesmo projeto, agora fácil de mudar, com o que a Etapa C ensinou na loja online. Proposta inicial:</p>
+<table class="phase">
+  <thead><tr><th>Parte</th><th>O quê</th><th>Fases que junta</th></tr></thead>
+  <tbody>
+    <tr><td>Design e arquitetura</td><td>refatorar para hexagonal com DDD tático (Account como aggregate), patterns onde resolvem um problema real (Strategy nas regras de orçamento, Observer nos alertas)</td><td>13–16</td></tr>
+    <tr><td>Integrações</td><td>importar extratos, idempotency na criação de movimentos, webhooks</td><td>17</td></tr>
+    <tr><td>Dados e desempenho</td><td>índices para os relatórios mensais, EXPLAIN, cache dos saldos e invalidation</td><td>18, 19</td></tr>
+    <tr><td>Concorrência</td><td>dois movimentos em simultâneo na mesma conta, com optimistic locking</td><td>20</td></tr>
+    <tr><td>Produção</td><td>Docker, CI/CD, zero-downtime deploy</td><td>21</td></tr>
+    <tr><td>Observabilidade</td><td>métricas com Micrometer → <strong>Prometheus</strong> → dashboards no <strong>Grafana</strong>; tracing com OpenTelemetry → <strong>Jaeger</strong>; logs estruturados em JSON → <strong>Loki</strong>, com o trace id em cada linha para saltar de um log para o seu trace</td><td>21</td></tr>
+  </tbody>
+</table>
+<p class="note inline">Os projetos são revalidados no fim de cada etapa: decidimos juntos o que construir para fixar o que acabaste de aprender.</p>
+
+
+<h3>Projeto paralelo P3 · Bilheteira de eventos</h3>
+<p class="note inline">Segundo projeto do Marco 2, também em paralelo com a Etapa D. Um domínio novo, escolhido pelos problemas difíceis que a loja não tem.</p>
+<p>Vender bilhetes para eventos com lugares marcados. Parece simples até mil pessoas quererem o mesmo lugar no mesmo segundo. Proposta inicial:</p>
+<table class="phase">
+  <thead><tr><th>Parte</th><th>O quê</th><th>Fases que junta</th></tr></thead>
+  <tbody>
+    <tr><td>Arquitetura</td><td><strong>modular monolith</strong> (Spring Modulith) com um módulo por bounded context (eventos, reservas, pagamentos, bilhetes, notificações), <strong>hexagonal</strong> dentro de cada módulo, módulos que falam por eventos (outbox); <strong>CQRS</strong> na disponibilidade dos lugares (muitas leituras, poucas escritas); na fase 25, extrair pagamentos para um serviço próprio</td><td>15, 23, 24, 25</td></tr>
+    <tr><td>Nunca vender o mesmo lugar duas vezes</td><td>comparar <code>SELECT … FOR UPDATE</code>, optimistic locking e uma constraint <code>UNIQUE</code>, medindo cada um sob carga</td><td>18, 20</td></tr>
+    <tr><td>Reservas temporárias</td><td>o lugar fica preso 10 minutos durante o checkout e é libertado sozinho se o pagamento não chegar (scheduled jobs, expiração)</td><td>10, 17, 20</td></tr>
+    <tr><td>Pagamentos</td><td>fornecedor de pagamentos simulado: idempotency, webhooks que chegam atrasados ou repetidos, timeouts</td><td>17</td></tr>
+    <tr><td>Picos de tráfego</td><td>abertura de vendas: cache da disponibilidade, rate limiting, fila virtual de espera</td><td>19, 25</td></tr>
+    <tr><td>Produção</td><td>testes de carga e um incidente provocado na abertura das vendas, diagnosticado só com os dashboards, os traces e os logs</td><td>21</td></tr>
+    <tr><td>Observabilidade</td><td>métricas com Micrometer → <strong>Prometheus</strong> → dashboards no <strong>Grafana</strong>; tracing com OpenTelemetry → <strong>Jaeger</strong>; logs estruturados em JSON → <strong>Loki</strong>, com o trace id em cada linha para saltar de um log para o seu trace</td><td>21</td></tr>
+  </tbody>
+</table>
+
+<h2>Etapa D · Sénior: sistemas e pessoas</h2>
+<table class="phase">
+  <thead><tr><th>Fase</th><th>Tópicos</th><th>Por baixo do capô</th></tr></thead>
+  <tbody>
+    <tr><td>22 · Redes a fundo</td><td>modelo TCP/IP em camadas, IP e routing (roteamento), TCP (handshake, flow control e congestion control, keep-alive) vs UDP, DNS (resolution, records, TTL), TLS 1.3 (handshake, certificates e PKI, mTLS), HTTP/1.1 vs HTTP/2 (multiplexing) vs HTTP/3 (QUIC sobre UDP), reverse proxies (proxies reversos) e load balancers (L4 vs L7, algoritmos de balanceamento, Nginx), CDNs</td><td>o que acontece, pacote a pacote, entre escrever um URL e o teu controller receber o pedido; porque é que o HTTP/3 trocou TCP por UDP</td></tr>
+    <tr><td>23 · Arquitetura de sistemas</td><td>architecture styles (modular monolith, microservices, event-driven, microkernel, serverless), architecture characteristics (scalability, availability…), <strong>escalar</strong> na vertical vs na horizontal (o que tem de ser stateless: sessões, ficheiros, jobs), service granularity, fitness functions, documentar a arquitetura (C4 model), <strong>multi-tenancy</strong> (coluna <code>tenant_id</code> vs schema vs base de dados por tenant)</td><td>"tudo é um trade-off": como escolher um estilo pelas características que o negócio exige</td></tr>
+    <tr><td>24 · Sistemas distribuídos: mensagens e consistência</td><td>messaging (Kafka, RabbitMQ; competing consumers), eventual consistency (consistência eventual), outbox (por polling ou por CDC com Debezium), sagas (choreography vs orchestration; motores de workflow como o Temporal, para reconhecer), idempotent consumers (consumidores idempotentes), backpressure, <strong>event sourcing</strong>, <strong>CQRS</strong></td><td>o que muda quando a rede falha a meio de uma operação; porque é que "exactly-once" não vem de graça</td></tr>
+    <tr><td>25 · Microsserviços na prática</td><td><em>O código de cada serviço é gerado com IA: já sabes construir um serviço de raiz (os projetos P1 a P3 provaram-no), por isso o foco sai do código e passa para a montagem e para as tecnologias que ela implica.</em> Do bounded context ao serviço (strangler fig); comunicação entre serviços; <strong>API Gateway</strong> (Spring Cloud Gateway) e BFF (backend for frontend); service discovery (Eureka, Consul ou o DNS do Kubernetes) e configuração centralizada; resilience (resiliência, com Resilience4j: circuit breaker, retries com backoff, bulkhead, rate limiting, graceful degradation); database per service; distributed tracing entre serviços; <strong>contract testing</strong> (Pact, Spring Cloud Contract)</td><td>porque é que uma chamada síncrona entre serviços é uma dependência de disponibilidade: se um cai, quantos caem com ele</td></tr>
+    <tr><td>26 · Kubernetes e service mesh</td><td>containers em produção; <strong>Kubernetes</strong>: pods, deployments, services, ingress, probes (liveness, readiness, startup), ConfigMaps e Secrets, resource requests e limits, autoscaling (HPA), rolling updates, <strong>graceful shutdown</strong> (SIGTERM, os pedidos a meio, <code>preStop</code>); <strong>Helm</strong> (e Kustomize); <strong>GitOps</strong> com Argo CD: deploy push vs pull, degrau 5 da <a href="escada-do-deploy.html">escada do deploy</a>; <strong>service mesh</strong> (Istio: sidecars, mTLS, traffic splitting, canary releases, observabilidade)</td><td>o reconciliation loop: o que o Kubernetes faz quando um pod morre; porque é que um rolling update sem graceful shutdown perde pedidos; como o proxy da mesh intercepta o tráfego sem o teu código saber</td></tr>
+    <tr><td>27 · Cloud (AWS) e Infrastructure as Code</td><td>regions e availability zones, IAM (least privilege), VPC e subnets, EC2, RDS, S3, ECS e EKS, load balancers da AWS (ALB/NLB), custos; <strong>serverless</strong>: AWS Lambda com Java (cold start, SnapStart) e quando compensa; <strong>AWS SDK for Java 2.x</strong> (default credentials provider chain, S3 a partir do código da loja, presigned URLs para upload e download, testes locais com LocalStack); degrau 4 da <a href="escada-do-deploy.html">escada do deploy</a>: ECR + ECS Fargate, GitHub Actions → AWS com OIDC (sem chaves AWS permanentes no CI); <strong>Terraform</strong> (state, modules, plan/apply); o AWS Well-Architected Framework</td><td>o que é realmente "a cloud": computadores de outra empresa atrás de APIs; porque é que a infraestrutura escrita em código se revê e versiona como o resto</td></tr>
+    <tr><td>28 · Dados distribuídos e NoSQL</td><td>replication (replicação: leader/follower, replication lag), partitioning e <strong>sharding</strong> (shard key, consistent hashing, rebalancing), CAP e PACELC, <strong>NoSQL</strong> (document: MongoDB; key-value; wide-column: Cassandra; graph), <strong>Elasticsearch</strong> (inverted index, analyzers, relevance), polyglot persistence (persistência poliglota); <strong>OLTP vs OLAP</strong>: os relatórios do negócio fora da base de dados da loja (materialized views, réplicas de leitura, data warehouse, ETL); <strong>tempo e relógios</strong> (physical vs logical clocks, Lamport), <strong>consensus</strong> (consenso: Raft, leader election), <strong>distributed locks</strong> e fencing tokens</td><td>porque é que um relatório pesado deixa o checkout lento; porque é que um inverted index (índice invertido) encontra "sapatos vermelhos" em milissegundos; o que acontece a uma query que atravessa shards; manter o índice de pesquisa em sincronia com a base de dados; porque é que dois servidores não concordam sobre que horas são, e porque é que um lock distribuído sem fencing token não protege nada</td></tr>
+    <tr><td>29 · Fiabilidade (SRE) e segurança de sistemas</td><td>SLI, SLO e error budgets; alerting (alertas que valem a pena acordar alguém); load testing (k6, Gatling); capacity planning; chaos engineering; incident response; <strong>backups e disaster recovery</strong> (RPO, RTO, point-in-time recovery, multi-region); <strong>segurança de sistemas</strong>: threat modeling, secrets management, zero trust, supply chain (dependências e imagens; SBOM; o caso Log4Shell); <strong>RGPD a fundo</strong>: prazos de retenção, direito ao esquecimento (apagar alguém de backups e eventos), pseudonymization (pseudonimização), encriptação de dados sensíveis, audit logs</td><td>"100% de disponibilidade" é o objetivo errado: o error budget decide quando se lança mais rápido e quando se trava</td></tr>
+    <tr><td>30 · JVM e concorrência a fundo</td><td>Java Memory Model, <code>volatile</code>, happens-before, lock-free algorithms, GC tuning, profiling em produção (JFR e JDK Mission Control), structured concurrency, <strong>arranque rápido</strong> (GraalVM native image vs o AOT cache do JDK, do Project Leyden; Quarkus e Micronaut para reconhecer)</td><td>como a JVM reordena instruções e porque é que isso importa; o que se ganha e o que se perde ao compilar para nativo</td></tr>
+    <tr><td>31 · Comunicação para além do REST</td><td>gRPC e Protocol Buffers, <strong>GraphQL</strong> (schema, resolvers, Spring for GraphQL), polling e long polling, <strong>WebSockets</strong> e Server-Sent Events (STOMP, ligações persistentes atrás de um load balancer)</td><td>o upgrade de HTTP para WebSocket; o N+1 que volta nos resolvers do GraphQL (e o DataLoader); quando REST continua a ser a melhor escolha</td></tr>
+    <tr><td>32 · IA no backend</td><td>Spring AI; chamar APIs de LLMs; structured output; tool calling; <strong>RAG</strong> (embeddings, vector store com pgvector); avaliar respostas; custos e latência; segurança (prompt injection); <strong>MCP</strong> (Model Context Protocol): expor a API da loja a agentes de IA</td><td>um LLM é uma dependência externa lenta, cara e não determinística: timeouts, retries, cache e testes, como em qualquer integração</td></tr>
+    <tr><td>33 · System design</td><td>o método de uma entrevista de system design (requisitos, estimativas back-of-the-envelope, desenho de alto nível, aprofundar, trade-offs); casos clássicos aplicados ao negócio: encurtador de URLs, feed, pesquisa de produtos, pagamentos, notificações, rate limiter</td><td>juntar redes, dados, cache e mensagens num só desenho, e defendê-lo em 45 minutos</td></tr>
+    <tr><td>34 · Liderança técnica</td><td>architecture decisions (ADRs, RFCs, diagramas C4), code review como líder (padrões e cultura da equipa), estimation e planning, postmortems, mentoring, entrevistas técnicas, ligar decisões técnicas ao negócio</td><td>não existe solução certa, existe a adequada ao contexto, e saber explicar porquê</td></tr>
+  </tbody>
+</table>
+
+<p class="milestone">◆ MARCO 3 · SÉNIOR ◆</p>
+<p>Resolve problemas ambíguos, desenha sistemas, e faz a equipa inteira entregar melhor.</p>
+
+<h2>Projetos finais</h2>
+<p>Depois do Marco 3, dois projetos que aplicam tudo. Não ensinam temas novos: provam, de ponta a ponta, que consegues desenhar, construir e operar um sistema sénior. Proposta inicial; o detalhe decide-se no fim da Etapa D.</p>
+<table class="phase">
+  <thead><tr><th>Projeto</th><th>O quê</th><th>Fases que junta</th></tr></thead>
+  <tbody>
+    <tr><td>Final 1 · A loja online em escala</td><td>o projeto contínuo levado ao fim: partido em microsserviços (gerados com IA, o trabalho está na montagem), Kafka entre serviços, API Gateway, Kubernetes na AWS com Terraform, load balancers, SLOs, observabilidade completa e um teste de carga da Black Friday</td><td>22–29</td></tr>
+    <tr><td>Final 2 · Um sistema desenhado por ti</td><td>um domínio novo, a partir de um problema ambíguo: começa num documento de system design e em ADRs, escolhe e justifica a arquitetura (que pode não ser microsserviços), e usa o que o problema pedir: pesquisa com Elasticsearch, tempo real com WebSockets, GraphQL, sharding</td><td>todas</td></tr>
+  </tbody>
+</table>
+<p class="note inline">Os projetos são revalidados no fim de cada etapa: decidimos juntos o que construir para fixar o que acabaste de aprender.</p>
+
+<h3>Depois do sénior</h3>
+<p>Staff engineer não é "sénior com mais matéria": é âmbito. Influenciar várias equipas, definir estratégia técnica, resolver problemas que ninguém te atribuiu. Aprende-se sobretudo com anos de prática. Quando lá estiveres perto, revemos a missão. Para ler entretanto: <a href="https://staffeng.com/">StaffEng</a>, Will Larson, e <em>The Staff Engineer's Path</em>, Tanya Reilly (O'Reilly).</p>
+
+<h2>Fontes que sustentam este mapa</h2>
+<ul>
+  <li><a href="https://roadmap.sh/backend">roadmap.sh: Backend</a>, <a href="https://roadmap.sh/java">Java</a> e <a href="https://roadmap.sh/spring-boot">Spring Boot</a> (<a href="https://github.com/nilbuild/developer-roadmap">dados</a>): tópicos técnicos, selecionados e reordenados para esta missão.</li>
+  <li><a href="https://dropbox.github.io/dbx-career-framework/">Dropbox Engineering Career Framework</a>: o que distingue cada nível.</li>
+  <li><em>Effective Java</em>, 3ª ed., Joshua Bloch (<a href="https://www.oreilly.com/library/view/effective-java-3rd/9780134686097/">O'Reilly</a>): fases 2–5 e 13.</li>
+  <li><a href="https://refactoring.guru/design-patterns/catalog">Refactoring.Guru: catálogo de design patterns</a> (<a href="https://github.com/RefactoringGuru/design-patterns-java">exemplos em Java</a>): fase 14.</li>
+  <li><a href="https://martinfowler.com/eaaCatalog/">Martin Fowler: Patterns of Enterprise Application Architecture</a>: padrões enterprise, fase 14.</li>
+  <li><a href="https://alistaircockburn.com/Articles/Hexagonal-Architecture">Alistair Cockburn: Hexagonal Architecture</a> e <a href="https://domainlanguage.com/wp-content/uploads/2016/05/DDD_Reference_2015-03.pdf">Eric Evans: DDD Reference</a>: fase 15.</li>
+  <li><a href="https://www.postgresql.org/docs/current/explicit-locking.html">PostgreSQL: Explicit Locking</a>, <a href="https://www.postgresql.org/docs/current/transaction-iso.html">Transaction Isolation</a> e <a href="https://use-the-index-luke.com/sql/where-clause/the-equals-operator/concatenated-keys">Use The Index, Luke (índices compostos)</a>: fase 18.</li>
+  <li><a href="https://prometheus.io/docs/introduction/overview/">Prometheus</a>, <a href="https://grafana.com/docs/grafana/latest/">Grafana</a>, <a href="https://grafana.com/docs/loki/latest/">Loki</a>, <a href="https://www.jaegertracing.io/docs/">Jaeger</a> e <a href="https://opentelemetry.io/docs/what-is-opentelemetry/">OpenTelemetry</a>: fase 21 e projetos.</li>
+  <li><a href="https://docs.hibernate.org/orm/5.2/userguide/html_single/chapters/locking/Locking.html">Hibernate: Locking</a> (otimista com <code>@Version</code>, pessimista com <code>LockModeType</code>): fase 20.</li>
+  <li><a href="https://hpbn.co/"><em>High Performance Browser Networking</em></a>, Ilya Grigorik (gratuito online; TCP, TLS, HTTP/2) e <a href="https://www.rfc-editor.org/rfc/rfc9114">RFC 9114: HTTP/3</a>: fase 22.</li>
+  <li><em>Fundamentals of Software Architecture</em>, 2ª ed. (2025), Richards &amp; Ford (<a href="https://www.oreilly.com/library/view/fundamentals-of-software/9781098175504/">O'Reilly</a>): fase 23.</li>
+  <li><em>Designing Data-Intensive Applications</em>, 2ª ed. (2026), Kleppmann &amp; Riccomini (<a href="https://martin.kleppmann.com/2026/03/24/designing-data-intensive-applications-2e.html">anúncio</a>): fases 7, 18, 24 e 28.</li>
+  <li><a href="https://microservices.io/patterns/apigateway.html">microservices.io: API Gateway</a>, Chris Richardson: fase 25.</li>
+  <li><a href="https://kubernetes.io/docs/concepts/">Kubernetes: Concepts</a> e <a href="https://istio.io/latest/docs/overview/what-is-istio/">Istio: What is Istio?</a>: fase 26.</li>
+  <li><a href="https://docs.aws.amazon.com/wellarchitected/latest/framework/welcome.html">AWS Well-Architected Framework</a> e <a href="https://developer.hashicorp.com/terraform/docs">Terraform</a>: fase 27.</li>
+  <li>Martin Fowler: <a href="https://martinfowler.com/eaaDev/EventSourcing.html">Event Sourcing</a> e <a href="https://martinfowler.com/bliki/CQRS.html">CQRS</a>: fase 24.</li>
+  <li><a href="https://www.mongodb.com/docs/manual/core/data-modeling-introduction/">MongoDB: Data Modeling</a> e <a href="https://www.elastic.co/guide/en/elasticsearch/reference/current/index.html">Elasticsearch Reference</a>: fase 28.</li>
+  <li><a href="https://sre.google/books/">Google: livros de SRE</a> (gratuitos online; SLOs, error budgets, alerting): fase 29.</li>
+  <li><a href="https://graphql.org/learn/">GraphQL: Learn</a>, <a href="https://spring.io/projects/spring-graphql">Spring for GraphQL</a> e <a href="https://www.rfc-editor.org/rfc/rfc6455">RFC 6455: WebSocket</a>: fase 31.</li>
+  <li><a href="https://github.com/donnemartin/system-design-primer">The System Design Primer</a>: fase 33.</li>
+  <li><a href="https://eur-lex.europa.eu/eli/reg/2016/679/oj">RGPD (Regulamento 2016/679)</a> e <a href="https://www.cnpd.pt/">CNPD</a>: fases 12 e 29.</li>
+  <li><a href="https://spring.io/projects/spring-batch">Spring Batch</a>: fase 17.</li>
+  <li><a href="https://semver.org/">Semantic Versioning</a> e <a href="https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html">Maven: Dependency Mechanism</a>: fases 6 e 17.</li>
+  <li><a href="https://docs.spring.io/spring-boot/appendix/dependency-versions/index.html">Spring Boot: Dependency Versions</a> (o BOM): fase 9; <a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-3.0-Migration-Guide">Spring Boot 3.0 Migration Guide</a>: fase 16.</li>
+  <li><a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/package-summary.html"><code>java.time</code></a>: fase 5 e adendas das fases 9 e 17.</li>
+  <li><a href="https://github.com/FasterXML/jackson-docs">Jackson</a>: fase 9; <a href="https://mapstruct.org/">MapStruct</a>, <a href="https://projectlombok.org/">Lombok</a> e <a href="https://docs.spring.io/spring-data/jpa/reference/auditing.html">Spring Data JPA: Auditing</a>: fase 10.</li>
+  <li><a href="https://openapi-generator.tech/">OpenAPI Generator</a>: fase 17.</li>
+  <li><a href="https://www.postgresql.org/docs/current/ddl-rowsecurity.html">PostgreSQL: Row Security Policies</a>: fases 18 e 23.</li>
+  <li><a href="https://projectreactor.io/docs">Project Reactor</a>: fase 20.</li>
+  <li>Martin Fowler: <a href="https://martinfowler.com/articles/feature-toggles.html">Feature Toggles</a>: fase 21.</li>
+  <li><a href="https://continuousdelivery.com/"><em>Continuous Delivery</em></a>, Jez Humble &amp; David Farley; <a href="https://docs.github.com/en/actions">GitHub Actions</a>; Martin Fowler: <a href="https://martinfowler.com/bliki/BlueGreenDeployment.html">Blue-Green Deployment</a> e <a href="https://martinfowler.com/bliki/CanaryRelease.html">Canary Release</a>: fase 21.</li>
+  <li><a href="https://helm.sh/docs/">Helm</a>, <a href="https://kustomize.io/">Kustomize</a>, <a href="https://argo-cd.readthedocs.io/en/stable/">Argo CD</a> e <a href="https://opengitops.dev/">OpenGitOps</a> (os princípios do GitOps): fase 26.</li>
+  <li><a href="https://docs.aws.amazon.com/AmazonECS/latest/developerguide/AWS_Fargate.html">AWS Fargate</a> e <a href="https://docs.github.com/en/actions/security-for-github-actions/security-hardening-your-deployments/configuring-openid-connect-in-amazon-web-services">GitHub Actions: OIDC na AWS</a>: fase 27.</li>
+  <li><a href="https://docs.pact.io/">Pact</a>: fase 25.</li>
+  <li><a href="https://raft.github.io/">Raft</a> e Martin Kleppmann: <a href="https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html">How to do distributed locking</a>: fase 28.</li>
+  <li><a href="https://docs.spring.io/spring-ai/reference/">Spring AI</a>: fase 32.</li>
+  <li><a href="https://www.jetbrains.com/help/idea/debugging-code.html">IntelliJ IDEA: Debug code</a>, <a href="https://docs.junit.org/current/user-guide/">JUnit User Guide</a> e <a href="https://git-scm.com/book/en/v2"><em>Pro Git</em></a> (gratuito): ponte das ferramentas mínimas e fase 6.</li>
+  <li>JLS: <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.23">§15.23–15.24</a> (<code>&amp;&amp;</code> e <code>||</code>), <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.12">§14.12</a> (<code>while</code>) e <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.7">§5.1.7</a> (boxing e o cache de −128 a 127): ponte e fase 3.</li>
+  <li>dev.java: <a href="https://dev.java/learn/annotations/">Annotations</a> e <a href="https://dev.java/learn/reflection/">Reflection</a>; Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Proxy.html"><code>Proxy</code></a>; <a href="https://openjdk.org/jeps/400">JEP 400: UTF-8 by Default</a>: fases 8 e 9.</li>
+  <li>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/java/generics/wildcards.html">Wildcards</a> e <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/nested.html">Nested Classes</a>; Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html#unmodifiable"><code>List</code> (unmodifiable lists)</a>: fases 2 e 4, e adenda da fase 12.</li>
+  <li>PostgreSQL: <a href="https://www.postgresql.org/docs/current/tutorial.html">Tutorial</a>, <a href="https://www.postgresql.org/docs/current/ddl-constraints.html">Constraints</a>, <a href="https://www.postgresql.org/docs/current/tutorial-agg.html">Aggregate Functions</a> e <a href="https://www.postgresql.org/docs/current/tutorial-window.html">Window Functions</a>: fases 7 e 18.</li>
+  <li><a href="https://docs.docker.com/get-started/">Docker: Get started</a>, <a href="https://docs.docker.com/compose/">Docker Compose</a> e <a href="https://java.testcontainers.org/">Testcontainers for Java</a>: fases 7, 11 e 21.</li>
+  <li><a href="https://www.rfc-editor.org/rfc/rfc6265">RFC 6265: HTTP State Management Mechanism</a> (cookies): fase 8; <a href="https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html">OWASP: CSRF Prevention Cheat Sheet</a>, <a href="https://owasp.org/API-Security/">OWASP API Security Top 10</a> e <a href="https://www.keycloak.org/">Keycloak</a>: fase 12.</li>
+  <li>Michael Nygard: <a href="https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions">Documenting Architecture Decisions</a> (o artigo que deu origem aos ADRs): fases 9 e 34; <a href="https://c4model.com/">C4 model</a>: fases 23 e 34.</li>
+  <li>Spring Boot: <a href="https://docs.spring.io/spring-boot/reference/testing/spring-boot-applications.html">Testing Spring Boot Applications</a> (test slices, <code>@MockitoBean</code>): fase 11.</li>
+  <li>Martin Fowler: <a href="https://martinfowler.com/eaaCatalog/transactionScript.html">Transaction Script</a>, <a href="https://martinfowler.com/bliki/AnemicDomainModel.html">Anemic Domain Model</a> e <a href="https://martinfowler.com/bliki/StranglerFigApplication.html">Strangler Fig</a>; <a href="https://www.eventstorming.com/">EventStorming</a>, Alberto Brandolini; <a href="https://spring.io/projects/spring-modulith">Spring Modulith</a> e <a href="https://www.archunit.org/">ArchUnit</a>: fases 15, 16 e 25.</li>
+  <li>Spring Framework: <a href="https://docs.spring.io/spring-framework/reference/integration/rest-clients.html">REST Clients</a> (<code>RestClient</code>, <code>@HttpExchange</code>); <a href="https://resilience4j.readme.io/">Resilience4j</a>; <a href="https://wiremock.org/">WireMock</a>: fases 17 e 25.</li>
+  <li>Azure Architecture Center: <a href="https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside">Cache-Aside</a> e o resto do catálogo de cloud design patterns: fases 19 e 23–25.</li>
+  <li>Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ThreadLocal.html"><code>ThreadLocal</code></a> e <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/CompletableFuture.html"><code>CompletableFuture</code></a>; <a href="https://openjdk.org/jeps/506">JEP 506: Scoped Values</a> (definitivo no JDK 25): fase 20.</li>
+  <li><a href="https://debezium.io/documentation/">Debezium</a> (CDC) e <a href="https://docs.temporal.io/">Temporal</a> (workflows duradouros): fase 24.</li>
+  <li>Spring Boot: <a href="https://docs.spring.io/spring-boot/reference/web/graceful-shutdown.html">Graceful Shutdown</a>: fase 26.</li>
+  <li>AWS Lambda: <a href="https://docs.aws.amazon.com/lambda/latest/dg/lambda-java.html">Java</a> e <a href="https://docs.aws.amazon.com/lambda/latest/dg/snapstart.html">SnapStart</a>: fase 27.</li>
+  <li>PostgreSQL: <a href="https://www.postgresql.org/docs/current/rules-materializedviews.html">Materialized Views</a>: fase 28; <a href="https://www.postgresql.org/docs/current/continuous-archiving.html">Continuous Archiving and Point-in-Time Recovery</a> e AWS: <a href="https://docs.aws.amazon.com/whitepapers/latest/disaster-recovery-workloads-on-aws/disaster-recovery-workloads-on-aws.html">Disaster Recovery of Workloads on AWS</a>: fase 29.</li>
+  <li><a href="https://openjdk.org/jeps/328">JEP 328: Flight Recorder</a>, <a href="https://www.graalvm.org/latest/reference-manual/native-image/">GraalVM Native Image</a>, <a href="https://openjdk.org/projects/leyden/">Project Leyden</a> e <a href="https://openjdk.org/jeps/483">JEP 483</a> (o AOT cache, JDK 24): fase 30.</li>
+  <li><a href="https://modelcontextprotocol.io/">Model Context Protocol</a> e <a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-overview.html">Spring AI: MCP</a>: fase 32.</li>
+  <li><a href="https://www.industrialempathy.com/posts/design-docs-at-google/">Design Docs at Google</a>, Malte Ubl: o design doc do Marco 2; <a href="https://capd.mit.edu/resources/the-star-method-for-behavioral-interviews/">MIT CAPD: o método STAR</a>: a parte comportamental das entrevistas dos Marcos 2 e 3.</li>
+  <li><a href="https://staffeng.com/">StaffEng</a>, Will Larson: fase 34 e além.</li>
+</ul>
+
+<footer class="lesson">
+  <nav>
+    <a href="../lessons/0001-primeiro-programa-tipado.html">← Lição 1</a>
+    <a href="progresso.html">Onde estou: progresso →</a>
+    <a href="java-basico.html">Referência: Java básico →</a>
+    <a href="escada-do-deploy.html">Referência: escada do deploy →</a>
+    <a href="ferramentas.html">Referência: ferramentas →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

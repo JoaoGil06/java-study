@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 17 · Debugger: parar o programa e ver lá dentro</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 17 · ~45 min · Ponte: ferramentas mínimas · 1 de 4</p>
+  <h1>Debugger: parar o programa e ver lá dentro</h1>
+  <p class="subtitle">No fim, sabes caçar um bug sem acrescentar um único <code>println</code>: parar o programa numa linha, ver os valores e a call stack, avançar uma linha de cada vez
+  e ver, ao vivo, qual dos methods a JVM escolheu. É a primeira ferramenta da ponte entre a fase 2 e a fase 3. Quando chegares ao Spring (fase 9), muitos dos methods que vão correr
+  não foste tu que os escreveste, e o debugger vai ser a forma mais rápida de perceber o que o framework faz com o teu código.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Um static não tem override. A JVM só decide duas coisas: que override corre e o que depende de valores. Tudo o resto é do javac, que grava invokestatic Notification.channel pelo tipo declarado. O object nem chega a ser usado. Era a pergunta 8 do teste da fase 2, aqui com outras classes.">
+  <p class="q">1. <code>Notification</code> e <code>SmsNotification extends Notification</code> têm, cada uma, <code>static String channel()</code>, que devolvem <code>"generic"</code> e <code>"sms"</code>. Com <code>Notification n = new SmsNotification();</code>, o que devolve <code>n.channel()</code>?</p>
+  <div class="opts">
+    <button>"generic": o static é escolhido pelo tipo declarado</button>
+    <button>"sms": a JVM escolhe pela class do object real</button>
+    <button>Não compila: um static não se chama numa variável</button>
+    <button>Lança exception: há dois channel() com a mesma assinatura</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Cada chamada empilha um frame com os parâmetros e as variáveis locais, e o return retira-o (Lição 5). O object vive no heap e continua lá enquanto alguém tiver uma reference para ele (Lição 6). Hoje vês isto ao vivo, no separador Frames do debugger.">
+  <p class="q">2. O <code>subtotal()</code> do <code>Cart</code> cria uma variável local <code>sum</code> (um <code>BigDecimal</code>) e faz <code>return sum;</code>. O <code>checkout</code> guarda o resultado numa variável. O que acontece no <code>return</code>?</p>
+  <div class="opts">
+    <button>Sai o frame; o BigDecimal fica no heap, apontado pelo checkout</button>
+    <button>Saem os dois: o frame e o BigDecimal desaparecem no return</button>
+    <button>Fica tudo: o frame só sai quando o programa acabar</button>
+    <button>O BigDecimal é copiado inteiro para dentro do frame do checkout</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Chamar um method numa reference null lança NullPointerException ao correr. O javac não sabe que o valor vai ser null, porque um null é um valor e não um tipo. Foi o caso escondido que falhou no teste da fase 2: o contrato pedia IllegalArgumentException. Vais voltar a encontrá-lo na lição do JUnit.">
+  <p class="q">3. O compact constructor do teu <code>Parcel</code> começa por <code>weightKg = weightKg.setScale(3, RoundingMode.HALF_UP);</code>, antes de qualquer <code>if</code>. O que dá <code>new Parcel("P-1", null)</code>?</p>
+  <div class="opts">
+    <button>NullPointerException, lançada pelo setScale, antes dos teus if</button>
+    <button>IllegalArgumentException com a mensagem Weight must be positive</button>
+    <button>Nada: o Parcel é criado com o peso a null, sem erro</button>
+    <button>Não compila: o javac não deixa passar null num BigDecimal</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Compila: o final só proíbe total = ... (a variável não pode apontar para outro object). E o BigDecimal é immutable: o add não muda o object, devolve um novo, que aqui ninguém guardou. São duas ideias diferentes na mesma linha (Lições 2 e 11, e a 1.ª explicação do teste da fase 2).">
+  <p class="q">4. <code>final BigDecimal total = new BigDecimal("10.00");</code> e, na linha seguinte, <code>total.add(new BigDecimal("5.00"));</code>. Quanto vale <code>total</code> depois disto?</p>
+  <div class="opts">
+    <button>10.00: o add devolve um BigDecimal novo, que se perdeu</button>
+    <button>15.00: o final só impede que total aponte para outro</button>
+    <button>Não compila: o total é final e o add tenta mudá-lo</button>
+    <button>Lança exception ao correr, porque o total é final</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: um ticket do apoio ao cliente</h2>
+<p>A Rita comprou na loja através de um marketplace, e o marketplace mandou a encomenda dela assim, uma linha por produto (<code>SKU;quantidade;preço unitário</code>):</p>
+<pre><code class="language-java">String[] marketplaceOrder = {
+    "MUG;2;7.50",
+    "TSHIRT;1;19.90",
+    "SOCKS;3;4,50",
+    "CAP;1;12.00",
+    "mug;1;7.50"
+};</code></pre>
+<p>E o recibo que a loja gerou foi este:</p>
+<pre class="out"><code>MUG x2 = 15.00
+TSHIRT x1 = 19.90
+CAP x1 = 12.00
+MUG x1 = 7.50
+Subtotal: 54.40
+Promo BLACK20: -0.00
+Total: 54.40</code></pre>
+<p>
+A Rita escreveu ao apoio ao cliente. As canecas aparecem em duas linhas, e por isso o desconto de pack (3 unidades do mesmo produto) não entrou. O código <code>BLACK20</code> não
+descontou nada. E as meias desapareceram do recibo, sem nenhum erro na consola. Até hoje, para ver o que se passava lá dentro, acrescentavas <code>IO.println</code>: mudar o código,
+correr, ler, apagar, repetir. Hoje vais encontrar os três bugs sem mudar uma linha antes de saberes onde está o problema. O código está em <code>exercicios\0017\</code> e o exercício
+está no fim da lição. Primeiro, a ferramenta.
+</p>
+
+<h2>1 · O que é um debugger, e o que faz por baixo</h2>
+<p>
+A documentação do IntelliJ define-o assim: "The purpose of the debugger is to interfere with the program execution and provide you with the information on what's happening under
+the hood", e "During a debugging session, you launch your program with the debugger attached to it" (<a href="https://www.jetbrains.com/help/idea/debugging-code.html">IntelliJ IDEA:
+Debug code</a>). Um programa parado pelo debugger diz-se <strong>suspended</strong> (suspenso).
+</p>
+<p>
+Como é que um programa à parte, o IntelliJ, consegue parar a JVM onde corre o teu <code>Main</code>? Não é magia do IntelliJ: está na própria plataforma Java. A
+<strong>JPDA</strong> (Java Platform Debugger Architecture) "consists of three layers" (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/jpda/architecture.html">JPDA
+Architecture</a>):
+</p>
+<ul>
+  <li><strong>JVM TI</strong> (Java VM Tool Interface): "Defines the debugging services a VM provides." É implementada pela própria JVM.</li>
+  <li><strong>JDWP</strong> (Java Debug Wire Protocol): "Defines the communication between debuggee and debugger processes." É o protocolo que passa por um socket entre os dois processos.</li>
+  <li><strong>JDI</strong> (Java Debug Interface): uma API Java "which tool developers can easily use to write remote debugger applications". O IntelliJ é um cliente da JDI.</li>
+</ul>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  I["IntelliJ<br/>(cliente JDI)"] <-->|"JDWP<br/>(socket)"| A
+  subgraph P["processo java (debuggee)"]
+    A["agent jdwp"] <-->|"JVM TI"| V["JVM a correr<br/>o teu Main"]
+  end
+  classDef ide fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef jvm fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class I ide
+  class A,V jvm
+</pre>
+<figcaption>O <strong>debuggee</strong> (o programa a ser depurado) é a tua JVM com um agent carregado. O IntelliJ liga-se a esse agent e pede-lhe coisas: "pára na linha 14", "dá-me as variáveis deste frame", "avança uma linha".</figcaption>
+</figure>
+
+<p>
+O agent carrega-se com uma opção do comando <code>java</code>, <code>-agentlib:jdwp=...</code>. As opções mais usadas
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/jpda/conninv.html">Connection and Invocation Details</a>): <code>transport=dt_socket</code> (falar por um socket);
+<code>server=y</code> (a JVM fica à escuta, e o debugger liga-se a ela); <code>address=5005</code> (a porta); e <code>suspend</code>, que por omissão é <code>y</code>: a JVM pára
+antes de carregar a main class e espera que um debugger se ligue. Quando carregas <em>Debug</em>, o IntelliJ arranca o teu programa com uma opção destas: a 1.ª linha da consola de Debug é o comando <code>java</code> que ele correu, e lá dentro encontras o <code>-agentlib:jdwp=...</code> (confirma no teu e diz-me o que viste). Na fase 21, quando a loja
+estiver num contentor Docker, vais ligar o IntelliJ a uma JVM que corre noutro sítio pelo mesmo mecanismo: é o <em>remote debug</em>
+(<a href="https://www.jetbrains.com/help/idea/tutorial-remote-debug.html">tutorial da JetBrains</a>, com <code>address=*:5005</code>).
+</p>
+
+<details>
+<summary>Experiência opcional (~5 min): fazer debug sem IntelliJ, só com o JDK</summary>
+<p>O JDK traz um debugger de linha de comandos, o <code>jdb</code> (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/jdb.html">manual</a>), que também é um cliente
+JDI. Com dois terminais PowerShell em <code>exercicios\0017</code>. No primeiro (as aspas são necessárias por causa das vírgulas):</p>
+<pre class="wide"><code>javac -g -d out *.java
+java "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005" -cp out Main</code></pre>
+<p>Aparece <code>Listening for transport dt_socket at address: 5005</code> e o programa fica parado, à espera. No segundo terminal:</p>
+<pre class="wide"><code>jdb -connect "com.sun.jdi.SocketAttach:hostname=localhost,port=5005"</code></pre>
+<p>Depois escreve, um de cada vez: <code>stop at Checkout:14</code>, <code>run</code>, <code>where</code>, <code>locals</code>, <code>print promo</code>, <code>cont</code>. Eu corri isto no JDK
+25.0.4 e o <code>where</code> e o <code>locals</code> deram:</p>
+<pre class="out wide"><code>Breakpoint hit: "thread=main", Checkout.printReceipt(), line=14 bci=54
+
+main[1]   [1] Checkout.printReceipt (Checkout.java:14)
+  [2] Main.main (Main.java:10)
+main[1] Method arguments:
+cart = instance of Cart(id=723)
+promoCode = "BLACK20"
+promo = instance of PercentOff(id=725)
+Local variables:
+subtotal = instance of java.math.BigDecimal(id=726)</code></pre>
+<p>Repara em três coisas. O <code>where</code> é a call stack. O parâmetro <code>promo</code> está declarado <code>DiscountPolicy</code>, mas o debugger mostra o object real, um
+<code>PercentOff</code>. E o <code>-g</code> no <code>javac</code> é o que guarda os nomes das variáveis locais no <code>.class</code>: sem ele, o <code>locals</code> responde
+<code>Local variable information not available. Compile with -g to generate variable information</code>. No Windows, o <code>jdb -attach 5005</code> tenta outro transport
+(<em>shared memory</em>) e falha: por isso uso o <code>-connect</code>.</p>
+</details>
+
+<h2>2 · Parar: breakpoints e o programa suspenso</h2>
+<p>
+Um <strong>line breakpoint</strong> (ponto de paragem de linha) "suspend[s] the program upon reaching the line of code where the breakpoint was set"
+(<a href="https://www.jetbrains.com/help/idea/using-breakpoints.html">Breakpoints</a>). Para pôr um, clica na margem esquerda (o <em>gutter</em>), ao lado do número da linha, ou
+carrega em <kbd>Ctrl+F8</kbd> com o cursor na linha. Aparece um círculo vermelho. Depois, em vez de <em>Run</em>, escolhe <em>Debug</em>: clica no ▶ verde ao lado do
+<code>void main()</code> e escolhe <em>Debug</em>, ou carrega em <kbd>Shift+F9</kbd> para fazer debug da configuração que está selecionada
+(<a href="https://www.jetbrains.com/help/idea/starting-the-debugger-session.html">Start the debugger session</a>).
+</p>
+<div class="callout">
+  <span class="label">A regra que mais confunde no início</span>
+  <p>Quando o programa pára num breakpoint, a linha marcada <strong>ainda não correu</strong>. O debugger pára <em>antes</em> dela. Se o breakpoint está em
+  <code>total = promo.finalPrice(subtotal);</code>, o <code>total</code> ainda não existe.</p>
+</div>
+<p>Com o programa suspenso, o separador <em>Debug</em> mostra duas coisas que já conheces do caderno:</p>
+<ul>
+  <li><strong>Frames</strong>: a call stack da Lição 5, ao vivo. "A frame corresponds to an active method or function call" e guarda "the local variables of the called method"
+  (<a href="https://www.jetbrains.com/help/idea/examining-suspended-program.html">Examine suspended program</a>). O frame de cima é onde estás. Clicar num frame de baixo mostra
+  a linha onde esse method ficou à espera, e as variáveis dele.</li>
+  <li><strong>Variables</strong> (nas versões recentes, o separador chama-se <em>Threads &amp; Variables</em>): "the list of the variables in the selected frame/thread". Um object
+  aparece com a sua class real e abre-se como uma pasta, para veres os fields. É o heap da Lição 6.</li>
+</ul>
+<p>Os valores aparecem também no próprio editor, ao lado do código: "The contents of variables are displayed inline"
+(<a href="https://www.jetbrains.com/help/idea/debugging-your-first-java-application.html">Debug your first Java application</a>).</p>
+
+<h2>3 · Avançar: uma linha de cada vez</h2>
+<p>Os comandos de <em>stepping</em> (avançar passo a passo), com os atalhos do keymap por omissão do Windows
+(<a href="https://www.jetbrains.com/help/idea/reference-keymap-win-default.html">Windows keymap</a>) e as descrições da
+<a href="https://www.jetbrains.com/help/idea/stepping-through-the-program.html">página de stepping</a>:</p>
+<table>
+  <thead><tr><th>Tecla</th><th>Comando</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>F8</kbd></td><td><strong>Step Over</strong></td><td>Corre a linha inteira, incluindo os methods que ela chama, e pára na linha seguinte: "even if the highlighted line has method calls in it".</td></tr>
+    <tr><td><kbd>F7</kbd></td><td><strong>Step Into</strong></td><td>"Enters the method to show what happens inside it." Cais na primeira linha do method que <em>realmente</em> corre.</td></tr>
+    <tr><td><kbd>Shift+F7</kbd></td><td><strong>Smart Step Into</strong></td><td>Para uma linha com várias chamadas: escolhes em qual entrar.</td></tr>
+    <tr><td><kbd>Shift+F8</kbd></td><td><strong>Step Out</strong></td><td>Acaba o method atual e "takes you to the caller method".</td></tr>
+    <tr><td><kbd>Alt+F9</kbd></td><td><strong>Run to Cursor</strong></td><td>Corre até à linha onde tens o cursor.</td></tr>
+    <tr><td><kbd>F9</kbd></td><td><strong>Resume</strong></td><td>Continua até ao próximo breakpoint, ou até ao fim.</td></tr>
+    <tr><td><kbd>Ctrl+F2</kbd></td><td><strong>Stop</strong></td><td>Termina o programa.</td></tr>
+  </tbody>
+</table>
+<p>
+Duas notas. O <kbd>F7</kbd> não entra nas classes do JDK: "methods of standard Java classes like <code>System</code> are skipped by Step into", porque a lista
+<em>Do not step into the classes</em> (em <em>Settings → Build, Execution, Deployment → Debugger → Stepping</em>) traz por omissão os packages do JDK. Num
+<code>subtotal.multiply(rate)</code>, o <kbd>F7</kbd> comporta-se como o <kbd>F8</kbd>. Se precisares mesmo de entrar, há o <em>Force Step Into</em> (<kbd>Alt+Shift+F7</kbd>).
+E não há botão para andar para trás: a documentação avisa que o <em>Reset Frame</em> "is not equivalent to going back in time". Se passaste a linha que interessava, recomeça a
+sessão de debug.
+</p>
+
+<h3>Ao vivo: o teu <code>pay()</code> da Lição 16</h3>
+<p>Este é o teu <code>GiftCardPayment</code> da Lição 16, com o <code>pay()</code> que reescreveste no desafio, um pouco encurtado. Há um breakpoint na linha 4. Antes de cada clique,
+lê a pergunta e responde de cabeça. Com o foco na animação, as setas <kbd>←</kbd> <kbd>→</kbd> também avançam.</p>
+
+<div class="stack-sim code-wide">
+<pre><code class="language-java">void main() {
+    GiftCard card = new GiftCard("XMAS-001", new BigDecimal("30.00"));
+    Payment payment = new GiftCardPayment(new BigDecimal("12.50"), card);
+    String ref = payment.pay();
+    IO.println(ref + " | balance " + card.getBalance());
+}
+// GiftCardPayment (your override from Lesson 16)
+public String pay() {
+    giftCard.ensureNotBlocked();
+    return super.pay();
+}
+protected String authorize() {
+    giftCard.redeem(amount());
+    return "GIFT-" + giftCard.getCode();
+}
+// Payment
+public String pay() {
+    if (paid) {
+        throw new IllegalStateException("Payment already done");
+    }
+    String reference = authorize();
+    paid = true;
+    return reference;
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 4, "say": "<strong>Breakpoint</strong> na linha 4. O programa está suspended, e a linha 4 <strong>ainda não correu</strong>. No Variables, o IntelliJ mostra a class real de cada object: <code>payment</code> é um <code>GiftCardPayment</code>, embora a variável seja <code>Payment</code>. Vais carregar <kbd>F7</kbd> (Step Into). Em que linha achas que vais parar?",
+    "stack": [ { "name": "main", "vars": [["card", "→ #1"], ["payment", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "30.00"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 9, "say": "<kbd>F7</kbd> → linha 9, no <code>pay()</code> do <code>GiftCardPayment</code>. O javac gravou <code>Payment.pay</code>, mas a JVM olhou para o object e correu o override: é uma das duas coisas que a JVM decide. No Frames há agora 2 frames. A seguir vem <kbd>F8</kbd> (Step Over). Onde paras?",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "30.00"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 10, "say": "<kbd>F8</kbd> correu o <code>ensureNotBlocked()</code> inteiro, sem entrar (o cartão está ativo, nada acontece). Agora vem <kbd>F7</kbd> no <code>super.pay()</code>. Onde cais, e quem escolheu?",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "30.00"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 18, "say": "Linha 18, no <code>pay()</code> do <code>Payment</code>. Aqui escolheu o javac: um <code>super.pay()</code> aponta sempre para a versão da superclass. Repara no <code>this</code>: é o mesmo object #2, um <code>GiftCardPayment</code>. Um só object, 3 frames. A seguir vem <kbd>F8</kbd>.",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "at": 10, "vars": [["this", "→ #2"]] },
+               { "name": "Payment.pay()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "30.00"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 21, "say": "O <code>paid</code> é <code>false</code>, por isso o <code>if</code> não entra e saltas para a linha 21. Vem aí <kbd>F7</kbd> no <code>authorize()</code>. Estás dentro do código do <code>Payment</code>: que versão do <code>authorize()</code> vai correr?",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "at": 10, "vars": [["this", "→ #2"]] },
+               { "name": "Payment.pay()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "30.00"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 13, "say": "Corre a do <code>GiftCardPayment</code>, na linha 13. O código onde estavas era do <code>Payment</code>, mas o <code>this</code> é um <code>GiftCardPayment</code>, e a JVM escolhe pelo object. Era a pergunta 3 da Lição 13. Agora há 4 frames: se clicares no de baixo, o Variables mostra as variáveis do <code>main</code>. A seguir vem <kbd>F8</kbd>.",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "at": 10, "vars": [["this", "→ #2"]] },
+               { "name": "Payment.pay()", "at": 21, "vars": [["this", "→ #2"]] },
+               { "name": "GiftCardPayment.authorize()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "30.00"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 14, "say": "<kbd>F8</kbd> correu o <code>redeem</code> todo: o saldo do cartão, no heap, passou de 30.00 para 17.50. Não viste o <code>redeem</code> por dentro, só o efeito. Agora vem <kbd>Shift+F8</kbd> (Step Out). Para onde voltas?",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "at": 10, "vars": [["this", "→ #2"]] },
+               { "name": "Payment.pay()", "at": 21, "vars": [["this", "→ #2"]] },
+               { "name": "GiftCardPayment.authorize()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]], "mark": [1] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 21, "say": "<kbd>Shift+F8</kbd> acabou o <code>authorize()</code>, e o frame dele saiu da stack. Voltaste ao <code>Payment</code>, <strong>ainda na linha 21</strong>: falta guardar em <code>reference</code> o valor devolvido.",
+    "ret": "\"GIFT-XMAS-001\"",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "at": 10, "vars": [["this", "→ #2"]] },
+               { "name": "Payment.pay()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 22, "say": "<kbd>F8</kbd>: o <code>reference</code> já tem o valor. A linha 22 vai mudar o object #2.",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "at": 10, "vars": [["this", "→ #2"]] },
+               { "name": "Payment.pay()", "vars": [["this", "→ #2"], ["reference", "\"GIFT-XMAS-001\""]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "false"], ["giftCard", "→ #1"]] } ] },
+  { "line": 23, "say": "<kbd>F8</kbd>: o <code>paid</code> passou a <code>true</code>, e só depois de o <code>authorize()</code> correr bem (o erro da Lição 14 não está aqui). A seguir, <kbd>Shift+F8</kbd> duas vezes.",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "at": 10, "vars": [["this", "→ #2"]] },
+               { "name": "Payment.pay()", "vars": [["this", "→ #2"], ["reference", "\"GIFT-XMAS-001\""]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "true"], ["giftCard", "→ #1"]], "mark": [1] } ] },
+  { "line": 10, "say": "De volta ao teu override, na linha 10: o <code>return</code> ainda tem de passar o valor a quem chamou.",
+    "ret": "\"GIFT-XMAS-001\"",
+    "stack": [ { "name": "main", "at": 4, "vars": [["card", "→ #1"], ["payment", "→ #2"]] },
+               { "name": "GiftCardPayment.pay()", "vars": [["this", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "true"], ["giftCard", "→ #1"]] } ] },
+  { "line": 4, "say": "De volta ao <code>main</code>, ainda na linha 4: falta guardar o valor em <code>ref</code>. Já só há 1 frame. A seguir vem <kbd>F8</kbd>.",
+    "ret": "\"GIFT-XMAS-001\"",
+    "stack": [ { "name": "main", "vars": [["card", "→ #1"], ["payment", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "true"], ["giftCard", "→ #1"]] } ] },
+  { "line": 5, "say": "<kbd>F8</kbd>: o <code>ref</code> já existe. Mais um <kbd>F8</kbd> e a linha 5 imprime.",
+    "stack": [ { "name": "main", "vars": [["card", "→ #1"], ["payment", "→ #2"], ["ref", "\"GIFT-XMAS-001\""]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "true"], ["giftCard", "→ #1"]] } ] },
+  { "line": 6, "say": "Pronto. Daqui em diante, <kbd>F9</kbd> (Resume) deixava o programa correr até ao fim, ou até ao próximo breakpoint.",
+    "out": "GIFT-XMAS-001 | balance 17.50",
+    "stack": [ { "name": "main", "vars": [["card", "→ #1"], ["payment", "→ #2"], ["ref", "\"GIFT-XMAS-001\""]] } ],
+    "heap": [ { "id": "#1", "type": "GiftCard", "fields": [["code", "XMAS-001"], ["balance", "17.50"]] },
+              { "id": "#2", "type": "GiftCardPayment", "fields": [["amount", "12.50"], ["paid", "true"], ["giftCard", "→ #1"]] } ] }
+]
+</script>
+</div>
+
+<h2>4 · Quem escolheu? O F7 mostra-te</h2>
+<p>No teste da fase 2 ficou esta regra:</p>
+<div class="callout">
+  <span class="label">A JVM só decide duas coisas</span>
+  <p><strong>1.</strong> Que override corre (instance methods, pela class do object real). <strong>2.</strong> Tudo o que depende de um valor: contas, <code>null</code>, o estado de
+  um object, um <code>divide</code> que não acaba. Tudo o resto (overloads, <code>static</code>, <code>super.x()</code>, acesso, <code>sealed</code>, <code>final</code> numa
+  variável) já foi decidido, ou recusado, pelo javac.</p>
+</div>
+<p>O <kbd>F7</kbd> entra no method que <em>realmente</em> corre. Por isso, quando tens dúvidas sobre quem escolheu, carrega em <kbd>F7</kbd> e vê onde cais. Com
+<code>Payment p = new CardPayment(...)</code>:</p>
+<table>
+  <thead><tr><th>Parado em</th><th>O <kbd>F7</kbd> cai em</th><th>Quem escolheu</th></tr></thead>
+  <tbody>
+    <tr><td><code>p.fee()</code> (override)</td><td><code>CardPayment.fee()</code></td><td>a JVM, pelo object</td></tr>
+    <tr><td><code>printer.line(p)</code> (overload)</td><td><code>line(Payment)</code></td><td>o javac, pelo tipo declarado</td></tr>
+    <tr><td><code>p.label()</code> (<code>static</code>)</td><td><code>Payment.label()</code></td><td>o javac, pelo tipo declarado</td></tr>
+    <tr><td><code>super.summary()</code>, dentro do <code>CardPayment</code></td><td><code>Payment.summary()</code></td><td>o javac</td></tr>
+  </tbody>
+</table>
+<p>Se caíres numa class diferente do tipo declarado da variável, foi a JVM. Na fase 9 vais usar isto para ver o Spring a meter-se entre ti e os teus objects.</p>
+
+<h2>5 · Três ferramentas que poupam horas</h2>
+
+<h3>Breakpoint condicional: parar só quando interessa</h3>
+<p>
+Um ciclo com 3000 linhas de encomenda, e o bug está numa só. Carregar em <kbd>F9</kbd> 2999 vezes não é opção. Clica com o botão direito no círculo vermelho do breakpoint e escreve
+uma condição (em Java) no campo <em>Condition</em>, por exemplo <code>sku.equals("LAMP-77")</code>. A condição "is checked each time the breakpoint is hit", e o programa só pára
+quando ela dá <code>true</code> (<a href="https://www.jetbrains.com/help/idea/using-breakpoints.html">Breakpoints</a>). A condição tem de fazer sentido naquela linha: só pode usar
+variáveis que lá existem.
+</p>
+
+<h3>Exception breakpoint: parar onde a exception nasce</h3>
+<p>
+Os exception breakpoints "suspend the program when <code>Throwable</code> or its subclasses are thrown". Abre <em>Run → View Breakpoints</em> (<kbd>Ctrl+Shift+F8</kbd>),
+carrega em <em>+</em> (<kbd>Alt+Insert</kbd>), escolhe <em>Java Exception Breakpoints</em> e escreve o nome da exception. Há duas caixas: <em>Caught exception</em> (parar mesmo
+quando um <code>catch</code> a apanha) e <em>Uncaught exception</em> (parar quando ninguém a apanha). A primeira é a que encontra as exceptions <strong>engolidas</strong>: um
+<code>catch</code> que não faz nada, e o erro desaparece sem deixar rasto. Muitas vezes a exception nasce dentro do JDK. Nesse caso o frame de cima é código do JDK, e o teu está
+uns frames abaixo: clica nele.
+</p>
+
+<h3>Evaluate expression: perguntar ao programa parado</h3>
+<p>
+Com o programa suspenso, <kbd>Alt+F8</kbd> abre o <em>Evaluate</em>: escreves uma expressão Java e vês o resultado com os valores daquele momento, sem mudar o código. Por exemplo,
+<code>subtotal.compareTo(FREE_FROM)</code> ou <code>line.quantity() &gt;= 3</code>. Há um aviso na documentação: "When calling methods, make sure you are aware of their possible side
+effects" (<a href="https://www.jetbrains.com/help/idea/examining-suspended-program.html">Examine suspended program</a>). O Evaluate corre mesmo o código, por isso um
+<code>card.redeem(...)</code> desconta mesmo o saldo. Pergunta com methods que só leem. (No mesmo sítio, <kbd>F2</kbd> num valor do Variables muda-o à mão: <em>Set Value</em>.)
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  S["Sintoma:<br/>valor errado"] --> B["Breakpoint<br/>mais cedo"]
+  B --> Q{"Já está<br/>errado?"}
+  Q -- "sim" --> B
+  Q -- "não" --> F8["F8 até<br/>ficar errado"]
+  F8 --> F7["F7 nessa linha<br/>e repete"]
+  classDef bad fill:#3a1f24,stroke:#ff5555,color:#f8f8f2
+  classDef run fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class S bad
+  class F8,F7 run
+</pre>
+<figcaption>Caçar um bug é encurralá-lo: um ponto onde o valor ainda está certo, outro onde já está errado, e a distância entre os dois a encolher. Quando a linha que o estraga
+chama um method, entras com <kbd>F7</kbd> e recomeças lá dentro.</figcaption>
+</figure>
+
+<h2>No caderno: trace do debugger</h2>
+<p>
+Este é o <code>Shipment</code> do teste da fase 2, com um <code>Express</code> que calcula o preço a partir do <code>Standard</code> (é a versão que eu pedia na revisão: a regra
+"o dobro do Standard" vive num só sítio). O programa fez <code>new Shipment(tv, new Express())</code>, com o <code>tv</code> a pesar 12.300 kg, e está parado no breakpoint da linha 4.
+</p>
+<pre><code class="language-java">// Shipment
+public Shipment(Parcel parcel, ShippingMethod method) {
+    // ... validations ...
+    this.cost = method.costFor(parcel);
+    this.status = ShipmentStatus.CREATED;
+}
+// Express: the rule "twice the Standard" lives here, once
+private final Standard standard = new Standard();
+public BigDecimal costFor(Parcel parcel) {
+    return standard.costFor(parcel).multiply(TWO);
+}
+// Standard
+public BigDecimal costFor(Parcel parcel) {
+    BigDecimal extra = parcel.weightKg().subtract(INCLUDED_KG);
+    if (extra.signum() &lt;= 0) {
+        return BASE_COST;
+    }
+    BigDecimal started = extra.setScale(0, RoundingMode.CEILING);
+    return BASE_COST.add(PER_EXTRA_KG.multiply(started));
+}</code></pre>
+<p>As linhas contam-se a partir de <code>// Shipment</code> (linha 1). Desenha uma tabela com as colunas <em>Tecla · Linha · Frames (de cima para baixo) · O que ficaste a
+saber</em> e preenche-a para esta sequência: <kbd>F7</kbd>, <kbd>F7</kbd>, <kbd>F8</kbd>, <kbd>F8</kbd>, <kbd>F8</kbd>, <kbd>Shift+F8</kbd>, <kbd>Shift+F8</kbd>.
+(<code>BASE_COST</code> = 3.90, <code>INCLUDED_KG</code> = 2, <code>PER_EXTRA_KG</code> = 1.20, <code>TWO</code> = 2.) Na JVM, um constructor chama-se <code>&lt;init&gt;</code>
+(<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.9.1">JVMS §2.9.1</a>), e é com esse nome que aparece no Frames.</p>
+<details>
+<summary>Solução (depois de preencheres)</summary>
+<table>
+  <thead><tr><th>Tecla</th><th>Linha</th><th>Frames</th><th>O que ficaste a saber</th></tr></thead>
+  <tbody>
+    <tr><td>(início)</td><td>4</td><td><code>&lt;init&gt;</code> (Shipment) · main</td><td>O <code>method</code> está declarado <code>ShippingMethod</code>, mas o object é um <code>Express</code>.</td></tr>
+    <tr><td><kbd>F7</kbd></td><td>10</td><td>Express.costFor · <code>&lt;init&gt;</code> · main</td><td>A JVM escolheu o override do <code>Express</code>, pelo object.</td></tr>
+    <tr><td><kbd>F7</kbd></td><td>14</td><td>Standard.costFor · Express.costFor · <code>&lt;init&gt;</code> · main</td><td>4 frames. O <code>multiply</code> da linha 10 ainda não correu: a chamada ao Standard vem primeiro.</td></tr>
+    <tr><td><kbd>F8</kbd></td><td>15</td><td>(iguais)</td><td><code>extra</code> = 10.300</td></tr>
+    <tr><td><kbd>F8</kbd></td><td>18</td><td>(iguais)</td><td>O <code>if</code> não entrou: o <code>extra</code> é positivo.</td></tr>
+    <tr><td><kbd>F8</kbd></td><td>19</td><td>(iguais)</td><td><code>started</code> = 11 (cada kg começado conta)</td></tr>
+    <tr><td><kbd>Shift+F8</kbd></td><td>10</td><td>Express.costFor · <code>&lt;init&gt;</code> · main</td><td>O Standard devolveu 3.90 + 1.20 × 11 = 17.10. Ainda falta o <code>multiply</code>.</td></tr>
+    <tr><td><kbd>Shift+F8</kbd></td><td>4</td><td><code>&lt;init&gt;</code> · main</td><td>O Express devolveu 34.20. Falta guardá-lo em <code>this.cost</code>.</td></tr>
+  </tbody>
+</table>
+</details>
+
+<h2>Exercício: a caça aos bugs do ticket da Rita</h2>
+<p>
+Os ficheiros estão em <code>exercicios\0017\</code>: <code>Main</code>, <code>OrderImport</code>, <code>Cart</code>, <code>CartLine</code>, <code>DiscountPolicy</code>,
+<code>PercentOff</code>, <code>FixedOff</code> e <code>Checkout</code>. No IntelliJ: botão direito na pasta <code>0017</code> → <em>Mark Directory as</em> → <em>Sources Root</em>. Depois
+corre o <code>Main</code> com <em>Run</em>, uma vez, e confirma que dá o recibo errado do ticket.
+</p>
+<div class="callout">
+  <span class="label">Regras do jogo</span>
+  <p>Até encontrares a linha culpada com o debugger, não acrescentas nenhum <code>IO.println</code> e não mudas código. Para cada bug, escreve-me: (1) o ficheiro e a linha; (2) a
+  <strong>evidência</strong>: o que o debugger te mostrou (um valor no Variables, o resultado de um Evaluate, onde caiu um <kbd>F7</kbd>); (3) a tua correção.</p>
+</div>
+
+<h3>Bug 1: as canecas em duas linhas</h3>
+<p>Ferramentas a treinar: um <strong>breakpoint condicional</strong> no <code>Cart.add</code>, que pára só quando entra uma caneca, depois <kbd>F8</kbd> para veres por onde o código
+segue, e o <strong>Evaluate</strong> quando alguma coisa te surpreender. O comportamento certo:</p>
+<ul>
+  <li>No <code>Cart</code>, um produto nunca aparece em duas linhas. Se já existe uma linha com o mesmo SKU, as unidades somam-se a essa linha, que fica no lugar onde estava.
+  "O mesmo SKU" quer dizer exatamente o mesmo texto, venha de onde vier: para o <code>Cart</code>, <code>MUG</code> e <code>mug</code> são produtos diferentes. (Não há problema no
+  ticket, porque o <code>OrderImport</code> já põe os SKU em maiúsculas.) O preço unitário fica o da linha que já existia. O caso de dois preços diferentes para o mesmo SKU não
+  é verificado.</li>
+  <li>O desconto de pack não muda: uma linha com 3 ou mais unidades tem 10 % de desconto nessa linha, com 2 casas, <code>HALF_EVEN</code>.</li>
+</ul>
+
+<h3>Bug 2: o BLACK20 que desconta 0.00</h3>
+<p>Ferramentas a treinar: um breakpoint na linha do <code>finalPrice</code>, no <code>Checkout</code>, e <kbd>F7</kbd> até chegares à linha onde o valor fica errado. Diz-me também
+que frames estavam no Frames nesse momento. O comportamento certo:</p>
+<ul>
+  <li><code>new PercentOff(p).discountFor(subtotal)</code> devolve <code>subtotal × p / 100</code>, com 2 casas, arredondado com <code>HALF_EVEN</code>. Exemplos: 20 % de 52.15 → 10.43;
+  15 % de 19.99 → 3.00; 10 % de 0.25 → 0.02; 100 % de 52.15 → 52.15; 0 % de 52.15 → 0.00.</li>
+</ul>
+<p>Com os dois bugs corrigidos, a saída tem de ser exatamente esta. As meias ainda não aparecem, porque esse é o desafio:</p>
+<div class="output-check">
+<pre class="out"><code>MUG x3 = 20.25
+TSHIRT x1 = 19.90
+CAP x1 = 12.00
+Subtotal: 52.15
+Promo BLACK20: -10.43
+Total: 41.72</code></pre>
+</div>
+<p>Na revisão, eu corro também: três <code>add</code> seguidos de uma unidade de <code>MUG</code>, com o SKU criado de três formas diferentes, e o resultado tem de ser uma linha com
+<code>x3</code> e total 20.25; um <code>add</code> de <code>MUG</code> e outro de <code>mug</code>, que têm de dar 2 linhas; e os 5 exemplos do <code>PercentOff</code>.</p>
+
+<div class="callout win">
+  <span class="label">Desafio · as meias que desapareceram</span>
+  <p>Nenhuma linha do recibo fala das meias, e a consola não mostra erro nenhum. Põe um <strong>exception breakpoint</strong> para a exception que achares provável, com
+  <em>Caught exception</em> ligado, e corre em Debug. Quando parar, sobe no Frames até ao teu código e descobre que linha da encomenda era e porque falhou. (Se parar num sítio que não
+  reconheces, <kbd>F9</kbd>.) Depois, corrige o <code>OrderImport</code> para cumprir esta regra:</p>
+  <ul>
+    <li>Um preço com vírgula decimal (<code>4,50</code>) vale o mesmo que com ponto (<code>4.50</code>).</li>
+    <li>Qualquer outro preço que não seja um número válido faz o <code>toCart</code> lançar <code>IllegalArgumentException</code> com a mensagem
+    <code>Invalid price in row &lt;n&gt;: &lt;preço&gt;</code>, em vez de saltar a linha. O <code>n</code> é a posição da linha na encomenda, a contar de 1. O preço aparece sem os espaços
+    das pontas: <code>"LAMP;1; abc "</code>, como 1.ª linha, dá <code>Invalid price in row 1: abc</code>. Não há separador de milhares: <code>1.234,50</code> é inválido. Nenhuma linha
+    pode ser saltada em silêncio.</li>
+    <li>Não é verificado: preços negativos ou zero, e quantidades inválidas.</li>
+  </ul>
+  <p>Com o desafio feito, a saída do <code>Main</code> passa a ser esta:</p>
+  <div class="output-check">
+<pre class="out"><code>MUG x3 = 20.25
+TSHIRT x1 = 19.90
+SOCKS x3 = 12.15
+CAP x1 = 12.00
+Subtotal: 64.30
+Promo BLACK20: -12.86
+Total: 51.44</code></pre>
+  </div>
+  <p>Eu corro também: <code>abc</code> na 1.ª linha; <code>4,5,0</code> na 2.ª linha (a mensagem mostra <code>4,5,0</code>); <code>1.234,50</code>; e <code>4,50</code> (preço
+  unitário 4.50).</p>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): antes da tua correção, uma linha com preço ilegível desaparecia em silêncio. Depois dela, a encomenda inteira falha. A equipa
+  do marketplace diz que rejeitar encomendas inteiras faz perder vendas. O que fazes com a encomenda da Rita quando 1 das 5 linhas chega com um preço que ninguém percebe? Para cada
+  opção (saltar a linha, rejeitar tudo, ou outra que proponhas), diz quem perde dinheiro e quem fica sem saber que algo correu mal. Lembra-te de que a Rita já pagou ao marketplace.
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="O debugger pára antes de correr a linha do breakpoint. Se a linha é total = promo.finalPrice(subtotal), o total ainda não existe no Variables. Para a correres, F8.">
+  <p class="q">1. Puseste um breakpoint na linha 21 e o programa parou lá. A linha 21 já correu?</p>
+  <div class="opts">
+    <button>Não: o programa pára antes de correr essa linha</button>
+    <button>Sim: o programa pára logo depois de correr a linha</button>
+    <button>Só metade: o lado direito do = já correu</button>
+    <button>Depende: só já correu se a linha chamar um method</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um overload é escolhido pelo javac, pelo tipo declarado do argumento (Payment), e fica gravado no bytecode. O F7 entra no method que realmente corre, e é esse: line(Payment). O F7 não muda a escolha, só a mostra.">
+  <p class="q">2. <code>Payment p = new CardPayment(...)</code>, e o <code>ReceiptPrinter</code> tem <code>line(Payment)</code> e <code>line(CardPayment)</code>. Parado em <code>printer.line(p)</code>, carregas <kbd>F7</kbd>. Onde cais?</p>
+  <div class="opts">
+    <button>No line(Payment): o overload foi escolhido pelo javac</button>
+    <button>No line(CardPayment): a JVM viu o object real</button>
+    <button>Em nenhum: o F7 não entra em methods com overloads</button>
+    <button>No CardPayment: o F7 entra primeiro no próprio object</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Step Over corre a linha inteira, com os methods que ela chama, e pára na seguinte. Para entrar no finalPrice era F7. Correr até ao próximo breakpoint é o F9 (Resume).">
+  <p class="q">3. Parado em <code>BigDecimal total = promo.finalPrice(subtotal);</code>, carregas <kbd>F8</kbd>. O que acontece?</p>
+  <div class="opts">
+    <button>O finalPrice corre todo e paras na linha seguinte</button>
+    <button>O finalPrice é saltado e o total fica a null</button>
+    <button>Entras no finalPrice e paras na primeira linha dele</button>
+    <button>O programa corre até ao próximo breakpoint que houver</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O Evaluate corre mesmo o código, na JVM do teu programa, sobre os objects verdadeiros. A documentação avisa: cuidado com os side effects dos methods que chamas. Para perguntar, usa methods que só leem (getBalance, compareTo).">
+  <p class="q">4. Parado no checkout, fazes Evaluate (<kbd>Alt+F8</kbd>) de <code>card.redeem(new BigDecimal("5"))</code>. O que acontece ao saldo do cartão?</p>
+  <div class="opts">
+    <button>Desce 5 € de verdade: o Evaluate corre mesmo o código</button>
+    <button>Nada: o Evaluate corre numa cópia do object, à parte</button>
+    <button>Nada: o Evaluate só mostra valores, nunca corre methods</button>
+    <button>Desce 5 €, mas volta ao valor antigo quando carregas F9</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A JVM é arrancada com -agentlib:jdwp, e o agent fala JDWP com o IntelliJ, que é um cliente JDI. O código não muda: os breakpoints são pedidos ao agent, que usa os serviços da JVM (JVM TI). É o mesmo mecanismo do remote debug.">
+  <p class="q">5. Quando carregas em <em>Debug</em>, como é que o IntelliJ consegue parar a JVM do teu programa?</p>
+  <div class="opts">
+    <button>A JVM arranca com um agent que fala o protocolo JDWP</button>
+    <button>O IntelliJ compila o programa com pausas escritas lá dentro</button>
+    <button>O IntelliJ simula o bytecode, sem chegar a usar a JVM real</button>
+    <button>A JVM pára sozinha em todas as linhas, à espera do IntelliJ</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Step Out acaba o method atual e volta a quem o chamou. Como a linha 21 ainda tem trabalho (guardar o valor em reference), ficas nela. Um F8 a seguir leva-te à linha 22.">
+  <p class="q">6. Estás dentro do <code>authorize()</code>, chamado na linha 21 do <code>pay()</code>: <code>String reference = authorize();</code>. Carregas <kbd>Shift+F8</kbd>. Onde ficas?</p>
+  <div class="opts">
+    <button>Na linha 21, com o valor devolvido por guardar em reference</button>
+    <button>Na linha 22, com o reference já guardado e o paid por mudar</button>
+    <button>No main, porque o Step Out sai de todos os methods de uma vez</button>
+    <button>No início do authorize(), para o correres outra vez desde o início</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h3>Classifica: que ferramenta usas?</h3>
+<p>Para cada situação, escolhe a ferramenta que te leva mais depressa à resposta. (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> a <kbd>4</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada situação para a ferramenta certa.">
+  <div class="sd-bucket" data-key="cond">Breakpoint condicional</div>
+  <div class="sd-bucket" data-key="exc">Exception breakpoint</div>
+  <div class="sd-bucket" data-key="eval">Evaluate (<kbd>Alt+F8</kbd>)</div>
+  <div class="sd-bucket" data-key="frames">Frames (o frame de baixo)</div>
+  <div class="sd-item" data-key="cond" data-why="Um breakpoint normal parava 3000 vezes. Com a condição sku.equals(&quot;LAMP-77&quot;), pára só na linha que interessa.">A importação do marketplace tem 3000 linhas, e só a do SKU <code>LAMP-77</code> sai com o preço errado</div>
+  <div class="sd-item" data-key="cond" data-why="A condição pode ser qualquer expressão Java válida naquela linha, como sum.signum() &lt; 0. O programa só pára na volta em que isso acontece.">Num ciclo que soma 400 movimentos, o <code>sum</code> fica negativo algures, e queres parar na volta exata em que isso acontece</div>
+  <div class="sd-item" data-key="exc" data-why="Sem erro na consola, a exception, se houve, foi apanhada. Um exception breakpoint com Caught exception pára no sítio onde ela nasceu.">Uma linha da encomenda desaparece do recibo e a consola não mostra erro nenhum</div>
+  <div class="sd-item" data-key="exc" data-why="O catch esconde o sítio de origem. O exception breakpoint pára no throw, com a call stack toda à vista.">Um <code>catch</code> apanha uma <code>IllegalStateException</code> e só devolve <code>false</code>, e queres ver onde ela foi lançada</div>
+  <div class="sd-item" data-key="eval" data-why="O Evaluate calcula uma expressão com os valores daquele momento, sem mudar o código. O compareTo só lê, por isso não tem side effects.">Parado num <code>if</code>, queres saber quanto dá <code>subtotal.compareTo(FREE_FROM)</code> sem mexer no código</div>
+  <div class="sd-item" data-key="eval" data-why="Uma expressão que só lê o estado do object: o Evaluate responde na hora.">Parado dentro do <code>ship()</code>, queres saber o que dá <code>status == ShipmentStatus.CREATED</code> antes de carregares <kbd>F8</kbd></div>
+  <div class="sd-item" data-key="frames" data-why="Cada frame guarda as variáveis do seu method. Clicar no frame do authorize mostra as variáveis dele e a linha onde ficou à espera.">Parado dentro do <code>redeem</code>, queres ver as variáveis do <code>authorize()</code> que o chamou</div>
+  <div class="sd-item" data-key="frames" data-why="O debugger já parou. A pergunta é quem chamou: a resposta está na call stack, no frame logo abaixo.">O debugger parou dentro do <code>CartLine.total()</code>, que é chamado de três sítios, e queres saber qual deles o chamou desta vez</div>
+</div>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://www.jetbrains.com/help/idea/debugging-your-first-java-application.html">IntelliJ IDEA: Debug your first Java application</a> (~15 min, com imagens de cada
+  passo). Depois, como consulta: <a href="https://www.jetbrains.com/help/idea/stepping-through-the-program.html">Step through the program</a> e
+  <a href="https://www.jetbrains.com/help/idea/using-breakpoints.html">Breakpoints</a>. Para ir mais fundo no que está por baixo:
+  <a href="https://docs.oracle.com/en/java/javase/25/docs/specs/jpda/architecture.html">JPDA Architecture</a> (curto, e explica o diagrama da secção 1).</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, do quiz e do drag and drop (1.ª verificação). Para cada
+  bug, manda-me a linha, a evidência e a correção, a resposta à pergunta de Produto e o ✓ do comparador. Deixa os ficheiros em <code>exercicios\0017\</code>: eu corro o resto. A seguir
+  vem o JUnit, a 2.ª ferramenta da ponte.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="../tests/0003-teste-fase-2.html">← Teste da fase 2</a>
+    <a href="../reference/ferramentas.html">Referência: ferramentas</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

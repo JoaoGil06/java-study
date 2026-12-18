@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 3 · Para onde vai o cêntimo? Rounding, IVA e allocation</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 3 · ~25 min · Fundamentos</p>
+  <h1>Para onde vai o cêntimo? Rounding, IVA e allocation</h1>
+  <p class="subtitle">No fim, a tua encomenda calcula o IVA ao cêntimo, e saberás dividir um valor em prestações sem perder (nem inventar) dinheiro.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="0,1 é uma dízima infinita em binário; o double guarda uma aproximação. Revisão da Lição 2.">
+  <p class="q">Porque é que <code>0.1 + 0.2</code> não dá exatamente <code>0.3</code> num <code>double</code>?</p>
+  <div class="opts">
+    <button>O double guarda aproximações binárias de 0,1</button>
+    <button>O Java arredonda as somas para cima sempre</button>
+    <button>O processador perde um bit em cada soma feita</button>
+    <button>Os literais decimais são lidos como inteiros</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="compareTo ignora a scale; equals não. Revisão da Lição 2.">
+  <p class="q"><code>a</code> é 5.0 e <code>b</code> é 5.00, ambos <code>BigDecimal</code>. O que devolve <code>a.compareTo(b)</code>?</p>
+  <div class="opts">
+    <button><code>0</code>, são o mesmo valor</button>
+    <button><code>1</code>, a é o maior</button>
+    <button><code>-1</code>, b é o maior</button>
+    <button><code>false</code>, scales diferem</button>
+  </div>
+</div>
+
+<h2>O problema: há divisões que não acabam</h2>
+<p>No fim da Lição 2 viste isto:</p>
+<pre><code class="language-java">IO.println(new BigDecimal("10").divide(new BigDecimal("3")));</code></pre>
+<pre class="err"><code>java.lang.ArithmeticException:
+  Non-terminating decimal expansion; no exact representable decimal result.</code></pre>
+<p>
+10 ÷ 3 = 3,3333… para sempre. O <code>BigDecimal</code> recusa-se a adivinhar onde cortar, porque cortar é perder dinheiro.
+Por isso obriga-te a tomar <strong>duas decisões explícitas</strong>:
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  E["10 ÷ 3<br/>3,3333…"] --> S{"1 · Scale (escala)<br/>quantas casas?"}
+  S -->|"2 (cêntimos)"| M{"2 · Rounding mode<br/>como arredondar?"}
+  M -->|"HALF_UP"| R["3.33"]
+  classDef ok fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  class R ok
+</pre>
+<figcaption>Scale e rounding mode (modo de arredondamento): o BigDecimal nunca decide isto por ti.</figcaption>
+</figure>
+<pre><code class="language-java">BigDecimal share = new BigDecimal("10")
+        .divide(new BigDecimal("3"), 2, RoundingMode.HALF_UP);   // 3.33
+
+BigDecimal vat = new BigDecimal("2.345")
+        .setScale(2, RoundingMode.HALF_UP);                      // 2.35</code></pre>
+<p>
+<code>divide(divisor, scale, roundingMode)</code> divide e arredonda; <code>setScale(scale, roundingMode)</code> arredonda um valor que já tens.
+Sem o rounding mode, o <code>setScale</code> também falha (<code>ArithmeticException: Rounding necessary</code>) quando teria de cortar casas.
+</p>
+
+<h2>Os rounding modes</h2>
+<p>
+O <code>RoundingMode</code> (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/RoundingMode.html">documentação</a>)
+tem oito modos. Para dinheiro, quatro chegam. A diferença entre eles está quase toda nos <strong>empates</strong>, quando o valor fica exatamente a meio:
+</p>
+<table>
+  <thead><tr><th>Valor</th><th><code>HALF_UP</code></th><th><code>HALF_EVEN</code></th><th><code>DOWN</code></th><th><code>UP</code></th></tr></thead>
+  <tbody>
+    <tr><td>2,345 (empate)</td><td>2,35</td><td><strong>2,34</strong></td><td>2,34</td><td>2,35</td></tr>
+    <tr><td>2,355 (empate)</td><td>2,36</td><td><strong>2,36</strong></td><td>2,35</td><td>2,36</td></tr>
+    <tr><td>2,3449</td><td>2,34</td><td>2,34</td><td>2,34</td><td>2,35</td></tr>
+    <tr><td>−2,345</td><td>−2,35</td><td>−2,34</td><td>−2,34</td><td>−2,35</td></tr>
+  </tbody>
+</table>
+<p class="note inline">Todos os valores da tabela foram corridos no JDK 25 com <code>setScale(2, modo)</code>.</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  V["2,345<br/>exatamente a meio"] --> HU["HALF_UP<br/>empate afasta-se do zero"] --> A["2,35"]
+  V --> HE["HALF_EVEN<br/>empate vai para o par"] --> B["2,34<br/>(4 é par)"]
+  V --> D["DOWN<br/>corta sempre"] --> C["2,34"]
+</pre>
+<figcaption>O HALF_UP é o arredondamento da escola. O HALF_EVEN é o <em>banker's rounding</em> (arredondamento do banqueiro).</figcaption>
+</figure>
+
+<ul>
+  <li><strong><code>HALF_UP</code></strong>: o que aprendeste na escola. Um 5 arredonda para longe do zero.</li>
+  <li><strong><code>HALF_EVEN</code></strong>: nos empates vai para o vizinho par. A documentação explica porquê: é o modo que "statistically minimizes cumulative error" quando se arredonda muitas vezes seguidas. Chama-se <strong>banker's rounding</strong>.</li>
+  <li><strong><code>DOWN</code></strong>: corta sempre, em direção ao zero. Útil quando não podes cobrar a mais (vais ver no desafio).</li>
+  <li><strong><code>UP</code></strong>: arredonda sempre para longe do zero, mesmo 2,3401 → 2,35.</li>
+</ul>
+<p>
+Qual usar não é uma decisão técnica: <strong>é uma regra de negócio</strong>, muitas vezes definida pela contabilidade ou pela lei.
+O trabalho do backend é nunca deixar a decisão implícita.
+</p>
+
+<h2>Prática: a encomenda da Rita com IVA</h2>
+<p>
+A taxa normal de IVA em Portugal continental é de <strong>23%</strong>
+(<a href="https://www.gov.pt/guias/imposto-sobre-valor-acrescentado-iva-em-portugal">gov.pt</a>; nos Açores e na Madeira as taxas são outras).
+Vamos assumir que o <code>unitPrice</code> é o preço <em>sem</em> IVA.
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  P["unitPrice × quantity<br/>subtotal"] --> V["subtotal × 0.23<br/>arredondar a 2 casas"]
+  V --> T["subtotal + vat<br/>total"]
+  P --> T
+</pre>
+<figcaption>Arredonda-se uma vez, no IVA. O subtotal já é exato.</figcaption>
+</figure>
+<ol class="steps">
+  <li>Cria <code>exercicios\0003\Order.java</code> a partir da tua encomenda da Lição 2.</li>
+  <li>Acrescenta <code>BigDecimal vatRate = new BigDecimal("0.23");</code>.</li>
+  <li>Calcula <code>subtotal</code>, <code>vat</code> (arredondado a 2 casas, <code>HALF_UP</code>) e <code>total</code>.</li>
+  <li>A saída tem de ser <strong>exatamente</strong> esta, incluindo o <code>€</code>:</li>
+</ol>
+<pre class="out"><code>Customer: Rita
+Subtotal: 149.70 €
+VAT (23%): 34.43 €
+Total: 184.13 €</code></pre>
+<p class="note inline">149,70 × 0,23 = 34,431. Com 2 casas e <code>HALF_UP</code> fica 34,43. Confirma que o teu programa chega ao mesmo.</p>
+
+<h2>O cêntimo perdido</h2>
+<p>A Rita quer pagar uma compra de 100,00 € em 3 prestações. A abordagem óbvia:</p>
+<pre><code class="language-java">BigDecimal each = new BigDecimal("100.00")
+        .divide(BigDecimal.valueOf(3), 2, RoundingMode.HALF_UP);
+IO.println(each + " x 3 = " + each.multiply(BigDecimal.valueOf(3)));</code></pre>
+<pre class="out"><code>33.33 x 3 = 99.99</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["Compra<br/>100,00 €"] --> B["3 × 33,33 €"] --> C["Cobrado<br/>99,99 €"]
+  C --> X["0,01 € desapareceu"]
+  classDef bad fill:#3a1f24,stroke:#ff5555,color:#f8f8f2
+  class X bad
+</pre>
+<figcaption>Cada prestação está bem arredondada; o conjunto está errado.</figcaption>
+</figure>
+<p>
+Cada prestação, sozinha, está corretamente arredondada. Mas a soma já não é a compra.
+Martin Fowler descreve exatamente isto no padrão <a href="https://martinfowler.com/eaaCatalog/money.html">Money</a>:
+"it's easy to lose pennies (or your local equivalent) because of rounding errors."
+A regra de ouro: <strong>quando divides dinheiro, a soma das partes tem de ser igual ao todo.</strong>
+</p>
+<p>A técnica chama-se <strong>allocation</strong> (alocação):</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["100,00 € ÷ 3"] --> B["base = 33,33<br/>(arredondar com DOWN)"]
+  B --> R["resto = 100,00 − 3 × 33,33<br/>= 0,01"]
+  R --> F["1.ª prestação<br/>base + resto = 33,34"]
+  classDef ok fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  class F ok
+</pre>
+<figcaption>Calcula-se por baixo e entrega-se o resto a alguém. Nenhum cêntimo se perde.</figcaption>
+</figure>
+
+<ul class="checklist" data-key="0003-arredondamentos">
+  <li><label><input type="checkbox"><span>Provoquei a <code>ArithmeticException</code> e resolvi-a com scale e rounding mode</span></label></li>
+  <li><label><input type="checkbox"><span>Comparei <code>HALF_UP</code> e <code>HALF_EVEN</code> com 2.345 e 2.355</span></label></li>
+  <li><label><input type="checkbox"><span>A encomenda com IVA dá exatamente <code>Total: 184.13 €</code></span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong> feito (abaixo)</span></label></li>
+</ul>
+
+<div class="callout win">
+  <span class="label">Desafio · prestações que batem certo</span>
+  <p>
+  Em <code>exercicios\0003\Installments.java</code>, divide <code>amount = 100.00</code> em 3 prestações usando a allocation do diagrama.
+  A saída tem de ser:
+  </p>
+  <pre class="out"><code>Installment 1: 33.34 €
+Installment 2: 33.33 €
+Installment 3: 33.33 €
+Sum: 100.00 €</code></pre>
+  <p>
+  Depois muda o <code>amount</code> para <code>100.01</code> e corre outra vez. A soma continua certa? A distribuição parece-te justa?
+  Como a distribuirias melhor? (Ainda não precisas de a programar: isso pede um <strong>loop</strong> (ciclo), que é o tema da próxima lição.)
+  </p>
+  <p>
+  <strong>Pergunta de Produto:</strong> uma fatura tem 3 artigos de 0,99 € (sem IVA). Se arredondares o IVA <em>linha a linha</em>, o IVA total dá 0,69 €;
+  se o calculares <em>sobre o total</em>, dá 0,68 €. Os dois números estão bem arredondados. Que pergunta farias à contabilidade, e porque é que esta decisão tem de ficar escrita algures?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Uma divisão sem fim precisa de scale e de rounding mode explícitos.">
+  <p class="q">1. <code>new BigDecimal("10").divide(new BigDecimal("3"))</code> lança uma <strong>exception</strong> (exceção). Porquê?</p>
+  <div class="opts">
+    <button>O resultado nunca acaba e falta dizer onde cortar</button>
+    <button>O BigDecimal não consegue dividir dois inteiros</button>
+    <button>Dividir por três exige sempre o tipo double</button>
+    <button>O divisor tem de ter as mesmas casas decimais</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="HALF_EVEN manda o empate para o vizinho par: 2,34.">
+  <p class="q">2. Quanto dá <code>new BigDecimal("2.345").setScale(2, RoundingMode.HALF_EVEN)</code>?</p>
+  <div class="opts">
+    <button><code>2.34</code></button>
+    <button><code>2.35</code></button>
+    <button><code>2.30</code></button>
+    <button><code>2.40</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Cada parte está bem arredondada, mas a soma das partes deixou de ser o todo.">
+  <p class="q">3. Dividir 100,00 € em 3 partes de 33,33 € está errado porque…</p>
+  <div class="opts">
+    <button>a soma das partes deixa de ser igual ao todo</button>
+    <button>o arredondamento HALF_UP não serve para euros</button>
+    <button>cada uma das partes devia ter três casas decimais</button>
+    <button>as prestações têm de ser sempre números inteiros</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O rounding mode é uma regra de negócio (contabilidade, lei); o código só a torna explícita.">
+  <p class="q">4. Quem deve decidir entre <code>HALF_UP</code> e <code>HALF_EVEN</code> numa fatura?</p>
+  <div class="opts">
+    <button>O negócio e a contabilidade, não o programador</button>
+    <button>O programador, conforme o que achar mais bonito</button>
+    <button>O Java, que escolhe o melhor modo para cada caso</button>
+    <button>Ninguém, porque o resultado é sempre o mesmo</button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>A página do <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/RoundingMode.html"><code>RoundingMode</code></a> (JDK 25):
+  tem uma tabela com todos os modos aplicados aos mesmos números (~10 min). Depois, o texto curto do padrão
+  <a href="https://martinfowler.com/eaaCatalog/money.html">Money</a> de Martin Fowler (~5 min): vais reencontrá-lo quando chegarmos às classes.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz (incluindo o aquecimento),
+  a tua distribuição para 100,01 € e a tua resposta à pergunta da contabilidade. Os ficheiros ficam em <code>exercicios\0003\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0002-dinheiro-com-bigdecimal.html">← Lição 2</a>
+    <a href="../reference/java-basico.html#rounding">Referência: rounding e allocation</a>
+    <a href="0004-conditionals-e-loops.html">Lição 4: conditionals e loops →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

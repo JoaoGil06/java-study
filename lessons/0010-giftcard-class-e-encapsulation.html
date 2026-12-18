@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 10 · GiftCard: class e encapsulation</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 10 · ~35 min · Orientação a objetos · fase 2</p>
+  <h1>GiftCard: um object que muda sem se estragar</h1>
+  <p class="subtitle">No fim, sabes escrever uma <code>class</code> com estado que muda (o saldo de um cartão-oferta) e fechá-la de forma a que ninguém, de fora, consiga deixá-la num estado inválido.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O overflow é silencioso: int stock = Integer.MAX_VALUE; stock++ dá a volta para -2147483648, sem exception (JLS §4.2.2). 3.ª vez que aparece: está a ficar.">
+  <p class="q">Depois de <code>int stock = Integer.MAX_VALUE; stock++;</code>, o que vale <code>stock</code>?</p>
+  <div class="opts">
+    <button>Um número negativo, sem aviso nenhum</button>
+    <button>Continua igual, porque o Java trava</button>
+    <button>Lança uma <code>ArithmeticException</code></button>
+    <button>Passa a <code>long</code> automaticamente</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="compareTo compara só o valor numérico: 2.0 e 2.00 dão 0 (iguais). O equals compara valor e scale, e dá false. Foi o quiz 5 da Lição 9.">
+  <p class="q">Qual destas expressões dá <code>true</code>?</p>
+  <div class="opts">
+    <button><code>new BigDecimal("2.0").compareTo(new BigDecimal("2.00")) == 0</code></button>
+    <button><code>new BigDecimal("2.0").equals(new BigDecimal("2.00")) == true</code></button>
+    <button><code>new BigDecimal("2.0").toString().equals("2.00") == true</code></button>
+    <button><code>new BigDecimal("2.0").scale() == new BigDecimal("2.00").scale()</code></button>
+  </div>
+</div>
+
+<h2>O problema: um saldo que tem de mudar</h2>
+<p>
+A loja vende cartões-oferta (<em>gift cards</em>). A Rita recebe um de 50 €, gasta 19,99 € numa compra e fica com 30,01 €. Mais tarde o João carrega-lhe 10 €. O cartão
+<strong>é sempre o mesmo</strong> (tem um código, <code>GIFT-RITA</code>), mas o saldo vai mudando.
+</p>
+<p>
+Um record não serve bem aqui. Os fields de um record são <code>final</code>, e a cada compra terias de criar um cartão novo e garantir que toda a gente passava a usar o novo.
+Quando uma coisa tem <strong>identidade</strong> (é "aquele" cartão) e <strong>state</strong> (estado: os valores dos seus fields num dado momento) que muda com o tempo,
+usa-se uma <strong>class</strong> (classe) normal. O record da <a href="0009-record-orderline-o-teu-primeiro-tipo.html">Lição 9</a> é um caso especial de class. Hoje escreves tu
+o que o compiler escrevia por ti.
+</p>
+
+<h2>1 · Uma class escrita à mão</h2>
+<pre><code class="language-java">import java.math.BigDecimal;
+
+public class GiftCard {
+    private final String code;          // field: never changes
+    private BigDecimal balance;         // field: changes over time
+
+    public GiftCard(String code, BigDecimal initialBalance) {   // constructor
+        this.code = code;
+        this.balance = initialBalance;
+    }
+
+    public BigDecimal getBalance() {    // getter
+        return balance;
+    }
+
+    public void redeem(BigDecimal amount) {
+        balance = balance.subtract(amount);
+    }
+}</code></pre>
+<p class="callout"><span class="label">Porque é que agora há um <code>import</code>?</span>
+Até aqui escrevias <em>compact source files</em> (só <code>void main()</code>, sem <code>class</code> à volta): esses importam sozinhos todo o módulo <code>java.base</code>,
+onde vive o <code>java.math.BigDecimal</code> (<a href="https://openjdk.org/jeps/512">JEP 512</a>, já visto na <a href="0002-dinheiro-com-bigdecimal.html">Lição 2</a>).
+O <code>GiftCard.java</code> declara <code>class GiftCard</code> explicitamente: é um ficheiro normal e <strong>não</strong> tem esse import automático.
+Só o <code>java.lang</code> (<code>String</code>, <code>IllegalArgumentException</code>…) é importado em todos os ficheiros
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-7.html#jls-7.3">JLS §7.3</a>). Sem a linha do import, o compiler responde <code>cannot find symbol … class BigDecimal</code>.</p>
+<p>Compara com o record. Numa class, <strong>és tu</strong> que declaras tudo:</p>
+<table>
+  <tr><th></th><th><code>record OrderLine</code></th><th><code>class GiftCard</code></th></tr>
+  <tr><td>Fields</td><td>gerados, sempre <code>private final</code></td><td>declaras tu; podes não pôr <code>final</code> (o <code>balance</code> muda)</td></tr>
+  <tr><td>Constructor</td><td>gerado (ou compact)</td><td>escreves tu, com <code>this.x = x</code></td></tr>
+  <tr><td>Ler um valor</td><td>accessor <code>price()</code></td><td>escreves um getter, <code>getBalance()</code> (secção 3)</td></tr>
+  <tr><td><code>toString</code></td><td>gerado: <code>OrderLine[price=5.50, quantity=3]</code></td><td>herdado: <code>GiftCard@1b6d3586</code> (nome + um código)</td></tr>
+  <tr><td><code>equals</code></td><td>gerado: compara os components</td><td>herdado: compara <strong>references</strong>, como o <code>==</code></td></tr>
+</table>
+<p class="note inline">"Herdado" quer dizer que vem de <code>Object</code>, a class de que todas as classes descendem. Herança é a Lição 14. Por agora basta saber isto: uma class que escreves
+sem <code>equals</code> compara por reference. Dois cartões com o mesmo código e o mesmo saldo <strong>não</strong> são <code>equals</code>.</p>
+<p>
+O <code>redeem</code> (resgatar) é o primeiro method que <strong>muda o object</strong>. O <code>balance</code> não tem <code>final</code>, por isso
+<code>balance = balance.subtract(amount)</code> pode trocar o valor do field. A palavra <code>public</code> aparece pela primeira vez; já lá vamos.
+</p>
+
+<h2>2 · A porta aberta, e como se fecha</h2>
+<p>
+Imagina o <code>balance</code> sem <code>private</code>. Qualquer código da loja poderia escrever:
+</p>
+<pre><code class="language-java">// a negative balance: free money
+card.balance = new BigDecimal("-50.00");</code></pre>
+<p>
+E o cartão ficava num estado que não faz sentido no negócio. Na <a href="0009-record-orderline-o-teu-primeiro-tipo.html#constructor">Lição 9</a> protegeste um <strong>invariant</strong>
+(invariante) no constructor: um object que existe é sempre válido. Mas, num object que muda, validar à nascença não chega. É preciso garantir que <strong>todas as mudanças</strong>
+passam por código que valida. Para isso servem os <strong>access modifiers</strong> (modificadores de acesso):
+</p>
+<table>
+  <tr><th>Modifier</th><th>Quem pode usar</th><th>Usa em</th></tr>
+  <tr><td><code>private</code></td><td>só o código dentro da class</td><td>fields, quase sempre</td></tr>
+  <tr><td><code>public</code></td><td>qualquer código, de qualquer sítio</td><td>a class, o constructor e os methods que são o "contrato"</td></tr>
+</table>
+<p class="note inline">Há mais dois níveis (sem modifier e <code>protected</code>), que só fazem sentido com packages: vêm na Lição 16.</p>
+<p>
+Esconder o state atrás de <code>private</code> e deixar o mundo mexer-lhe <strong>só</strong> através de methods que respeitam as regras chama-se <strong>encapsulation</strong>
+(encapsulamento). É a ideia mais importante desta lição:
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  M["Main"] -- "redeem(19.99)" --> R["redeem<br/>valida"]
+  M -- "topUp(10)" --> T["topUp<br/>valida"]
+  M -. "card.balance = -50 ✗" .-> B[("balance<br/>private")]
+  R --> B
+  T --> B
+</pre>
+<figcaption>Encapsulation: o field é <code>private</code>, e as únicas portas são methods que validam. A seta tracejada não compila.</figcaption>
+</figure>
+
+<h3>A surpresa: <code>private</code> é por ficheiro de topo</h3>
+<p>
+Se puseres a class e o <code>void main()</code> no mesmo ficheiro, como fizeste até agora, <code>card.balance = ...</code> <strong>compila</strong>. O acesso a um membro
+<code>private</code> "is permitted only when the access occurs from within the body of the top level class […] that encloses the declaration"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-6.html#jls-6.6.1">JLS §6.6.1</a>). Num ficheiro com <code>void main()</code>, o Java cria uma class à volta
+de tudo (lembras-te do <code>Cart$OrderLine</code> da Lição 9?), por isso o <code>main</code> e o <code>GiftCard</code> estão dentro da mesma class de topo, e o <code>private</code> não trava nada.
+</p>
+<p>
+A partir de hoje, <strong>cada class tem o seu ficheiro</strong>: <code>GiftCard.java</code> e <code>Main.java</code>, na mesma pasta. Desde o JDK 22, <code>java Main.java</code>
+encontra sozinho as outras classes da pasta (<a href="https://openjdk.org/jeps/458">JEP 458</a>). Com ficheiros separados, o compiler já recusa (testado no JDK 25):
+</p>
+<pre class="err"><code>Main.java:4: error: balance has private access in GiftCard
+    card.balance = new BigDecimal("-50.00");
+        ^</code></pre>
+<p class="note inline">Correção à Lição 9: o quiz dizia que <code>line.price</code> "não serve de fora" por o field ser <code>private</code>. É verdade a partir de outro ficheiro.
+No mesmo ficheiro compilava, pela regra acima. O accessor <code>line.price()</code> continua a ser a forma certa.</p>
+
+<h2>3 · Getters, setters e "tell, don't ask"</h2>
+<p>
+Com os fields <code>private</code>, ler um valor passa a ser feito por um method. A convenção, que vem dos <strong>JavaBeans</strong> (secção 6), é esta: "To define a property in a
+bean class, supply public getter and setter methods"
+(<a href="https://docs.oracle.com/javase/tutorial/javabeans/writing/properties.html">Oracle: JavaBeans Properties</a>).
+</p>
+<table>
+  <tr><th>Tipo</th><th>Nome</th><th>Exemplo</th></tr>
+  <tr><td><strong>getter</strong> (para ler)</td><td><code>getX()</code></td><td><code>BigDecimal getBalance()</code></td></tr>
+  <tr><td>getter de um <code>boolean</code></td><td><code>isX()</code></td><td><code>boolean isActive()</code></td></tr>
+  <tr><td><strong>setter</strong> (para escrever)</td><td><code>setX(valor)</code></td><td><code>void setBalance(BigDecimal balance)</code></td></tr>
+</table>
+<p>
+É aqui que muita gente estraga a encapsulation sem dar por isso. Um setter que aceita qualquer coisa reabre a porta que o <code>private</code> fechou:
+</p>
+<pre><code class="language-java">public void setBalance(BigDecimal balance) {
+    this.balance = balance;   // anyone can set -50.00
+}</code></pre>
+<p>
+Pior: obriga quem usa o cartão a saber as regras. Repara neste código, num checkout:
+</p>
+<pre><code class="language-java">// ASK: read the data, decide outside, write it back
+if (card.getBalance().compareTo(amount) &gt;= 0) {
+    card.setBalance(card.getBalance().subtract(amount));
+}
+
+// TELL: ask the card to do it; the rule lives inside
+card.redeem(amount);</code></pre>
+<p>
+Na primeira versão, a regra "não se gasta mais do que o saldo" vive no checkout. Se amanhã outra parte do código (as devoluções, um painel de backoffice) mexer no saldo, tem de
+repetir a regra, e alguém se vai esquecer. Martin Fowler chama a isto <strong>Tell, Don't Ask</strong> (diz, não perguntes): "rather than asking an object for data and acting on that
+data, we should instead tell an object what to do"
+(<a href="https://martinfowler.com/bliki/TellDontAsk.html">Fowler, TellDontAsk</a>).
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+sequenceDiagram
+  participant C as Checkout
+  participant G as GiftCard
+  Note over C,G: Ask
+  C->>G: getBalance()
+  G-->>C: 30.01
+  Note left of C: decide aqui
+  C->>G: setBalance(10.02)
+  Note over C,G: Tell
+  C->>G: redeem(19.99)
+  Note right of G: valida e decide aqui
+</pre>
+<figcaption>Em "ask", a decisão fica fora do object. Em "tell", fica dentro, junto dos dados que protege.</figcaption>
+</figure>
+<p>
+<strong>Regra prática:</strong> getters, quando alguém precisa mesmo de ler (para mostrar o saldo, por exemplo). Setters, só quando qualquer valor é válido. Para mudanças com regras,
+um method com nome de negócio: <code>redeem</code>, <code>topUp</code>, <code>cancel</code>, <code>ship</code>.
+</p>
+
+<h2>4 · Dinheiro dentro do object: <code>compareTo</code> e <code>setScale</code></h2>
+<p>
+O <code>redeem</code> precisa de saber se o saldo chega. Aqui está a armadilha que te apanhou três vezes: <strong>nunca compares dinheiro com <code>equals</code></strong>.
+A documentação do <code>BigDecimal</code> é explícita: "the equals method requires both the numerical value and representation to be the same"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html">Javadoc BigDecimal</a>). E a representação inclui a scale.
+</p>
+<table>
+  <tr><th>Expressão</th><th>Resultado</th><th>Porquê</th></tr>
+  <tr><td><code>new BigDecimal("2.0").equals(new BigDecimal("2.00"))</code></td><td><code>false</code></td><td>scale 1 ≠ scale 2</td></tr>
+  <tr><td><code>new BigDecimal("2.0").compareTo(new BigDecimal("2.00"))</code></td><td><code>0</code></td><td>o mesmo valor: <code>0</code> quer dizer "iguais"</td></tr>
+  <tr><td><code>a.compareTo(b) &lt; 0</code></td><td></td><td>lê-se "<code>a</code> é menor que <code>b</code>"</td></tr>
+  <tr><td><code>new BigDecimal("50").setScale(2)</code></td><td><code>50.00</code></td><td>acrescenta casas sem mudar o valor</td></tr>
+  <tr><td><code>new BigDecimal("5.555").setScale(2)</code></td><td><code>ArithmeticException: Rounding necessary</code></td><td>tirar casas obrigaria a arredondar, e não disseste como</td></tr>
+</table>
+<p>
+O truque do <code>compareTo</code>: escreve a comparação que queres com o <code>0</code> no lugar do segundo número. "Saldo menor que o valor" fica
+<code>balance.compareTo(amount) &lt; 0</code>. "Saldo maior ou igual" fica <code>balance.compareTo(amount) &gt;= 0</code>.
+</p>
+<p>
+E o <code>setScale(2)</code> no constructor resolve o <code>Discount: 0</code> e o carrinho vazio <strong>na origem</strong>. Se o object guarda sempre o saldo com 2 casas, nunca
+imprime <code>50</code>. Foi o que fizeste no <code>subtotal</code> da Lição 9, agora dentro do object, que é o único sítio por onde o valor entra.
+Se precisares de arredondar, já sabes como da <a href="0003-arredondamentos-iva-e-o-centimo-perdido.html">Lição 3</a>: <code>setScale(2, RoundingMode.HALF_UP)</code>.
+</p>
+
+<h2>5 · Mutable vs immutable</h2>
+<p>
+Um object <strong>mutable</strong> (mutável) pode mudar de state depois de criado: o <code>GiftCard</code>. Um object <strong>immutable</strong> (imutável) nunca muda:
+<code>String</code>, <code>BigDecimal</code>, o teu <code>record OrderLine</code>. Para "mudar" um immutable, cria-se outro. Isto tem uma consequência que vale a pena ver
+a acontecer. Prevê cada passo antes de clicar, sobretudo o da linha 13:
+</p>
+
+<div class="stack-sim">
+<pre><code class="language-java">class GiftCard {
+    private BigDecimal balance;
+    // constructor: balance = initialBalance.setScale(2)
+
+    void redeem(BigDecimal amount) {
+        balance = balance.subtract(amount);
+    }
+}
+
+void main() {
+    GiftCard card = new GiftCard("GIFT-RITA", new BigDecimal("50"));
+    GiftCard joao = card;
+    joao.redeem(new BigDecimal("19.99"));
+    IO.println(card.getBalance());
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 11, "stack": [ { "name": "main", "vars": [["card", "→ #3"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>50</code> (scale 0): já ninguém aponta para mim", "gone": true },
+             { "id": "#2", "type": "BigDecimal", "note": "<code>50.00</code>: criado pelo <code>setScale(2)</code>" },
+             { "id": "#3", "type": "GiftCard", "note": "code = GIFT-RITA · balance → #2" } ],
+   "say": "O constructor recebeu o #1 (<code>50</code>) e guardou o resultado do <code>setScale(2)</code>, que é um BigDecimal <strong>novo</strong> (#2). O BigDecimal é immutable: o #1 não mudou. Prevê: o que muda no heap com a linha 12?" },
+ { "line": 12, "stack": [ { "name": "main", "vars": [["card", "→ #3"], ["joao", "→ #3"]] } ],
+   "heap": [ { "id": "#2", "type": "BigDecimal", "note": "<code>50.00</code>" },
+             { "id": "#3", "type": "GiftCard", "note": "code = GIFT-RITA · balance → #2" } ],
+   "say": "Nada no heap. <code>joao = card</code> copia a <strong>reference</strong>: duas variáveis, um só cartão. Prevê: se o João gastar, a Rita vê?" },
+ { "line": 13, "stack": [ { "name": "main", "vars": [["card", "→ #3"], ["joao", "→ #3"]] } ],
+   "heap": [ { "id": "#2", "type": "BigDecimal", "note": "<code>50.00</code>" },
+             { "id": "#3", "type": "GiftCard", "note": "code = GIFT-RITA · balance → #2" },
+             { "id": "#4", "type": "BigDecimal", "note": "<code>19.99</code>: o argumento" } ],
+   "say": "O argumento é avaliado primeiro: nasce o #4." },
+ { "line": 6, "stack": [ { "name": "main", "at": 13, "vars": [["card", "→ #3"], ["joao", "→ #3"]] }, { "name": "redeem", "vars": [["this", "→ #3"], ["amount", "→ #4"]] } ],
+   "heap": [ { "id": "#2", "type": "BigDecimal", "note": "<code>50.00</code>" },
+             { "id": "#3", "type": "GiftCard", "note": "code = GIFT-RITA · balance → #2" },
+             { "id": "#4", "type": "BigDecimal", "note": "<code>19.99</code>" } ],
+   "say": "Frame do <code>redeem</code>: <code>this</code> aponta para o #3, o mesmo cartão para onde <code>card</code> aponta. Prevê: o <code>subtract</code> muda o #2?" },
+ { "line": 6, "stack": [ { "name": "main", "at": 13, "vars": [["card", "→ #3"], ["joao", "→ #3"]] }, { "name": "redeem", "vars": [["this", "→ #3"], ["amount", "→ #4"]] } ],
+   "heap": [ { "id": "#2", "type": "BigDecimal", "note": "<code>50.00</code>: já ninguém aponta para mim", "gone": true },
+             { "id": "#3", "type": "GiftCard", "note": "code = GIFT-RITA · balance → <strong>#5</strong>" },
+             { "id": "#4", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#5", "type": "BigDecimal", "note": "<code>30.01</code>: criado pelo <code>subtract</code>" } ],
+   "say": "Não. O <code>subtract</code> cria o #5 e o <strong>field</strong> do cartão passa a apontar para ele. Duas coisas ao mesmo tempo: o BigDecimal é immutable (o #2 ficou igual), o GiftCard é mutable (o #3 mudou)." },
+ { "line": 14, "stack": [ { "name": "main", "vars": [["card", "→ #3"], ["joao", "→ #3"]] } ],
+   "heap": [ { "id": "#3", "type": "GiftCard", "note": "code = GIFT-RITA · balance → #5" },
+             { "id": "#5", "type": "BigDecimal", "note": "<code>30.01</code>" } ],
+   "out": "30.01",
+   "say": "<code>card.getBalance()</code> devolve <code>30.01</code>: a Rita vê o gasto do João, porque é o mesmo object. Com um immutable, isto nunca podia acontecer." },
+ { "line": 15, "stack": [], "heap": [],
+   "say": "Fim. A guardar: partilhar uma reference para um object <strong>mutable</strong> é partilhar as mudanças. Às vezes é isso que queres (um cartão é um cartão); às vezes é um bug difícil de encontrar." }
+]
+</script>
+</div>
+
+<table>
+  <tr><th></th><th>Immutable (<code>record OrderLine</code>, <code>BigDecimal</code>, <code>String</code>)</th><th>Mutable (<code>GiftCard</code>)</th></tr>
+  <tr><td>Depois de criado</td><td>nunca muda</td><td>muda através dos seus methods</td></tr>
+  <tr><td>Validar</td><td>uma vez, no constructor</td><td>no constructor <strong>e</strong> em cada method que muda o state</td></tr>
+  <tr><td>Partilhar a reference</td><td>seguro: ninguém o estraga por trás de ti</td><td>quem tem a reference vê (e faz) mudanças</td></tr>
+  <tr><td>"Mudar"</td><td>cria um object novo</td><td>altera o próprio object</td></tr>
+  <tr><td>Bom para</td><td>valores: dinheiro, linhas de encomenda, moradas, datas</td><td>coisas com identidade e ciclo de vida: cartão, conta, encomenda</td></tr>
+</table>
+
+<h3>Receita de uma class immutable</h3>
+<p>Joshua Bloch, em <em>Effective Java</em> (Item 17, "Minimize mutability"), dá cinco regras. O record cumpre-as por ti; numa class escreves tu:</p>
+<ol class="steps">
+  <li>Não ter methods que mudem o state (nada de setters).</li>
+  <li>Impedir que a class seja estendida por outra: <code>final class</code> (Lição 11).</li>
+  <li>Todos os fields <code>final</code>.</li>
+  <li>Todos os fields <code>private</code>.</li>
+  <li>Se um field aponta para um object mutable, não deixar ninguém de fora chegar-lhe (nem recebê-lo nem devolvê-lo sem fazer uma cópia).</li>
+</ol>
+<p class="note inline">Na dúvida, começa immutable e só tornas mutable quando o negócio o pedir. O <code>code</code> do cartão é <code>final</code> por isso: um cartão não muda de código.</p>
+
+<h3>No caderno</h3>
+<p>Escreve o que cada linha imprime, sem correr. Desenha o heap se ajudar.</p>
+<pre><code class="language-java">GiftCard a = new GiftCard("GIFT-JOAO", new BigDecimal("20"));
+GiftCard b = a;
+GiftCard c = new GiftCard("GIFT-JOAO", new BigDecimal("20"));
+b.redeem(new BigDecimal("5"));
+IO.println(a.getBalance());
+IO.println(c.getBalance());
+IO.println(a == b);
+IO.println(a == c);
+IO.println(a.equals(c));</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p><code>15.00</code>, <code>20.00</code>, <code>true</code>, <code>false</code>, <code>false</code>.</p>
+  <p><code>a</code> e <code>b</code> são o mesmo object, por isso o gasto feito por <code>b</code> vê-se em <code>a</code>. O <code>c</code> é outro cartão. O último é <code>false</code> porque o
+  <code>GiftCard</code> não tem <code>equals</code> próprio: herdou o de <code>Object</code>, que compara references (secção 1). Ensinar uma class a comparar-se por valor, e quando
+  isso faz sentido para uma entity com identidade, é tema da fase 3.</p>
+</details>
+
+<h2>6 · POJO e JavaBean: os nomes que vais ouvir</h2>
+<p>
+Uma <strong>POJO</strong> é uma "Plain Old Java Object": uma class normal, que não depende de nenhuma framework. O nome foi criado por Martin Fowler, Rebecca Parsons e Josh MacKenzie
+em 2000, para dar um nome atraente a objects simples numa altura em que as frameworks obrigavam a estender classes delas
+(<a href="https://martinfowler.com/bliki/POJO.html">Fowler, POJO</a>). O teu <code>GiftCard</code> é uma POJO.
+</p>
+<p>
+Um <strong>JavaBean</strong> é uma POJO que segue uma convenção mais apertada, pensada para ferramentas que criam e preenchem objects sozinhas: um constructor sem argumentos, fields
+<code>private</code> e um getter e um setter para cada propriedade.
+</p>
+<table>
+  <tr><th></th><th>record</th><th>POJO</th><th>JavaBean</th></tr>
+  <tr><td>Constructor</td><td>com todos os components</td><td>o que fizer sentido</td><td><code>public</code>, <strong>sem argumentos</strong></td></tr>
+  <tr><td>Ler</td><td><code>price()</code></td><td>getters, se precisares</td><td><code>getX()</code> / <code>isX()</code></td></tr>
+  <tr><td>Escrever</td><td>impossível (immutable)</td><td>methods de negócio</td><td><code>setX()</code> para tudo</td></tr>
+  <tr><td>Invariant</td><td>garantido no constructor</td><td>garantido pelos methods</td><td>difícil: nasce vazio e qualquer setter aceita tudo</td></tr>
+  <tr><td>Exemplo</td><td><code>OrderLine</code></td><td><code>GiftCard</code></td><td>uma entity JPA (fase 7)</td></tr>
+</table>
+
+<h3>Ponte para o Spring</h3>
+<p>
+Isto vai importar já na fase 7. O JPA (a peça que guarda objects na base de dados) cria os objects sozinho quando os lê da base de dados, e para isso exige:
+"The entity class must have a public or protected constructor with no parameters". Também diz que "The entity class must be non-final" e que
+"An enum, record, or interface may not be designated as an entity"
+(<a href="https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2">Jakarta Persistence 3.2, §2.1</a>).
+</p>
+<p>
+Ou seja, a ferramenta empurra-te para o JavaBean, e o JavaBean empurra-te para perder o invariant. Um bom backend developer resolve esta tensão: o constructor sem argumentos
+fica <code>protected</code> (só para o JPA), não há setters para o que tem regras, e as mudanças passam por methods como <code>redeem</code>. Vais fazer isto na fase 7. Fica com a ideia:
+<strong>a ferramenta pede uma porta; tu decides quem passa por ela</strong>. (O Lombok, que gera getters e setters, vem com o Spring.)
+</p>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0010-giftcard">
+  <li><label><input type="checkbox"><span>Pus o <code>GiftCard</code> no mesmo ficheiro que o <code>main</code>, escrevi <code>card.balance = ...</code> e vi que compila</span></label></li>
+  <li><label><input type="checkbox"><span>Separei em dois ficheiros e li o erro <code>has private access</code></span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: o exercício da secção 5, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0010\</code> com o comparador a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: o <code>pay</code>, com o comparador a dizer ✓</span></label></li>
+</ul>
+
+<h3>Exercício · o cartão-oferta da Rita</h3>
+<p>Em <code>exercicios\0010\</code>, dois ficheiros: <code>GiftCard.java</code> (a class) e <code>Main.java</code> (com o <code>void main()</code>). Corre com <code>java Main.java</code>.</p>
+<p><code>public class GiftCard</code>, com os fields <code>private final String code</code> e <code>private BigDecimal balance</code>, e:</p>
+<ol>
+  <li><code>public GiftCard(String code, BigDecimal initialBalance)</code>:
+    <ul>
+      <li><code>code</code> <code>null</code> ou só com espaços → <code>IllegalArgumentException</code> com <code>Code is required</code>;</li>
+      <li>saldo inicial negativo → <code>IllegalArgumentException</code> com <code>Initial balance cannot be negative: </code> seguido do valor;</li>
+      <li>guarda o saldo <strong>sempre com 2 casas</strong>.</li>
+    </ul>
+  </li>
+  <li><code>getCode()</code> e <code>getBalance()</code>. <strong>Sem setters.</strong></li>
+  <li><code>public void redeem(BigDecimal amount)</code>:
+    <ul>
+      <li><code>amount</code> zero ou negativo → <code>Amount must be positive: </code> seguido do valor;</li>
+      <li><code>amount</code> maior que o saldo → <code>Insufficient balance: </code> seguido do saldo;</li>
+      <li>senão, tira o valor ao saldo.</li>
+    </ul>
+  </li>
+  <li><code>public void topUp(BigDecimal amount)</code> (carregar): a mesma validação do valor positivo, e soma ao saldo.</li>
+</ol>
+<p>O <code>main</code>:</p>
+<pre><code class="language-java">GiftCard card = new GiftCard("GIFT-RITA", new BigDecimal("50"));
+IO.println(card.getCode() + ": " + card.getBalance() + " €");
+
+card.redeem(new BigDecimal("19.99"));
+IO.println("After redeem 19.99: " + card.getBalance() + " €");
+
+card.topUp(new BigDecimal("10"));
+IO.println("After top-up 10: " + card.getBalance() + " €");
+
+card.redeem(new BigDecimal("100"));</code></pre>
+<div class="output-check">
+<pre class="out"><code>GIFT-RITA: 50.00 €
+After redeem 19.99: 30.01 €
+After top-up 10: 40.01 €
+Exception in thread "main" java.lang.IllegalArgumentException: Insufficient balance: 40.01</code></pre>
+</div>
+<p class="note inline">Cola só até à primeira linha do erro. Vou correr a tua class com outros dados, por exemplo resgatar <strong>exatamente</strong> o saldo com outra scale
+(<code>redeem(new BigDecimal("40.010"))</code> tem de funcionar). Os nomes dos methods e as mensagens têm de ser exatamente estes.</p>
+
+<div class="callout win">
+  <span class="label">Desafio · pagar parte com o cartão</span>
+  <p>No checkout, a Rita usa o cartão numa encomenda maior do que o saldo. Escreve <code>public BigDecimal pay(BigDecimal orderTotal)</code>:</p>
+  <ul>
+    <li><code>orderTotal</code> zero ou negativo → <code>Amount must be positive: </code> seguido do valor;</li>
+    <li>o cartão paga o que conseguir (o saldo todo, ou só o total, se o saldo chegar);</li>
+    <li>devolve <strong>quanto falta pagar</strong> por outro meio (<code>0.00</code> se o cartão pagou tudo).</li>
+  </ul>
+  <p>Dica: <code>a.min(b)</code> devolve o menor dos dois <code>BigDecimal</code>. No <code>main</code>, troca a última linha por:</p>
+<pre><code class="language-java">IO.println("Left to pay: " + card.pay(new BigDecimal("55.00")) + " €");
+IO.println("Balance: " + card.getBalance() + " €");</code></pre>
+  <div class="output-check">
+<pre class="out"><code>GIFT-RITA: 50.00 €
+After redeem 19.99: 30.01 €
+After top-up 10: 40.01 €
+Left to pay: 14.99 €
+Balance: 0.00 €</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): o apoio ao cliente pede um <code>setBalance</code> para "corrigir saldos à mão" quando um cliente reclama. O que respondes?
+  Se não for um setter, que method darias, e que informação devia ele exigir?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Com GiftCard.java e Main.java separados, o compiler recusa: balance has private access in GiftCard. No mesmo ficheiro compilava, porque private é por class de topo (JLS §6.6.1).">
+  <p class="q">1. <code>Main.java</code> e <code>GiftCard.java</code> são ficheiros separados. O que acontece com <code>card.balance = BigDecimal.TEN;</code> no <code>main</code>?</p>
+  <div class="opts">
+    <button>Não compila: o field é <code>private</code></button>
+    <button>Compila, mas rebenta ao correr</button>
+    <button>Compila e muda o saldo do cartão</button>
+    <button>Compila, mas o valor é ignorado</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Um setter público que aceita qualquer valor deixa qualquer código pôr o object num estado inválido: o private deixa de proteger o invariant.">
+  <p class="q">2. Porque é que o <code>GiftCard</code> não deve ter <code>setBalance</code>?</p>
+  <div class="opts">
+    <button>Deixa qualquer código quebrar o invariant</button>
+    <button>Os setters são proibidos em classes Java</button>
+    <button>O compiler não aceita setters em BigDecimal</button>
+    <button>Um setter torna o object automaticamente immutable</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Tell, Don't Ask: diz ao object o que fazer; a regra do saldo fica dentro dele. As outras pedem dados e decidem fora.">
+  <p class="q">3. Qual destas linhas segue o "Tell, Don't Ask"?</p>
+  <div class="opts">
+    <button><code>card.redeem(amount);</code></button>
+    <button><code>card.setBalance(card.getBalance().subtract(amount));</code></button>
+    <button><code>if (card.getBalance().signum() &gt; 0) { ... }</code></button>
+    <button><code>BigDecimal b = card.getBalance(); b = b.subtract(amount);</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="b = a copia a reference: há um só cartão. O redeem por b muda o object que a também vê. Com setScale(2) no constructor, 50 fica 50.00 e o resultado é 40.00.">
+  <p class="q">4. <code>GiftCard a = new GiftCard("X", new BigDecimal("50")); GiftCard b = a; b.redeem(BigDecimal.TEN);</code> Quanto devolve <code>a.getBalance()</code>?</p>
+  <div class="opts">
+    <button><code>40.00</code></button>
+    <button><code>50.00</code></button>
+    <button><code>40</code></button>
+    <button><code>10.00</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="setScale(2) sem rounding mode lança ArithmeticException (Rounding necessary) se tiver de cortar casas. Para arredondar, passa um RoundingMode.">
+  <p class="q">5. O que dá <code>new BigDecimal("5.555").setScale(2)</code>?</p>
+  <div class="opts">
+    <button>Lança <code>ArithmeticException</code></button>
+    <button>Devolve <code>5.56</code>, arredondado</button>
+    <button>Devolve <code>5.55</code>, cortado</button>
+    <button>Devolve <code>5.555</code>, sem mudar</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="String, BigDecimal e records não mudam depois de criados. O GiftCard muda o balance no redeem: é mutable.">
+  <p class="q">6. Qual destes tipos é <strong>mutable</strong>?</p>
+  <div class="opts">
+    <button><code>GiftCard</code></button>
+    <button><code>String</code></button>
+    <button><code>BigDecimal</code></button>
+    <button><code>OrderLine</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Jakarta Persistence 3.2 §2.1: a entity precisa de um constructor public ou protected sem parâmetros, não pode ser final e não pode ser um record.">
+  <p class="q">7. Na fase 7, o que é que o JPA exige a uma entity?</p>
+  <div class="opts">
+    <button>Um constructor sem argumentos, <code>public</code> ou <code>protected</code></button>
+    <button>Que seja declarada como <code>record</code>, para ser immutable</button>
+    <button>Que seja <code>final</code>, para ninguém a poder estender</button>
+    <button>Que todos os seus fields sejam declarados <code>public</code></button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<h3>Classifica: <code>record</code> ou <code>class</code>?</h3>
+<p>Para cada caso do negócio, pergunta-te: <em>o estado muda depois de criado?</em> E há alguma regra técnica que decida por ti?
+Arrasta (ou clica no cartão e depois na coluna; com o teclado, seleciona e carrega em <kbd>1</kbd> ou <kbd>2</kbd>).</p>
+
+<div class="sort-drop" data-prompt="Arrasta cada caso para o tipo que escolherias.">
+  <div class="sd-bucket" data-key="record"><code>record</code> · immutable</div>
+  <div class="sd-bucket" data-key="class"><code>class</code> · com estado que muda</div>
+  <div class="sd-item" data-key="record" data-why="Produto, quantidade e preço ficam fixos depois de criados: são dados que andam juntos, o OrderLine da Lição 9.">Linha de encomenda: produto, quantidade e preço unitário</div>
+  <div class="sd-item" data-key="class" data-why="O saldo desce a cada compra e tem um invariant a proteger (nunca negativo): estado que muda, atrás de private e de methods como redeem.">Cartão-oferta cujo saldo desce a cada compra</div>
+  <div class="sd-item" data-key="record" data-why="Quando o João muda de casa, não se altera a morada antiga: cria-se uma nova. Valor sem identidade própria, immutable.">Morada de envio: rua, código postal e cidade</div>
+  <div class="sd-item" data-key="class" data-why="A Rita adiciona e remove artigos: a lista muda ao longo do tempo. Mutable, com methods como add e remove.">Carrinho onde a cliente adiciona e remove artigos</div>
+  <div class="sd-item" data-key="record" data-why="Um valor em dinheiro não muda: 10,00 € + 5,00 € dá um valor novo, tal como o BigDecimal. Clássico record (value object).">Valor em dinheiro: montante e moeda</div>
+  <div class="sd-item" data-key="class" data-why="Os pontos sobem e descem e não podem ficar negativos: o mesmo padrão do GiftCard.">Conta de fidelização cujos pontos sobem e descem</div>
+  <div class="sd-item" data-key="record" data-why="É um resultado devolvido por um method: criado, lido e deitado fora. Nada muda depois de existir.">Resultado do cálculo de portes: preço e prazo</div>
+  <div class="sd-item" data-key="class" data-why="Secção 6: uma entity JPA não pode ser um record (precisa de constructor sem argumentos e não pode ser final), mesmo que os dados mudem pouco.">Cliente guardado na base de dados como entity JPA</div>
+  <div class="sd-item" data-key="class" data-why="O estado passa de ativa a suspensa ou cancelada: muda ao longo da vida do object. (Na L12 o estado vira um enum, mas a subscrição continua class.)">Subscrição que passa de ativa a cancelada</div>
+</div>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://martinfowler.com/bliki/TellDontAsk.html">Martin Fowler: TellDontAsk</a> (~5 min): o princípio da secção 3, explicado por quem lhe deu o nome, com um exemplo de
+  código. Para ir mais fundo: <em>Effective Java</em>, de Joshua Bloch, Items 16 ("In public classes, use accessor methods, not public fields") e 17 ("Minimize mutability").</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz e a resposta à pergunta de Produto,
+  confirma o ✓ do comparador e deixa os ficheiros em <code>exercicios\0010\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0009-record-orderline-o-teu-primeiro-tipo.html">← Lição 9</a>
+    <a href="../reference/java-basico.html#encapsulation">Referência: classes e encapsulation →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

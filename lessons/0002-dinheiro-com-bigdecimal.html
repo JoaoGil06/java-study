@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 2 · Euros sem surpresas: porque é que o double mente e o BigDecimal não</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 2 · ~25 min · Fundamentos</p>
+  <h1>Euros sem surpresas: porque é que o <code>double</code> mente e o <code>BigDecimal</code> não</h1>
+  <p class="subtitle">No fim, a tua encomenda calcula euros ao cêntimo, e saberás as três armadilhas do <code>BigDecimal</code> que apanham devs com anos de experiência.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O compiler recusa o código: nenhuma linha corre. Revisão da Lição 1.">
+  <p class="q">Escreves <code>double total = "149.70";</code> e corres o ficheiro. O que acontece?</p>
+  <div class="opts">
+    <button>Compilation error: nada chega a correr</button>
+    <button>Corre e o total fica igual a zero</button>
+    <button>Corre e converte o texto em número</button>
+    <button>Corre e só falha na linha seguinte</button>
+  </div>
+</div>
+
+<h2>O bug na tua própria regra</h2>
+<p>
+A tua regra da Lição 1 estava certa: "acima de 100 €" exclui os 100 €. Agora imagina um carrinho com três artigos:
+<strong>10,00 €</strong>, <strong>58,02 €</strong> e <strong>31,98 €</strong>. O total é exatamente 100,00 €, por isso o envio <em>não</em> devia ser grátis.
+</p>
+<pre><code class="language-java">void main() {
+    double total = 10.00 + 58.02 + 31.98;
+    boolean freeShipping = total &gt; 100;
+    IO.println("Total: " + total);
+    IO.println("Free shipping: " + freeShipping);
+}</code></pre>
+<pre class="out"><code>Total: 100.00000000000001
+Free shipping: true</code></pre>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  C["Carrinho<br/>10,00 + 58,02 + 31,98"] --> D["double soma<br/>100.00000000000001"]
+  D --> R{"&gt; 100 ?"}
+  R -- sim --> B["Envio grátis<br/>oferecido por engano"]
+  classDef bad fill:#3a1f24,stroke:#ff5555,color:#f8f8f2
+  class B bad
+</pre>
+<figcaption>A regra de negócio está certa. É o tipo de dados que a trai.</figcaption>
+</figure>
+<p>
+Uma diferença invisível, de 0,00000000000001 € (nem um cêntimo, nem perto), e a loja oferece portes que não devia.
+Multiplica isto por milhares de encomendas e por cálculos de IVA, descontos e reembolsos, e tens o tipo de bug que chega à contabilidade.
+</p>
+
+<h2>Porquê: o <code>double</code> pensa em binário</h2>
+<p>
+O <code>double</code> guarda números em <strong>binary floating point</strong> (vírgula flutuante binária) de 64 bits, segundo a norma IEEE 754
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.2.3">Java Language Specification, §4.2.3</a>).
+O problema é que muitas frações decimais simples não têm representação exata em binário. É o mesmo que acontece com 1/3 em decimal:
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TB
+  subgraph DEC ["Em decimal (o nosso sistema)"]
+    direction LR
+    T["1/3"] --> T2["0,3333…<br/>nunca acaba"] --> T3["cortado:<br/>0,3333"]
+  end
+  subgraph BIN ["Em binário (o double)"]
+    direction LR
+    U["0,1"] --> U2["0,000110011…<br/>nunca acaba"] --> U3["cortado:<br/>quase 0,1"]
+  end
+  DEC ~~~ BIN
+</pre>
+<figcaption>Cortar uma dízima infinita deixa sempre um pequeno erro. Somas sucessivas acumulam esses erros.</figcaption>
+</figure>
+<p>
+Para física, gráficos ou estatística, esse erro minúsculo não importa. Para dinheiro importa sempre, porque o dinheiro é <em>decimal</em> por definição:
+um cêntimo é exatamente 0,01 €, nem mais nem menos.
+</p>
+
+<h2>A solução: <code>BigDecimal</code>, um decimal exato</h2>
+<p>
+O <code>BigDecimal</code> (pacote <code>java.math</code>) guarda o número como um <strong>unscaled value</strong> (um inteiro sem vírgula) mais uma <strong>scale</strong> (escala),
+que diz quantas casas decimais tem
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html">documentação oficial</a>).
+Como um inteiro é sempre exato, o decimal também o é.
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  V["49,90 €"] --> U["unscaled value<br/>4990"]
+  V --> S["scale<br/>2"]
+  U --> R["4990 × 10⁻²<br/>= 49,90 exato"]
+  S --> R
+  classDef ok fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  class R ok
+</pre>
+<figcaption>Confirmado no JDK: <code>new BigDecimal("49.90")</code> tem <code>unscaledValue()</code> = 4990 e <code>scale()</code> = 2.</figcaption>
+</figure>
+
+<p>O mesmo carrinho, agora com <code>BigDecimal</code>:</p>
+<pre><code class="language-java">void main() {
+    BigDecimal freeShippingThreshold = new BigDecimal("100.00");
+    BigDecimal total = new BigDecimal("10.00")
+            .add(new BigDecimal("58.02"))
+            .add(new BigDecimal("31.98"));
+    boolean freeShipping = total.compareTo(freeShippingThreshold) &gt; 0;
+    IO.println("Total: " + total);
+    IO.println("Free shipping: " + freeShipping);
+}</code></pre>
+<pre class="out"><code>Total: 100.00
+Free shipping: false</code></pre>
+
+<p>Repara em três diferenças em relação ao <code>double</code>:</p>
+<table>
+  <thead><tr><th>Com <code>double</code></th><th>Com <code>BigDecimal</code></th><th>Porquê</th></tr></thead>
+  <tbody>
+    <tr><td><code>10.00</code></td><td><code>new BigDecimal("10.00")</code></td><td>é um objeto; cria-se a partir de texto (ver armadilha 1)</td></tr>
+    <tr><td><code>a + b</code></td><td><code>a.add(b)</code></td><td>o Java não tem <code>+</code> para objetos; usa-se <code>add</code>, <code>subtract</code>, <code>multiply</code></td></tr>
+    <tr><td><code>total &gt; threshold</code></td><td><code>total.compareTo(freeShippingThreshold) &gt; 0</code></td><td><code>compareTo</code> devolve negativo, 0 ou positivo (ver armadilha 2)</td></tr>
+  </tbody>
+</table>
+<p class="note inline">
+Num <em>compact source file</em> não precisas de <code>import</code>: o JDK 25 importa automaticamente todo o módulo <code>java.base</code>,
+onde vive o <code>java.math</code> (<a href="https://openjdk.org/jeps/512">JEP 512</a>). Numa classe normal escreves <code>import java.math.BigDecimal;</code> no topo.
+</p>
+
+<h2>As três armadilhas (é aqui que se separa júnior de sénior)</h2>
+
+<h3>1 · Nunca criar a partir de um <code>double</code></h3>
+<pre><code class="language-java">IO.println(new BigDecimal(0.1));      // ✗ see below
+IO.println(new BigDecimal("0.1"));    // ✓ 0.1
+IO.println(BigDecimal.valueOf(0.1));  // ✓ 0.1</code></pre>
+<pre class="out"><code>0.1000000000000000055511151231257827021181583404541015625
+0.1
+0.1</code></pre>
+<p>
+O <code>0.1</code> já chega errado ao construtor, porque já é um <code>double</code>. O <code>BigDecimal</code> guarda fielmente esse erro.
+A própria documentação avisa que os resultados deste construtor "can be somewhat unpredictable".
+</p>
+
+<h3>2 · Comparar com <code>compareTo</code>, nunca com <code>equals</code></h3>
+<pre><code class="language-java">BigDecimal a = new BigDecimal("2.0");
+BigDecimal b = new BigDecimal("2.00");
+IO.println(a.equals(b));     // ✗ false
+IO.println(a.compareTo(b));  // ✓ 0 (same value)</code></pre>
+<p>
+O <code>equals</code> compara valor <strong>e scale</strong>: para ele, 2,0 e 2,00 são diferentes (a documentação diz literalmente "2.0 is not equal to 2.00").
+Numa regra de negócio, queres sempre o valor, por isso usa <code>compareTo</code>.
+</p>
+
+<h3>3 · É immutable (imutável): o resultado tem de ser guardado</h3>
+<pre><code class="language-java">BigDecimal balance = new BigDecimal("10.00");
+balance.add(new BigDecimal("5.00"));          // no visible effect!
+IO.println(balance);                          // 10.00
+balance = balance.add(new BigDecimal("5.00"));  // ✓ keeps the new object
+IO.println(balance);                          // 15.00</code></pre>
+<p>
+Um <code>BigDecimal</code> nunca muda depois de criado ("Immutable", diz a documentação). O <code>add</code> devolve um <em>novo</em> objeto.
+Se não o guardares, perdes o resultado e o compiler não te avisa. É um dos bugs mais silenciosos que vais encontrar.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["Valor em euros"] --> Q1{"Vem de texto?"}
+  Q1 -- sim --> OK1["new BigDecimal(texto)"]
+  Q1 -- "não, é double" --> OK2["BigDecimal.valueOf(d)"]
+  OK1 --> CMP["comparar:<br/>compareTo"]
+  OK2 --> CMP
+  CMP --> SAVE["operar:<br/>x = x.add(y)"]
+  classDef ok fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  class SAVE ok
+</pre>
+<figcaption>As três armadilhas como um fluxo: criar bem, comparar bem, guardar o resultado.</figcaption>
+</figure>
+
+<h2>Prática</h2>
+<ol class="steps">
+  <li>Cria <code>exercicios\0002\</code> e copia para lá a tua encomenda da Lição 1, já com o nome <strong><code>Order.java</code></strong> (com O maiúsculo) e o código em inglês. A cliente passa a ser a Rita.</li>
+  <li>Converte <code>unitPrice</code> e <code>total</code> para <code>BigDecimal</code>. Dica: para multiplicar por um <code>int</code>, usa <code>BigDecimal.valueOf(quantity)</code>.</li>
+  <li>Converte a regra do envio para <code>compareTo</code>.</li>
+  <li>Com a quantidade 3, a saída tem de ser exatamente:</li>
+</ol>
+<pre class="out"><code>Customer: Rita
+Total: 149.70 €
+Free shipping: true</code></pre>
+<p class="note inline">Repara no <code>149.70</code>: o <code>double</code> mostrava <code>149.7</code>. O <code>BigDecimal</code> mantém a scale 2, ou seja, os cêntimos.</p>
+
+<ul class="checklist" data-key="0002-bigdecimal">
+  <li><label><input type="checkbox"><span>Corri o carrinho com <code>double</code> e vi o envio grátis indevido</span></label></li>
+  <li><label><input type="checkbox"><span>Converti a encomenda para <code>BigDecimal</code> e vi <code>Total: 149.70 €</code></span></label></li>
+  <li><label><input type="checkbox"><span>Provoquei de propósito as três armadilhas e vi cada uma acontecer</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong> feito (abaixo)</span></label></li>
+</ul>
+
+<div class="callout win">
+  <span class="label">Desafio · o carrinho que não se deixa enganar</span>
+  <p>
+  Num ficheiro <code>Cart.java</code>, guarda os três preços (10,00 €, 58,02 € e 31,98 €) e o limite do envio grátis em variáveis <code>BigDecimal</code>.
+  Soma-os, aplica a regra e confirma <code>Free shipping: false</code>.
+  Depois muda o último preço para 31,99 € e confirma que passa a <code>true</code>.
+  </p>
+  <p>
+  <strong>Pergunta extra, de Produto:</strong> o envio grátis deve ser calculado sobre o total <em>antes</em> ou <em>depois</em> de um cupão de desconto?
+  Não há resposta certa em Java: escolhe uma, explica porquê, e diz-me que pergunta farias ao negócio para confirmar.
+  </p>
+</div>
+
+<h2>Para a próxima lição</h2>
+<p>Experimenta:</p>
+<pre><code class="language-java">void main() { IO.println(new BigDecimal("10").divide(new BigDecimal("3"))); }</code></pre>
+<pre class="err"><code>Exception in thread "main" java.lang.ArithmeticException: Non-terminating decimal expansion; no exact representable decimal result.</code></pre>
+<p>
+10 € a dividir por 3 não tem resultado exato. Alguém tem de decidir <em>para onde vai o cêntimo que sobra</em>. É disso que trata a próxima lição:
+arredondamentos, IVA e o padrão <a href="https://martinfowler.com/eaaCatalog/money.html">Money</a>, de Martin Fowler.
+</p>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="O double guarda frações binárias aproximadas; 58.02 e 31.98 não são exatos em binário.">
+  <p class="q">1. Porque é que <code>10.00 + 58.02 + 31.98</code> dá <code>100.00000000000001</code> em <code>double</code>?</p>
+  <div class="opts">
+    <button>Frações decimais não são exatas em binário</button>
+    <button>O Java arredonda sempre os números para cima</button>
+    <button>O double só guarda duas casas decimais exatas</button>
+    <button>A soma de três valores perde um bit inteiro</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O 0.1 já é um double com erro antes de chegar ao construtor. Usa texto ou valueOf.">
+  <p class="q">2. Qual destas linhas cria exatamente 0,10 €?</p>
+  <div class="opts">
+    <button><code>new BigDecimal("0.10")</code></button>
+    <button><code>new BigDecimal(0.10000)</code></button>
+    <button><code>new BigDecimal(0.1 + 0)</code></button>
+    <button><code>new BigDecimal((float) 0.1)</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="equals compara valor e scale; compareTo compara só o valor e devolve 0 quando são iguais.">
+  <p class="q">3. <code>a</code> vale 2,0 e <code>b</code> vale 2,00. Como verificas que são o mesmo montante?</p>
+  <div class="opts">
+    <button><code>a.compareTo(b) == 0</code></button>
+    <button><code>a.equals(b) == true</code></button>
+    <button><code>a.scale() == b.scale()</code></button>
+    <button><code>a.toString() == b.toString()</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="BigDecimal é immutable: add devolve um novo objeto, que tens de guardar.">
+  <p class="q">4. Depois de <code>balance.add(bonus);</code> (sem atribuição), quanto vale <code>balance</code>?</p>
+  <div class="opts">
+    <button>O mesmo valor que tinha antes</button>
+    <button>O valor antigo somado ao bónus</button>
+    <button>Zero, porque o objeto foi gasto</button>
+    <button>Dá um compilation error nessa linha</button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>A introdução da <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html">documentação oficial do <code>BigDecimal</code></a> (JDK 25),
+  até à tabela de "preferred scales" (~15 min). É densa, mas é a fonte primária: vais reconhecer as três armadilhas escritas pelos autores da classe.
+  Ler a documentação oficial é, ela própria, um hábito de sénior.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz, a tua resposta à pergunta de Produto
+  e onde está o teu <code>Cart.java</code>, para eu o rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0001-primeiro-programa-tipado.html">← Lição 1</a>
+    <a href="../reference/java-basico.html#bigdecimal">Referência: BigDecimal</a>
+    <a href="0003-arredondamentos-iva-e-o-centimo-perdido.html">Lição 3: rounding e IVA →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

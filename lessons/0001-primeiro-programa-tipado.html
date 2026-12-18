@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 1 · O teu primeiro programa Java e o compiler como revisor</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 1 · ~25 min · Fundamentos</p>
+  <h1>O teu primeiro programa Java e o compiler como revisor</h1>
+  <p class="subtitle">No fim, terás corrido um cálculo de encomenda em Java e visto o compiler travar um erro antes da execução.</p>
+</header>
+
+<h2>Onde estás no percurso</h2>
+<p>
+A tua missão é chegar a uma vaga de backend Java júnior, com sénior como norte. Backend é, quase sempre,
+<em>regras de negócio executadas por código</em>: calcular o total de uma encomenda, decidir se o envio é grátis,
+recusar um cupão expirado. Tu já conheces regras de negócio. O que falta é escrevê-las numa linguagem
+que um computador executa.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  P["Produto<br/>(hoje)"] --> F["Java<br/>+ OO"]
+  F --> S["Spring Boot<br/>+ base de dados<br/>+ testes"]
+  S --> J(["Júnior"])
+  J -.-> SR(["Sénior"])
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2,stroke-width:2px
+  classDef goal fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  class F focus
+  class J goal
+</pre>
+<figcaption>O caminho até ao primeiro marco. Esta lição é o primeiro passo da etapa destacada, "Java + OO".</figcaption>
+</figure>
+
+<h2>A ideia: cada valor tem um tipo declarado</h2>
+<p>
+Em Java, cada variável declara que <em>tipo</em> de valor guarda, e esse tipo não muda.
+Antes de o programa correr, o <strong>compiler</strong> (compilador) lê o código todo e recusa qualquer combinação que não faça sentido,
+como pôr um texto onde se espera um número. Isto chama-se <strong>static typing</strong> (tipagem estática).
+<span class="note">Pensa num formulário de produto com validação de campos: o campo "quantidade" não aceita "três". O compiler faz isso ao teu código inteiro, antes de qualquer cliente o usar.</span>
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["Order.java<br/>(o teu código)"] --> C{"Compiler:<br/>os tipos batem certo?"}
+  C -- sim --> R["A JVM executa"] --> OUT["Total: 149.7"]
+  C -- não --> E["Compilation error<br/>nenhuma linha corre"]
+  classDef ok fill:#1f3a2a,stroke:#50fa7b,color:#f8f8f2
+  classDef bad fill:#3a1f24,stroke:#ff5555,color:#f8f8f2
+  class OUT ok
+  class E bad
+</pre>
+<figcaption>O compiler é um revisor que lê tudo antes da execução. Um erro de tipo nunca chega a correr.</figcaption>
+</figure>
+
+<p>Os quatro tipos que vais usar hoje:</p>
+<table>
+  <thead><tr><th>Tipo</th><th>Guarda</th><th>Exemplo de negócio</th></tr></thead>
+  <tbody>
+    <tr><td><code>String</code></td><td>texto</td><td><code>String customer = "Rita";</code></td></tr>
+    <tr><td><code>int</code></td><td>número inteiro</td><td><code>int quantity = 3;</code></td></tr>
+    <tr><td><code>double</code></td><td>número com casas decimais (aproximado)</td><td><code>double weight = 1.25;</code></td></tr>
+    <tr><td><code>boolean</code></td><td><code>true</code> ou <code>false</code></td><td><code>boolean freeShipping = false;</code></td></tr>
+  </tbody>
+</table>
+
+<p>
+Desde o JDK 25, um programa de estudo pode ser apenas um método <code>void main()</code> num ficheiro,
+sem a cerimónia de <code>public class</code> e <code>public static void main(String[] args)</code>.
+A linguagem chama-lhe <em>compact source file</em>
+(<a href="https://openjdk.org/jeps/512">JEP 512</a>;
+<a href="https://docs.oracle.com/en/java/javase/25/language/compact-source-files-and-instance-main-methods.html">guia da Oracle</a>).
+Para escrever no ecrã, usamos <code>IO.println(...)</code>, que também vem desse JEP.
+<span class="note">Em projetos Spring reais vais ver a forma completa, com <code>class</code>. A versão curta serve para aprender sem distrações; chegaremos às classes em breve.</span>
+</p>
+
+<h2>Prática: a encomenda da Rita</h2>
+<p>A partir de agora, o código é sempre escrito em inglês (nomes, mensagens e comentários); as explicações continuam em português. Cria a pasta <code>D:\Estudo com AI\Java\exercicios\0001\</code> e, dentro dela, o ficheiro <code>Order.java</code>:</p>
+
+<pre><code class="language-java">void main() {
+    String customer = "Rita";
+    int quantity = 3;
+    double unitPrice = 49.90;
+    double total = quantity * unitPrice;
+    IO.println("Customer: " + customer);
+    IO.println("Total: " + total);
+}</code></pre>
+
+<p>No terminal, dentro dessa pasta:</p>
+<pre><code class="language-bash">java Order.java</code></pre>
+<pre class="out"><code>Customer: Rita
+Total: 149.7</code></pre>
+<p class="note inline">
+<code>java Ficheiro.java</code> compila o código em memória e executa-o logo, sem gerar o ficheiro <code>.class</code>
+(<a href="https://openjdk.org/jeps/330">JEP 330</a>). Em projetos maiores, quem compila é o <code>javac</code> ou o Maven/Gradle.
+O <code>49.90</code> leva ponto porque é assim que o Java escreve decimais; o valor representa 49,90 €.
+</p>
+
+<h3>Agora estraga-o de propósito</h3>
+<p>Troca a linha da quantidade por <code>int quantity = "three";</code> e corre outra vez:</p>
+<pre class="err"><code>Order.java:3: error: incompatible types: String cannot be converted to int
+    int quantity = "three";
+                   ^
+1 error
+error: compilation failed</code></pre>
+
+<p>Lê a mensagem como um sénior a lê, em três partes:</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  M["Mensagem de erro"] --> W["1 · Onde<br/>Order.java:3"]
+  M --> Q["2 · O quê<br/>String não passa a int"]
+  M --> X["3 · Posição exata<br/>o símbolo ^"]
+</pre>
+<figcaption>Ficheiro e linha, problema, posição. Sempre por esta ordem.</figcaption>
+</figure>
+<p>Nenhuma linha do programa correu. É assim que o static typing te protege.</p>
+
+<ul class="checklist" data-key="0001-encomenda">
+  <li><label><input type="checkbox"><span>Corri <code>Order.java</code> e vi <code>Total: 149.7</code></span></label></li>
+  <li><label><input type="checkbox"><span>Estraguei a linha 3 e li o erro em três partes: onde, o quê, posição</span></label></li>
+  <li><label><input type="checkbox"><span>Corrigi e corri outra vez</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio:</strong> acrescentei a regra do envio grátis (abaixo)</span></label></li>
+</ul>
+
+<div class="callout win">
+  <span class="label">Desafio · a tua primeira regra de negócio</span>
+  <p>A loja oferece o envio em encomendas acima de 100 €. A regra, desenhada:</p>
+  <figure class="diagram">
+  <pre class="mermaid">
+flowchart LR
+  T["total"] --> D{"total &gt; 100 ?"}
+  D -- sim --> V["freeShipping = true"]
+  D -- não --> F["freeShipping = false"]
+  </pre>
+  </figure>
+  <p>
+  Cria uma variável <code>boolean freeShipping</code> calculada a partir de <code>total</code>
+  (dica: o operador <code>&gt;</code> já devolve um <code>boolean</code>, não precisas de <code>if</code>) e escreve
+  <code>Free shipping: true</code>. Depois muda a quantidade para <code>2</code> e confirma que aparece <code>false</code>.
+  </p>
+</div>
+
+<h2>Um aviso para a próxima lição</h2>
+<p>Experimenta correr:</p>
+<pre><code class="language-java">void main() { IO.println(0.1 + 0.2); }</code></pre>
+<pre class="out"><code>0.30000000000000004</code></pre>
+<p>Guarda esta estranheza: ela explica porque é que nenhum sistema sério guarda dinheiro em <code>double</code>.</p>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="O compiler verifica os tipos antes da execução, por isso nenhuma linha corre.">
+  <p class="q">1. Corres <code>java Order.java</code> com <code>int quantity = "three";</code>. O que acontece?</p>
+  <div class="opts">
+    <button>O compiler recusa antes de correr</button>
+    <button>O programa corre e escreve zero</button>
+    <button>O programa corre e escreve texto</button>
+    <button>O Java converte o texto sozinho</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="É o ganho central: uma categoria inteira de bugs desaparece antes de chegar ao cliente.">
+  <p class="q">2. Porque é que o static typing ajuda num sistema de encomendas em produção?</p>
+  <div class="opts">
+    <button>Erros de tipo aparecem antes do deploy</button>
+    <button>O código fica mais rápido de escrever</button>
+    <button>As variáveis podem mudar de tipo depois</button>
+    <button>A equipa pode dispensar os testes</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O double usa binary floating point (vírgula flutuante binária): 0.1 + 0.2 não dá exatamente 0.3.">
+  <p class="q">3. Porque é que <code>double</code> é arriscado para valores em euros?</p>
+  <div class="opts">
+    <button>Guarda as casas decimais de forma aproximada</button>
+    <button>Só aceita números inteiros e positivos</button>
+    <button>Ocupa demasiada memória no servidor</button>
+    <button>Não pode ser somado com inteiros</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="java Ficheiro.java compila em memória e executa. O javac só compila.">
+  <p class="q">4. Que comando compila <em>e</em> executa um único ficheiro no JDK 25?</p>
+  <div class="opts">
+    <button><code>java Order.java</code></button>
+    <button><code>javac Order.java</code></button>
+    <button><code>jrun Order.java</code></button>
+    <button><code>jexec Order.java</code></button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://dev.java/learn/">dev.java/learn: "Your First Steps in Java"</a>, o tutorial oficial e atualizado da Oracle.
+  Lê a parte do primeiro código e do JShell (~20 min). Evita tutoriais antigos escritos para Java 8.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro: uma mensagem de erro diferente, porque é que algo funciona,
+  ou se quiseres mais exercícios. Quando acabares, conta-me como correu o desafio: é isso que define a próxima lição.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="../reference/mapa-do-curso.html">← Mapa do curso</a>
+    <a href="0002-dinheiro-com-bigdecimal.html">Lição 2: euros com BigDecimal →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

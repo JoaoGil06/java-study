@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referência · Ferramentas</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Referência · atualizada na lição 19</p>
+  <h1>Ferramentas</h1>
+  <p class="subtitle">Folha de consulta rápida das ferramentas da ponte: debugger, JUnit e Git. IntelliJ IDEA com o keymap por omissão do Windows, JDK 25.</p>
+</header>
+
+<h2 id="debugger">Debugger (IntelliJ)</h2>
+<p>Lição: <a href="../lessons/0017-debugger-parar-inspecionar-avancar.html">17</a>. Atalhos do <a href="https://www.jetbrains.com/help/idea/reference-keymap-win-default.html">Windows keymap</a>.</p>
+<table>
+  <thead><tr><th>Tecla</th><th>Ação</th><th>Para quê</th></tr></thead>
+  <tbody>
+    <tr><td><kbd>Ctrl+F8</kbd></td><td>Toggle Line Breakpoint</td><td>Pôr/tirar um breakpoint na linha do cursor (ou clicar no gutter)</td></tr>
+    <tr><td><kbd>Shift+F9</kbd></td><td>Debug</td><td>Correr a configuração selecionada em modo debug (ou ▶ no gutter → Debug)</td></tr>
+    <tr><td><kbd>F8</kbd></td><td>Step Over</td><td>Correr a linha inteira, com os methods que chama</td></tr>
+    <tr><td><kbd>F7</kbd></td><td>Step Into</td><td>Entrar no method que realmente corre (salta as classes do JDK)</td></tr>
+    <tr><td><kbd>Shift+F7</kbd></td><td>Smart Step Into</td><td>Escolher em qual das chamadas da linha entrar</td></tr>
+    <tr><td><kbd>Alt+Shift+F7</kbd></td><td>Force Step Into</td><td>Entrar mesmo num method que o Step Into salta</td></tr>
+    <tr><td><kbd>Shift+F8</kbd></td><td>Step Out</td><td>Acabar o method atual e voltar a quem o chamou</td></tr>
+    <tr><td><kbd>Alt+F9</kbd></td><td>Run to Cursor</td><td>Correr até à linha do cursor</td></tr>
+    <tr><td><kbd>F9</kbd></td><td>Resume Program</td><td>Continuar até ao próximo breakpoint ou ao fim</td></tr>
+    <tr><td><kbd>Alt+F8</kbd></td><td>Evaluate Expression</td><td>Calcular uma expressão com os valores do momento</td></tr>
+    <tr><td><kbd>Ctrl+Shift+F8</kbd></td><td>View Breakpoints</td><td>Ver todos os breakpoints; criar exception breakpoints</td></tr>
+    <tr><td><kbd>F2</kbd></td><td>Set Value</td><td>Mudar o valor de uma variável no Variables</td></tr>
+    <tr><td><kbd>Ctrl+F2</kbd></td><td>Stop</td><td>Terminar o programa</td></tr>
+  </tbody>
+</table>
+
+<h3>Regras que poupam enganos</h3>
+<ul>
+  <li>Parado num breakpoint, <strong>a linha marcada ainda não correu</strong>.</li>
+  <li><strong>Frames</strong> = a call stack (o de cima é onde estás). Clicar num frame de baixo mostra a linha onde ele ficou à espera e as variáveis dele.</li>
+  <li><strong>Variables</strong> mostra a class <em>real</em> de cada object, não o tipo declarado da variável.</li>
+  <li>O <kbd>F7</kbd> cai no method que realmente corre: numa class diferente do tipo declarado → foi a JVM (override). Overload, <code>static</code> e <code>super.x()</code> → o javac.</li>
+  <li>Depois de <kbd>Shift+F8</kbd>, ficas na linha que fez a chamada, se ela ainda tiver trabalho (guardar o valor devolvido).</li>
+  <li>O <strong>Evaluate corre mesmo o código</strong>: <code>card.redeem(...)</code> desconta o saldo de verdade. Pergunta só com methods que leem.</li>
+  <li>Não há botão para andar para trás: o Reset Frame "is not equivalent to going back in time". Passaste a linha? Recomeça a sessão.</li>
+</ul>
+
+<h3>Tipos de breakpoint</h3>
+<table>
+  <thead><tr><th>Tipo</th><th>Como</th><th>Quando</th></tr></thead>
+  <tbody>
+    <tr><td>Line</td><td>Gutter ou <kbd>Ctrl+F8</kbd></td><td>Parar numa linha</td></tr>
+    <tr><td>Conditional</td><td>Botão direito no breakpoint → <em>Condition</em> (expressão Java válida naquela linha)</td><td>Ciclos grandes: parar só no caso que interessa</td></tr>
+    <tr><td>Exception</td><td><kbd>Ctrl+Shift+F8</kbd> → + → <em>Java Exception Breakpoints</em> → nome da exception; <em>Caught</em> e/ou <em>Uncaught</em></td><td>Exceptions engolidas por um <code>catch</code>; ver onde uma exception nasce</td></tr>
+  </tbody>
+</table>
+
+<h3>Caçar um bug</h3>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  S["Sintoma:<br/>valor errado"] --> B["Breakpoint<br/>mais cedo"]
+  B --> Q{"Já está<br/>errado?"}
+  Q -- "sim" --> B
+  Q -- "não" --> F8["F8 até<br/>ficar errado"]
+  F8 --> F7["F7 nessa linha<br/>e repete"]
+  classDef bad fill:#3a1f24,stroke:#ff5555,color:#f8f8f2
+  classDef run fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class S bad
+  class F8,F7 run
+</pre>
+</figure>
+
+<h3 id="jpda">Por baixo: JPDA e JDWP</h3>
+<p><a href="https://docs.oracle.com/en/java/javase/25/docs/specs/jpda/architecture.html">JPDA</a> tem 3 camadas: <strong>JVM TI</strong> (serviços de debug da JVM),
+<strong>JDWP</strong> (o protocolo entre os dois processos), <strong>JDI</strong> (a API Java dos debuggers; o IntelliJ e o <code>jdb</code> usam-na). Opções do agent
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/jpda/conninv.html">Connection and Invocation</a>):</p>
+<table>
+  <thead><tr><th>Opção</th><th>Significado</th></tr></thead>
+  <tbody>
+    <tr><td><code>transport=dt_socket</code></td><td>Falar por um socket</td></tr>
+    <tr><td><code>server=y</code></td><td>A JVM fica à escuta e o debugger liga-se a ela (por omissão <code>n</code>: é a JVM que se liga ao debugger)</td></tr>
+    <tr><td><code>suspend=y</code></td><td>Por omissão: a JVM espera pelo debugger antes de carregar a main class. <code>n</code> = arranca logo</td></tr>
+    <tr><td><code>address=5005</code></td><td>Porta (só no loopback); <code>*:5005</code> = em todas as interfaces de rede</td></tr>
+  </tbody>
+</table>
+<pre class="wide"><code># PowerShell: as aspas são necessárias por causa das vírgulas
+javac -g -d out *.java
+java "-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=5005" -cp out Main
+jdb -connect "com.sun.jdi.SocketAttach:hostname=localhost,port=5005"
+# no jdb: stop at Checkout:14 · run · where · locals · print promo · cont</code></pre>
+<p class="note inline">Sem <code>-g</code>, o <code>.class</code> não guarda os nomes das variáveis locais (<code>Local variable information not available</code>). No Windows, o
+<code>jdb -attach 5005</code> tenta <em>shared memory</em> e falha: usa o <code>-connect</code>.</p>
+
+<h2 id="junit">JUnit</h2>
+<p>Lição: <a href="../lessons/0018-junit-os-testes-do-enunciado-num-clique.html">18</a>. JUnit 6.1.3 (precisa de Java 17+). Documentação:
+<a href="https://docs.junit.org/6.1.3/writing-tests/assertions.html">Assertions</a>.</p>
+<pre><code class="language-java">import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class ParcelTest {                       // sem public: basta não ser private
+
+    @Test
+    void roundsWeightToThreeDecimalsHalfUp() {
+        Parcel parcel = new Parcel("P-1", new BigDecimal("1.2345"));   // arrange + act
+        assertEquals(new BigDecimal("1.235"), parcel.weightKg());       // (expected, actual)
+    }
+
+    @Test
+    void rejectsNullWeight() {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> new Parcel("P-3", null));                         // a lambda corre lá dentro
+        assertEquals("Weight must be positive", e.getMessage());
+    }
+}</code></pre>
+<table>
+  <thead><tr><th>Regra</th><th>Porquê</th></tr></thead>
+  <tbody>
+    <tr><td><code>assertEquals(expected, actual)</code></td><td>Trocados, o teste falha na mesma, mas a mensagem apresenta o valor errado como esperado</td></tr>
+    <tr><td><code>BigDecimal</code>: a scale conta</td><td><code>assertEquals</code> usa <code>equals</code>: <code>4.5</code> ≠ <code>4.50</code></td></tr>
+    <tr><td><code>assertThrows</code> devolve a exception</td><td>Para verificares a mensagem; falha se sair outro tipo ou nenhuma (<code>but nothing was thrown</code>)</td></tr>
+    <tr><td>Um object novo por <code>@Test</code></td><td>Por omissão (per-method lifecycle): a ordem não importa, um teste não estraga o outro</td></tr>
+    <tr><td>Ver vermelho primeiro</td><td>Um teste que nunca falhou pode não testar nada; estragar o código de propósito = mutation testing</td></tr>
+    <tr><td>Testar a fronteira</td><td>Limite 20: o 20.º cabe, o 21.º não. É aí que vivem os off-by-one</td></tr>
+    <tr><td>Um teste acaba no 1.º assert que falha</td><td>Os asserts lançam <code>AssertionFailedError</code>; o JUnit apanha-a e marca ✘</td></tr>
+  </tbody>
+</table>
+<p><strong>IntelliJ (sem Maven):</strong> pastas <code>main</code> (Sources Root) e <code>test</code> (Test Sources Root); <em>Project Structure</em> (<kbd>Ctrl+Alt+Shift+S</kbd>) →
+<em>Libraries</em> → <kbd>+</kbd> → <em>From Maven</em> → <code>org.junit.jupiter:junit-jupiter:6.1.3</code>. Correr: ▶ no gutter da class ou do method.
+<kbd>Ctrl+Shift+T</kbd>: saltar entre a class e o teste dela.</p>
+<pre><code class="language-bash"># sem IDE, com o launcher standalone (junit-platform-console-standalone-6.1.3.jar)
+javac -d out/main main/*.java
+javac -d out/test -cp "out/main;junit.jar" test/*.java
+java -jar junit.jar execute -cp "out/main;out/test" --scan-class-path</code></pre>
+
+<h2 id="git">Git</h2>
+<p>Lição: <a href="../lessons/0019-git-commit-log-e-diff.html">19</a>. Git 2.44. Fonte: <a href="https://git-scm.com/book/en/v2"><em>Pro Git</em></a>, capítulos 1.3 e 2.2–2.4.</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  W["Working tree"] -->|"git add"| S["Staging area"]
+  S -->|"git commit"| R["Repositório (.git)"]
+  S -.->|"git restore f"| W
+  R -.->|"git restore --staged f"| S
+</pre>
+<figcaption>Um commit é um snapshot da staging area. Ficheiros iguais ao commit anterior são guardados como um link.</figcaption>
+</figure>
+<table>
+  <thead><tr><th>Comando</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><code>git init -b main</code></td><td>Cria o repositório (<code>.git</code>) com a branch <code>main</code></td></tr>
+    <tr><td><code>git status</code></td><td>Em que área está cada ficheiro (untracked, modified, staged). Não muda nada</td></tr>
+    <tr><td><code>git add f</code> · <code>git add .</code></td><td>Copia a versão atual para a staging area. Editaste depois? <code>add</code> outra vez</td></tr>
+    <tr><td><code>git commit -m "Msg"</code></td><td>Fotografa a staging area</td></tr>
+    <tr><td><code>git diff</code></td><td>Working tree vs staging area (o que ainda não fez <code>add</code>)</td></tr>
+    <tr><td><code>git diff --staged</code></td><td>Staging area vs último commit (o que vai entrar no commit)</td></tr>
+    <tr><td><code>git diff a b</code></td><td>Tudo o que mudou entre dois commits</td></tr>
+    <tr><td><code>git log --oneline</code> · <code>--stat</code> · <code>-p</code></td><td>Histórico: uma linha / ficheiros mudados / diff de cada commit. <code>-- ficheiro</code> filtra</td></tr>
+    <tr><td><code>git show hash</code></td><td>Um commit: autor, data, mensagem e diff</td></tr>
+    <tr><td><code>git restore f</code></td><td><strong>Perigoso</strong>: deita fora as mudanças sem <code>add</code> (volta à staging area)</td></tr>
+    <tr><td><code>git restore --staged f</code></td><td>Tira da staging area (volta ao HEAD); o disco fica igual</td></tr>
+    <tr><td><code>git rev-parse --show-toplevel</code></td><td>Em que repositório estou?</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>Regra</th><th>Porquê</th></tr></thead>
+  <tbody>
+    <tr><td>Mensagem: imperativo, inglês, ≤ ~50 caracteres</td><td>"Fix bug", não "Fixed bug" nem "Fixes bug" (<em>Pro Git</em> 5.2)</td></tr>
+    <tr><td>Um commit, uma mudança lógica</td><td>Um bug escondido num commit de "rename" é difícil de encontrar e de desfazer</td></tr>
+    <tr><td>Commit a cada passo verde</td><td>Voltar ao último estado bom é um <code>git restore</code></td></tr>
+    <tr><td>Erro num commit antigo → commit novo</td><td>Não se reescreve histórico que outros já têm (<code>--amend</code>, <code>rebase</code>, <code>reset</code>: fase 6)</td></tr>
+    <tr><td><code>.gitignore</code> antes do 1.º <code>add</code></td><td>Não afeta ficheiros já tracked. <code>out/</code> (com a barra) só apanha pastas</td></tr>
+    <tr><td>Terminal "preso" depois de um <code>log</code></td><td>É o pager: <kbd>q</kbd> sai, <kbd>Espaço</kbd> avança, <kbd>/</kbd> procura</td></tr>
+  </tbody>
+</table>
+
+<footer class="lesson">
+  <nav>
+    <a href="java-basico.html">Referência: Java básico</a>
+    <a href="progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

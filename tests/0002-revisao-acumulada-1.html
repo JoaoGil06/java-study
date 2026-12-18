@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisão acumulada 1 · Lições 1 a 14</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Revisão acumulada 1 · Lições 1 a 14 · ~15 min · sem consultar nada</p>
+  <h1>O que ficou das primeiras catorze lições</h1>
+  <p class="subtitle">Três partes curtas, com temas misturados de propósito: um quiz, um drag and drop e uma previsão no caderno. Pesa mais o que é antigo e o que já te correu mal uma vez.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Regras</span>
+  <ul>
+    <li><strong>Sem consultar:</strong> nem lições, nem referência, nem IDE, nem IA. Ir buscar uma resposta à memória é o que a fixa: testar melhora a retenção, além de a medir
+    (Roediger &amp; Karpicke, 2006), e rever com intervalos funciona melhor do que rever tudo seguido (Cepeda et al., 2008).</li>
+    <li><strong>Só entra o que já viste e fechaste</strong> (Lições 1 a 14). As Lições 15 e 16 são recentes de mais para uma revisão espaçada: ficam para o teste da fase 2.</li>
+    <li><strong>Nota:</strong> quiz (12) + drag and drop (9, conta a 1.ª verificação) + caderno (4 linhas) = 25 pontos; a nota de 0 a 20 é pontos × 0,8. Não há reprovação: o que
+    falhares entra nos aquecimentos das próximas lições.</li>
+  </ul>
+</div>
+
+<h2>Parte 1 · Quiz (~7 min)</h2>
+
+<div class="quiz" data-correct="0" data-why="Dá -1794967296. Os operadores de int não avisam: o valor dá a volta pelo mínimo (JLS §4.2.2). Cada literal cabe num int, por isso compila; só a soma passa o limite. Para totais grandes, long; se quiseres a exception, Math.addExact. Lição 8.">
+  <p class="q">1. A loja soma o total da campanha de Natal em cêntimos, num <code>int</code>: <code>int campaignCents = 2_000_000_000 + 500_000_000;</code>. O que fica guardado?</p>
+  <div class="opts">
+    <button>Um número negativo, sem nenhum aviso nem exception</button>
+    <button>2500000000, porque o int cresce quando é preciso</button>
+    <button>Uma ArithmeticException, porque a soma passa o limite</button>
+    <button>Erro de compilação: o literal é grande demais</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="joao = rita copia a reference, não o cartão: há um só GiftCard no heap, com duas setas para ele. O João gasta, a Rita vê. Foi a animação da Lição 10 (e os arrays da Lição 6).">
+  <p class="q">2. <code>GiftCard rita = new GiftCard("GIFT-01", new BigDecimal("50.00"));</code> · <code>GiftCard joao = rita;</code> · <code>joao.redeem(new BigDecimal("20"));</code>. Quanto devolve <code>rita.getBalance()</code>?</p>
+  <div class="opts">
+    <button><code>30.00</code></button>
+    <button><code>50.00</code></button>
+    <button><code>20.00</code></button>
+    <button><code>70.00</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O equals do BigDecimal compara o valor e a scale: 0.00 (scale 2) não é igual a 0 (scale 0). Para saber se é zero: subtotal.signum() == 0, ou compareTo(BigDecimal.ZERO) == 0. Foi o carrinho vazio da Lição 9.">
+  <p class="q">3. O carrinho da Rita está vazio e o <code>subtotal()</code> devolve <code>new BigDecimal("0.00")</code>. O que dá <code>subtotal.equals(BigDecimal.ZERO)</code>?</p>
+  <div class="opts">
+    <button>false: o equals compara também a scale</button>
+    <button>true: os dois valem exatamente zero euros</button>
+    <button>true: o ZERO adapta-se à outra scale</button>
+    <button>Erro: não se compara um BigDecimal vazio</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="non-static variable lines cannot be referenced from a static context. Um method static pertence à class, não a um carrinho: não há this, por isso não há lines para ler. Lição 11.">
+  <p class="q">4. No <code>Cart</code>, escreves <code>public static BigDecimal total()</code>, que percorre <code>lines</code>, um field do carrinho sem <code>static</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: um static não tem this</button>
+    <button>Compila e usa o último carrinho criado</button>
+    <button>Compila e soma todos os carrinhos juntos</button>
+    <button>Compila, mas rebenta com NullPointerException ao correr</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Da esquerda para a direita: 1 + 2 é uma soma de int (3), e só depois o + junta a String. Ao contrário, &quot;Qty: &quot; + 1 + 2 dá Qty: 12, porque a String vem primeiro. Lição 7.">
+  <p class="q">5. O que imprime <code>IO.println(1 + 2 + " items");</code>?</p>
+  <div class="opts">
+    <button><code>3 items</code></button>
+    <button><code>12 items</code></button>
+    <button><code>1+2 items</code></button>
+    <button><code>03 items</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Dentro do pay(), authorize() é this.authorize(), e o this é o object real: o GiftCardPayment. Não interessa onde o method está escrito, interessa quem é o object (dynamic dispatch). É o template method da Lição 14 e a pergunta 3 do quiz da Lição 13.">
+  <p class="q">6. O <code>final pay()</code> está no <code>Payment</code> e chama <code>authorize()</code>. Com <code>Payment p = new GiftCardPayment(...)</code>, que <code>authorize()</code> corre em <code>p.pay()</code>?</p>
+  <div class="opts">
+    <button>O do GiftCardPayment: o this dentro do pay() é esse object</button>
+    <button>O do Payment, porque o pay() está escrito lá em cima</button>
+    <button>Nenhum: um method final nunca pode chamar um method abstract</button>
+    <button>O que o compiler escolher, pelo tipo declarado da variável p</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="1.845 está exatamente a meio entre 1.84 e 1.85, e o HALF_EVEN desempata para o vizinho par: 4. Com HALF_UP dava 1.85. Foi o withVat da Lição 11, a partir da Lição 3.">
+  <p class="q">7. IVA de 23 % sobre 1,50 €: <code>1.50 × 1.23 = 1.8450</code>. Quanto fica com <code>setScale(2, RoundingMode.HALF_EVEN)</code>?</p>
+  <div class="opts">
+    <button><code>1.84</code></button>
+    <button><code>1.85</code></button>
+    <button><code>1.80</code></button>
+    <button><code>1.90</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O ordinal é a posição da constante na declaração. Com uma constante nova no meio, o 1 que era PAID passa a ler-se como AWAITING_PAYMENT, sem erro nenhum. Guarda o name() (ou um código teu), nunca o ordinal. Lição 12; volta na fase 10, com o JPA (@Enumerated(EnumType.STRING)).">
+  <p class="q">8. A base de dados guarda o estado das encomendas como <code>ordinal()</code>: PENDING = 0, PAID = 1, SHIPPED = 2. Acrescentas <code>AWAITING_PAYMENT</code> entre PENDING e PAID. O que acontece às encomendas antigas?</p>
+  <div class="opts">
+    <button>Mudam de estado: o 1 passa a ser AWAITING_PAYMENT</button>
+    <button>Nada: cada ordinal fica gravado na constante para sempre</button>
+    <button>O Java recusa constantes novas num enum já usado</button>
+    <button>Lança uma exception ao ler um ordinal que mudou</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="(4 + 5) / 2 é uma divisão de int: dá 4, e só depois o 4 passa a double (4.0). A conversão chega tarde de mais. Para 4.5: (4 + 5) / 2.0. Lição 8.">
+  <p class="q">9. <code>double average = (4 + 5) / 2;</code> Quanto vale <code>average</code>?</p>
+  <div class="opts">
+    <button><code>4.0</code></button>
+    <button><code>4.5</code></button>
+    <button><code>5.0</code></button>
+    <button><code>4.50</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Uma exception interrompe o method, mas o que já correu fica: o field já mudou. Primeiro valida, depois muda o estado. É o mesmo erro do paid antes do authorize (Lição 14), e é para isto que as transações existem (fase 7).">
+  <p class="q">10. Um colega escreve o <code>redeem</code> assim: primeiro <code>balance = balance.subtract(amount);</code>, depois <code>if (balance.signum() &lt; 0) throw new IllegalArgumentException(...)</code>. Saldo 10.00, <code>redeem(30)</code>. Com que saldo fica o cartão?</p>
+  <div class="opts">
+    <button>-20.00: a exception não desfaz a linha anterior</button>
+    <button>10.00: a exception repõe o valor do início</button>
+    <button>0.00: o BigDecimal nunca fica abaixo de zero</button>
+    <button>Nenhum: o object GiftCard é apagado pela exception</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O toUpperCase cria uma String nova no heap, e o == compara references (é o mesmo object?), não letras. Para texto, usa sempre equals. Compila sem avisos, e é isso que o torna perigoso. Lição 7.">
+  <p class="q">11. <code>String code = input.toUpperCase();</code>, com <code>input</code> a valer <code>"xmas10"</code>. O que dá <code>code == "XMAS10"</code>?</p>
+  <div class="opts">
+    <button>false: são dois objects String diferentes</button>
+    <button>true: as letras são todas iguais</button>
+    <button>true: o toUpperCase devolve o literal</button>
+    <button>Erro de compilação: usa-se o equals</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O final numa variável fixa a seta: card aponta sempre para o mesmo cartão. O cartão continua mutable, e o saldo desce para 30.00. final não quer dizer immutable. Lição 11.">
+  <p class="q">12. <code>final GiftCard card = new GiftCard("GIFT-02", new BigDecimal("40"));</code> e, a seguir, <code>card.redeem(new BigDecimal("10"));</code>. Compila?</p>
+  <div class="opts">
+    <button>Sim: o final só impede apontar card para outro</button>
+    <button>Não: um object final não pode mudar de estado</button>
+    <button>Sim, mas o saldo do card fica sempre igual</button>
+    <button>Não: o final só se pode usar com records</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>Parte 2 · O que acontece? (~4 min)</h2>
+<p>Para cada linha, há três destinos possíveis. O pior é o terceiro: o programa corre, ninguém é avisado, e o número fica errado. (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> a <kbd>3</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para o que acontece.">
+  <div class="sd-bucket" data-key="compile">não compila</div>
+  <div class="sd-bucket" data-key="exception">exception ao correr</div>
+  <div class="sd-bucket" data-key="silent">corre, com um resultado errado</div>
+  <div class="sd-item" data-key="compile" data-why="the switch expression does not cover all possible input values. Com sealed, o compiler conhece todos os tipos e exige um case para cada um. Lição 13.">Uma switch expression sobre a sealed <code>DiscountPolicy</code>, sem o <code>case</code> do <code>NoDiscount</code></div>
+  <div class="sd-item" data-key="exception" data-why="ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3. Os índices vão de 0 a 2. Lição 6."><code>stock[3]</code>, depois de <code>int[] stock = new int[3];</code></div>
+  <div class="sd-item" data-key="silent" data-why="Fica 0.1000000000000000055511151231257827…: o erro binário do double entra no valor. Usa a String: new BigDecimal(&quot;0.1&quot;). Lição 2."><code>new BigDecimal(0.1)</code> para guardar um preço de 10 cêntimos</div>
+  <div class="sd-item" data-key="exception" data-why="IllegalArgumentException: No enum constant OrderStatus.paid. O valueOf compara o nome exato, com maiúsculas. Lição 12."><code>OrderStatus.valueOf("paid")</code>, com a constante <code>PAID</code></div>
+  <div class="sd-item" data-key="compile" data-why="Payment is abstract; cannot be instantiated. Uma abstract class só existe através das subclasses. Lição 14."><code>new Payment(new BigDecimal("10"))</code>, com o <code>Payment</code> abstract</div>
+  <div class="sd-item" data-key="silent" data-why="As Strings são immutable: o trim() devolve uma String nova, que ninguém guardou. O code continua com os espaços, e o XMAS10 não é reconhecido. Lição 7."><code>code.trim();</code> numa linha sozinha, para limpar os espaços de um código promocional</div>
+  <div class="sd-item" data-key="compile" data-why="balance has private access in GiftCard. A encapsulation é verificada pelo compiler, desde que cada class esteja no seu ficheiro. Lição 10."><code>card.balance = new BigDecimal("1000");</code> no <code>Main</code>, com o <code>balance</code> private no <code>GiftCard.java</code></div>
+  <div class="sd-item" data-key="silent" data-why="Paga 2,99 €: o if/else para no primeiro ramo verdadeiro, e o > 100 nunca chega a ser testado. Lição 4.">Os portes testam <code>&gt; 50</code> (2,99 €) antes de <code>&gt; 100</code> (grátis), e chega uma encomenda de 150 €</div>
+  <div class="sd-item" data-key="exception" data-why="ArithmeticException: Non-terminating decimal expansion. 10/3 não tem fim em decimal: o divide precisa de saber quantas casas guardar e como arredondar. Lições 2 e 3."><code>new BigDecimal("10").divide(new BigDecimal("3"))</code>, sem scale nem rounding mode</div>
+</div>
+
+<h2>Parte 3 · No caderno: prevê a saída (~4 min)</h2>
+<p>Sem correr, escreve no caderno as quatro linhas que este programa imprime. Depois escreve-as no comparador, que te diz quais estão certas sem te mostrar a resposta antes. Cada linha certa vale um ponto.</p>
+<pre><code class="language-java">void main() {
+    int[] stock = {5, 0, 2};
+    int[] copy = stock;
+    copy[1] = 7;
+    IO.println(stock[1] + stock[2] + " units");
+
+    BigDecimal price = new BigDecimal("19.99");
+    price.add(new BigDecimal("1.00"));
+    IO.println("Price: " + price);
+
+    IO.println(7 / 2 + " boxes");
+
+    String status = "PAID";
+    status.toLowerCase();
+    IO.println(status + " " + status.toLowerCase());
+}</code></pre>
+<div class="output-check oc-hide" data-label="Escreve aqui a tua previsão (as quatro linhas, sem correr o programa):">
+<pre class="out"><code>9 units
+Price: 19.99
+3 boxes
+PAID paid</code></pre>
+</div>
+<details>
+  <summary>Porquê, linha a linha (abre só depois de comparar)</summary>
+  <ol>
+    <li><code>copy = stock</code> copia a reference: é o mesmo array, e o <code>stock[1]</code> passou a 7. Depois, 7 + 2 é uma soma de int, antes de a String entrar: <code>9 units</code>. Lições 6 e 7.</li>
+    <li>O <code>BigDecimal</code> é immutable: o <code>add</code> devolve um valor novo que ninguém guardou. O preço continua <code>19.99</code>. Lição 2 (é o mesmo engano do <code>trim()</code>).</li>
+    <li><code>7 / 2</code> é uma divisão de int: <code>3</code>. Lição 8.</li>
+    <li>Outra vez immutable: a linha <code>status.toLowerCase();</code> não muda nada; só a segunda chamada, usada na concatenação, dá <code>paid</code>. Lição 7.</li>
+  </ol>
+  <p>Corri o programa no JDK 25.</p>
+</details>
+
+<h2>Se erraste, revê</h2>
+<table>
+  <tr><th>Pergunta</th><th>Tema</th><th>Onde</th></tr>
+  <tr><td>Quiz 1, 9 · caderno 3</td><td>overflow e divisão de int</td><td><a href="../lessons/0008-type-casting-divisao-e-overflow.html">Lição 8</a></td></tr>
+  <tr><td>Quiz 3, 7 · cartões do <code>0.1</code> e do <code>divide</code></td><td>scale, <code>equals</code> e arredondamento</td><td><a href="../lessons/0002-dinheiro-com-bigdecimal.html">Lição 2</a>, <a href="../lessons/0003-arredondamentos-iva-e-o-centimo-perdido.html">Lição 3</a>, <a href="../lessons/0009-record-orderline-o-teu-primeiro-tipo.html">Lição 9</a></td></tr>
+  <tr><td>Quiz 5, 11 · cartão do <code>trim()</code> · caderno 1, 2, 4</td><td>concatenação, <code>==</code> e immutable</td><td><a href="../lessons/0007-strings-concatenacao-e-codigos-promocionais.html">Lição 7</a></td></tr>
+  <tr><td>Quiz 2, 10 · cartão do <code>balance</code></td><td>references partilhadas, encapsulation, validar antes de mudar</td><td><a href="../lessons/0006-arrays-stack-e-heap.html">Lição 6</a>, <a href="../lessons/0010-giftcard-class-e-encapsulation.html">Lição 10</a></td></tr>
+  <tr><td>Quiz 4, 12</td><td><code>static</code> e <code>final</code></td><td><a href="../lessons/0011-static-final-e-money.html">Lição 11</a></td></tr>
+  <tr><td>Quiz 8 · cartão do <code>valueOf</code></td><td>enum</td><td><a href="../lessons/0012-enum-orderstatus-e-switch.html">Lição 12</a></td></tr>
+  <tr><td>Quiz 6 · cartões do <code>switch</code> e do <code>new Payment</code></td><td>dynamic dispatch, sealed, abstract class</td><td><a href="../lessons/0013-interfaces-e-polymorphism.html">Lição 13</a>, <a href="../lessons/0014-inheritance-e-abstract-class.html">Lição 14</a></td></tr>
+  <tr><td>Cartão dos portes</td><td>ordem dos <code>if</code></td><td><a href="../lessons/0004-conditionals-e-loops.html">Lição 4</a></td></tr>
+</table>
+
+<div class="callout">
+  <span class="label">Quando acabares</span>
+  <p>Diz-me os três resultados: o quiz (certas à primeira), o drag and drop (1.ª verificação) e as linhas certas do caderno. Eu dou-te a nota de 0 a 20 e uso o que falhou nos aquecimentos
+  das próximas lições. Se alguma explicação não te convencer, pergunta: é para isso que o teu professor (o agente) cá está.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="../lessons/0016-packages-e-access-modifiers.html">← Lição 16</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

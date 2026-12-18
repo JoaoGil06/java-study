@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referência · Java básico</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Referência · atualizada na lição 16</p>
+  <h1>Java básico</h1>
+  <p class="subtitle">Folha de consulta rápida. JDK 25.</p>
+</header>
+
+<h2>Correr código</h2>
+<table>
+  <thead><tr><th>Comando</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><code>java Ficheiro.java</code></td><td>Compila em memória e executa um único ficheiro (<a href="https://openjdk.org/jeps/330">JEP 330</a>)</td></tr>
+    <tr><td><code>javac Ficheiro.java</code></td><td>Só compila; gera <code>Ficheiro.class</code></td></tr>
+    <tr><td><code>jshell</code></td><td>Consola interativa para testar uma linha de Java</td></tr>
+    <tr><td><code>java -version</code></td><td>Mostra a versão do JDK instalado</td></tr>
+  </tbody>
+</table>
+
+<h2>Do código à execução</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["Ficheiro.java"] --> C{"Compiler:<br/>tipos ok?"}
+  C -- sim --> R["JVM executa"]
+  C -- não --> E["Compilation error"]
+  classDef bad fill:#3a1f24,stroke:#ff5555,color:#f8f8f2
+  class E bad
+</pre>
+</figure>
+
+<h2>Esqueleto mínimo (JDK 25)</h2>
+<pre><code class="language-java">void main() {
+    IO.println("Hello");
+}</code></pre>
+<p class="note inline">Compact source file, <a href="https://openjdk.org/jeps/512">JEP 512</a>. Em projetos reais: <code>public class X { public static void main(String[] args) { ... } }</code>.</p>
+
+<h2>Tipos usados até agora</h2>
+<table>
+  <thead><tr><th>Tipo</th><th>Guarda</th><th>Exemplo</th><th>Cuidado</th></tr></thead>
+  <tbody>
+    <tr><td><code>String</code></td><td>texto</td><td><code>"Rita"</code></td><td>aspas duplas</td></tr>
+    <tr><td><code>int</code></td><td>inteiro</td><td><code>3</code></td><td>sem casas decimais</td></tr>
+    <tr><td><code>double</code></td><td>decimal aproximado</td><td><code>49.90</code></td><td>nunca para dinheiro: <code>0.1+0.2 = 0.30000000000000004</code> → usar <code>BigDecimal</code></td></tr>
+    <tr><td><code>boolean</code></td><td>verdadeiro/falso</td><td><code>total &gt; 100</code></td><td>comparações devolvem boolean</td></tr>
+  </tbody>
+</table>
+
+<h2>Declaração</h2>
+<pre><code class="language-java">type name = value;
+int quantity = 3;
+double total = quantity * unitPrice;
+IO.println("Total: " + total);   // + with a String concatenates</code></pre>
+
+<h2 id="bigdecimal">Dinheiro: <code>BigDecimal</code></h2>
+<p>Decimal exato = <strong>unscaled value</strong> (inteiro sem escala) + <strong>scale</strong> (escala): <code>49.90</code> → 4990, scale 2. <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html">Javadoc</a>.</p>
+<pre><code class="language-java">BigDecimal price  = new BigDecimal("49.90");              // create from text
+BigDecimal total  = price.multiply(BigDecimal.valueOf(3)); // int → valueOf
+total = total.add(new BigDecimal("4.99"));                 // immutable: keep the result
+boolean isAbove = total.compareTo(new BigDecimal("100")) &gt; 0; // compare with compareTo</code></pre>
+<table>
+  <thead><tr><th>Armadilha</th><th>Errado</th><th>Certo</th></tr></thead>
+  <tbody>
+    <tr><td>Criar a partir de double</td><td><code>new BigDecimal(0.1)</code></td><td><code>new BigDecimal("0.1")</code> ou <code>BigDecimal.valueOf(0.1)</code></td></tr>
+    <tr><td>Comparar</td><td><code>a.equals(b)</code> (2.0 ≠ 2.00)</td><td><code>a.compareTo(b) == 0</code></td></tr>
+    <tr><td>Immutability (imutabilidade)</td><td><code>x.add(y);</code></td><td><code>x = x.add(y);</code></td></tr>
+    <tr><td>Divisão sem fim</td><td><code>a.divide(b)</code> → <code>ArithmeticException</code></td><td><code>a.divide(b, 2, RoundingMode.HALF_UP)</code></td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th><code>compareTo</code> devolve</th><th>Significa</th></tr></thead>
+  <tbody>
+    <tr><td>negativo</td><td><code>a</code> &lt; <code>b</code></td></tr>
+    <tr><td><code>0</code></td><td>mesmo valor (ignora a scale)</td></tr>
+    <tr><td>positivo</td><td><code>a</code> &gt; <code>b</code></td></tr>
+  </tbody>
+</table>
+<h3 id="rounding">Rounding (arredondamento)</h3>
+<pre><code class="language-java">a.divide(b, 2, RoundingMode.HALF_UP);   // divide: scale + rounding mode
+x.setScale(2, RoundingMode.HALF_UP);    // round an existing value</code></pre>
+<table>
+  <thead><tr><th>Rounding mode</th><th>Regra</th><th>2.345 →</th></tr></thead>
+  <tbody>
+    <tr><td><code>HALF_UP</code></td><td>escola: empate afasta-se do zero</td><td>2.35</td></tr>
+    <tr><td><code>HALF_EVEN</code></td><td><em>banker's rounding</em>: empate vai para o par; minimiza o erro acumulado</td><td>2.34</td></tr>
+    <tr><td><code>DOWN</code></td><td>corta em direção ao zero</td><td>2.34</td></tr>
+    <tr><td><code>UP</code></td><td>afasta-se sempre do zero</td><td>2.35</td></tr>
+  </tbody>
+</table>
+<h3 id="allocation">Allocation (alocação): dividir dinheiro</h3>
+<pre><code class="language-java">BigDecimal base = amount.divide(BigDecimal.valueOf(n), 2, RoundingMode.DOWN);
+BigDecimal remainder = amount.subtract(base.multiply(BigDecimal.valueOf(n)));
+// give the remainder to one (or more) parts: the parts must add up to amount</code></pre>
+<p>IVA normal em Portugal continental: 23% (<a href="https://www.gov.pt/guias/imposto-sobre-valor-acrescentado-iva-em-portugal">gov.pt</a>). Rounding mode e IVA por linha vs. total são <strong>regras de negócio</strong>.</p>
+<p class="note inline">Compact source file: sem <code>import</code> (JEP 512 importa <code>java.base</code>). Classe normal: <code>import java.math.BigDecimal;</code></p>
+
+<h2 id="control-flow">Control flow</h2>
+<pre><code class="language-java">if (total.compareTo(new BigDecimal("100")) &gt; 0) {
+    shipping = new BigDecimal("0.00");
+} else if (total.compareTo(new BigDecimal("50")) &gt; 0) {
+    shipping = new BigDecimal("2.99");
+} else {
+    shipping = new BigDecimal("4.99");
+}
+
+for (int i = 1; i &lt;= count; i++) {   // init; condition; update
+    // body
+}</code></pre>
+<ul>
+  <li><strong>Conditional</strong> (condição): as condições testam-se por ordem; a primeira verdadeira ganha.</li>
+  <li><strong>Loop</strong> (ciclo) <code>for</code>: init (1 vez) → condition → body → update → condition…</li>
+  <li>Sem <code>else</code> final, uma variável pode ficar sem valor: o compiler recusa (<code>might not have been initialized</code>).</li>
+  <li><strong>Trace table</strong> (tabela de rastreio): uma linha por volta, uma coluna por variável. Prever antes de correr.</li>
+  <li><strong>Boundary value testing</strong>: testar exatamente nos limites (50, 100) e à volta deles.</li>
+  <li><code>BigDecimal.ZERO</code> imprime <code>0</code>; para <code>0.00</code> usa <code>new BigDecimal("0.00")</code> (scale 2).</li>
+</ul>
+
+<h2 id="methods">Methods (métodos)</h2>
+<pre><code class="language-java">BigDecimal shippingFor(BigDecimal total) {   // return type · name · parameters
+    if (total.compareTo(new BigDecimal("100")) &gt; 0) {
+        return new BigDecimal("0.00");        // return: devolve e sai já
+    }
+    return new BigDecimal("4.99");
+}
+
+void printOrder(BigDecimal total) {          // void: não devolve nada
+    BigDecimal shipping = shippingFor(total); // call com um argument
+    IO.println("Shipping: " + shipping + " €");
+}</code></pre>
+<ul>
+  <li><strong>Signature</strong> (assinatura) = nome + tipos dos parâmetros: <code>shippingFor(BigDecimal)</code>. O return type não conta.</li>
+  <li><strong>Parameter</strong> (parâmetro) é a variável na declaração; <strong>argument</strong> (argumento) é o valor passado na chamada.</li>
+  <li><strong>Call stack</strong>: cada chamada faz push de um <strong>frame</strong> com as suas variáveis locais; o <code>return</code> faz pop (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6">JVMS §2.6</a>). Stack cheia → <code>StackOverflowError</code>.</li>
+  <li><strong>Thread</strong> (fio de execução): quem executa o código, linha a linha. O teu programa corre na thread <code>main</code> (<code>Thread.currentThread().getName()</code>). <strong>Cada thread tem a sua própria stack</strong> (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.2">JVMS §2.5.2</a>): num servidor, o pedido da Rita e o do João não misturam variáveis locais.</li>
+  <li><strong>Scope</strong> (âmbito): uma variável local só existe dentro do seu método, e só enquanto o frame existir.</li>
+  <li>Erros típicos: <code>missing return statement</code> · <code>cannot find symbol</code> (fora do scope) · <code>cannot be applied to given types</code> (argumento do tipo errado).</li>
+  <li>Compact source file: os métodos ficam ao lado do <code>main</code>; por baixo pertencem a uma classe com o nome do ficheiro.</li>
+</ul>
+
+<h2 id="arrays">Arrays (vetores)</h2>
+<pre><code class="language-java">BigDecimal[] prices = { new BigDecimal("19.99"), new BigDecimal("5.50") };
+BigDecimal[] parts = new BigDecimal[3];      // cells start as null (int[] → 0)
+parts[0] = new BigDecimal("33.34");
+for (int i = 0; i &lt; prices.length; i++) {   // 0 .. length - 1, with &lt;
+    IO.println("Line " + (i + 1) + ": " + prices[i]);
+}</code></pre>
+<ul>
+  <li>Tamanho fixo; <strong>index</strong> (índice) de <code>0</code> a <code>length - 1</code> (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html">JLS §10</a>). Fora disso: <code>ArrayIndexOutOfBoundsException</code> ao correr.</li>
+  <li><strong>Default value</strong>: <code>null</code> para tipos de referência, <code>0</code> para <code>int</code> (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.12.5">JLS §4.12.5</a>). Usar um <code>null</code> → <code>NullPointerException</code>.</li>
+  <li><strong>Stack vs heap</strong>: arrays (e todos os objetos) vivem no <strong>heap</strong>; a variável no frame guarda uma <strong>reference</strong> (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.3">JVMS §2.5.3</a>). Por isso um array devolvido com <code>return</code> sobrevive ao pop do frame.</li>
+  <li><code>copy = parts</code> copia a reference, não o array (<strong>aliasing</strong>). <code>==</code> entre references = "é o mesmo objeto?".</li>
+  <li><strong>Garbage collector</strong>: liberta objetos sem references. Nunca se liberta memória à mão.</li>
+  <li><code>"Installment " + i + 1</code> → <code>Installment 01</code>. Usa <code>(i + 1)</code>.</li>
+  <li><strong>Stack trace</strong>: as linhas <code>at …</code> de uma exception são a call stack (topo em cima). Procura a primeira linha do <em>teu</em> ficheiro.</li>
+</ul>
+
+<h2 id="strings">Strings</h2>
+<pre><code class="language-java">String code = typed.trim().toUpperCase();          // keep the result: Strings are immutable
+boolean ok = code.equals("BLACK25");                // content; never ==
+IO.println("Installment " + (i + 1));               // parentheses: sum first, then concatenate
+IO.println("%-8s%3d x %6s €".formatted("Line 1", 2, price));</code></pre>
+<ul>
+  <li><code>+</code> agrupa da esquerda para a direita (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.18">JLS §15.18</a>). Se um dos lados do par é String, cola (<strong>concatenation</strong>); senão, soma. <code>1 + 2 + " items"</code> → <code>3 items</code>; <code>"items " + 1 + 2</code> → <code>items 12</code>.</li>
+  <li><strong>Immutable</strong> (imutável): <code>trim()</code>, <code>toUpperCase()</code>, etc. devolvem uma String <em>nova</em>. <code>code.toUpperCase();</code> sozinho não faz nada.</li>
+  <li><code>equals</code> compara o texto; <code>==</code> compara references. Literais iguais podem ser o mesmo objeto (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-3.html#jls-3.10.5">JLS §3.10.5</a>), por isso <code>==</code> engana em testes.</li>
+  <li>Úteis: <code>length()</code>, <code>isBlank()</code>, <code>trim()</code>, <code>toUpperCase()</code>, <code>equals</code>, <code>equalsIgnoreCase</code> (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html">Javadoc</a>).</li>
+  <li><code>formatted</code>: <code>%s</code> texto, <code>%d</code> inteiro, <code>%8s</code> 8 caracteres à direita, <code>%-8s</code> à esquerda (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Formatter.html#syntax">Formatter</a>). Para BigDecimal usa <code>%s</code>: <code>%.2f</code> depende do locale (<code>33,34</code> num Windows português).</li>
+</ul>
+
+<h2 id="casting">Type casting e limites dos números</h2>
+<pre><code class="language-java">long big = quantity;                    // widening (int → long): automatic
+int cut = (int) 9.99;                   // narrowing: explicit cast, truncates → 9
+double half = (double) 7 / 2;           // 3.5  (cast BEFORE dividing)
+int pages = total / perPage;            // int / int → integer division
+int left = total % perPage;             // remainder
+long sum = 0; sum += cents;             // money in cents: long, never int
+int safe = Math.addExact(a, b);         // ArithmeticException instead of a wrong value
+int qty = Integer.parseInt(typed.trim()); // text → int; NumberFormatException if not a number</code></pre>
+<table>
+  <tr><th>Tipo</th><th>Bits</th><th>De</th><th>Até</th><th>Uso típico</th></tr>
+  <tr><td><code>byte</code></td><td>8</td><td>−128</td><td>127</td><td>dados binários</td></tr>
+  <tr><td><code>short</code></td><td>16</td><td>−32 768</td><td>32 767</td><td>raro</td></tr>
+  <tr><td><code>int</code></td><td>32</td><td>−2 147 483 648</td><td>2 147 483 647</td><td>quantidades, contagens (por omissão)</td></tr>
+  <tr><td><code>long</code></td><td>64</td><td>−9 223 372 036 854 775 808</td><td>9 223 372 036 854 775 807</td><td>IDs, milissegundos, cêntimos</td></tr>
+  <tr><td><code>char</code></td><td>16</td><td>0</td><td>65 535</td><td>um caractere</td></tr>
+  <tr><td><code>double</code></td><td>64</td><td colspan="2">≈ ±1,8 × 10<sup>308</sup>, ~16 algarismos</td><td>medidas; nunca dinheiro</td></tr>
+</table>
+<p class="note inline">n bits → de −2<sup>n−1</sup> a 2<sup>n−1</sup> − 1 (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.2.1">JLS §4.2.1</a>). Em cêntimos: <code>int</code> ≈ 21 milhões €, <code>long</code> ≈ 92 mil biliões €. Literais acima do <code>int</code> precisam de <code>L</code>: <code>3_000_000_000L</code>.</p>
+<ul>
+  <li><strong>Widening</strong> (alargamento) é automático; <strong>narrowing</strong> (estreitamento) exige cast e "may lose information" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.3">JLS §5.1.3</a>).</li>
+  <li>Divisão inteira "rounds toward 0" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.17.2">JLS §15.17.2</a>). <code>(double) (7 / 2)</code> = <code>3.0</code>: o cast chegou tarde.</li>
+  <li><strong>Overflow</strong>: <code>Integer.MAX_VALUE + 1</code> = <code>Integer.MIN_VALUE</code>, sem aviso (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.2.2">JLS §4.2.2</a>). <code>long x = a + b</code> com <code>a</code>, <code>b</code> int continua a fazer a conta em int.</li>
+  <li>Cast não converte texto: <code>Integer.parseInt</code> (rebenta com espaços: <code>trim()</code> antes).</li>
+</ul>
+
+<h2 id="records">Records (fase 2)</h2>
+<pre><code class="language-java">record OrderLine(BigDecimal price, int quantity) {
+    OrderLine {                                  // compact constructor: validate once
+        if (quantity &lt;= 0) throw new IllegalArgumentException("Quantity must be positive: " + quantity);
+    }
+    BigDecimal total() { return price.multiply(BigDecimal.valueOf(quantity)); }
+}
+
+OrderLine line = new OrderLine(new BigDecimal("19.99"), 2);
+line.price();          // accessor: 19.99 (no "get")
+line.total();          // 39.98
+IO.println(line);      // OrderLine[price=19.99, quantity=2]
+for (OrderLine l : lines) { ... }   // enhanced for (for-each)</code></pre>
+<ul>
+  <li><strong>Constructor</strong> (construtor): corre uma vez quando o object nasce; mesmo nome que o tipo, sem tipo de retorno. <code>new</code> = reservar espaço (fields a <code>null</code>/<code>0</code>) → correr o constructor → devolver a reference (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.5">JLS §12.5</a>).</li>
+  <li><strong>Field</strong> (campo): variável do object, vive no heap com ele. <code>this.price</code> = o field; <code>price</code> dentro do constructor = o parâmetro.</li>
+  <li><strong>Gerado pelo compiler:</strong> fields <code>private final</code>, constructor, accessors, <code>toString</code>, <code>equals</code>/<code>hashCode</code> (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.10">JLS §8.10</a>).</li>
+  <li><strong>Immutable:</strong> <code>line.quantity = 3</code> não compila. Para mudar, cria um novo.</li>
+  <li><code>==</code> compara references; <code>equals</code> compara components. <code>line.price</code> (field) só compila no mesmo ficheiro; usa o accessor. Cuidado: <code>BigDecimal.equals</code> compara a scale (<code>5.50</code> ≠ <code>5.5</code>).</li>
+  <li><code>b = a</code> copia a reference, não o object.</li>
+  <li><strong>Invariant</strong> (invariante): validar no compact constructor; um object que existe é sempre válido.</li>
+</ul>
+
+<h2 id="encapsulation">Classes e encapsulation (fase 2)</h2>
+<pre><code class="language-java">public class GiftCard {                     // own file: GiftCard.java
+    private final String code;              // never changes
+    private BigDecimal balance;             // changes, but only through methods
+
+    public GiftCard(String code, BigDecimal initialBalance) {
+        if (initialBalance.signum() &lt; 0) throw new IllegalArgumentException("...");
+        this.code = code;
+        this.balance = initialBalance.setScale(2);   // always 2 decimals
+    }
+    public BigDecimal getBalance() { return balance; }   // getter
+    public void redeem(BigDecimal amount) {              // tell, don't ask
+        if (balance.compareTo(amount) &lt; 0) throw new IllegalArgumentException("...");
+        balance = balance.subtract(amount);
+    }
+}</code></pre>
+<ul>
+  <li><strong>Encapsulation</strong> (encapsulamento): fields <code>private</code>; o state só muda por methods que validam. Num object mutable, validar no constructor <strong>e</strong> em cada method que muda o state.</li>
+  <li><code>private</code> = só dentro da class de topo (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-6.html#jls-6.6.1">JLS §6.6.1</a>). No mesmo ficheiro que o <code>void main()</code> não trava nada: <strong>uma class por ficheiro</strong>, <code>java Main.java</code> encontra as outras (<a href="https://openjdk.org/jeps/458">JEP 458</a>).</li>
+  <li><strong>Getter</strong> <code>getX()</code> / <code>isX()</code> (boolean); <strong>setter</strong> <code>setX(v)</code>. Setter só se qualquer valor for válido; senão, method de negócio (<code>redeem</code>, <code>topUp</code>).</li>
+  <li><strong>Tell, Don't Ask</strong>: "tell an object what to do" em vez de ler, decidir fora e escrever (<a href="https://martinfowler.com/bliki/TellDontAsk.html">Fowler</a>).</li>
+  <li>Dinheiro: comparar com <code>a.compareTo(b) &lt; 0</code> (nunca <code>equals</code>: compara a scale). <code>setScale(2)</code> acrescenta casas; se tiver de cortar sem <code>RoundingMode</code> → <code>ArithmeticException</code>.</li>
+  <li><strong>Mutable</strong> (muda: <code>GiftCard</code>) vs <strong>immutable</strong> (nunca muda: <code>String</code>, <code>BigDecimal</code>, records). Partilhar a reference de um mutable = partilhar as mudanças.</li>
+  <li>Immutable à mão (<em>Effective Java</em>, Item 17): sem setters, <code>final class</code>, fields <code>private final</code>, nada de mutable a escapar.</li>
+  <li>Class sem <code>equals</code> próprio herda o de <code>Object</code>: compara references.</li>
+  <li><strong>POJO</strong>: class simples, sem framework. <strong>JavaBean</strong>: constructor sem argumentos + getters/setters para tudo. <strong>Entity JPA</strong>: constructor sem parâmetros <code>public</code>/<code>protected</code>, não <code>final</code>, não pode ser record (<a href="https://jakarta.ee/specifications/persistence/3.2/jakarta-persistence-spec-3.2">Jakarta Persistence 3.2 §2.1</a>).</li>
+</ul>
+
+<h2 id="static-final">static e final (fase 2)</h2>
+<pre><code class="language-java">public record Money(BigDecimal amount, String currency) {
+    public static final Money ZERO_EUR = euros("0");        // constant: UPPER_SNAKE_CASE
+    public Money { amount = amount.setScale(2, RoundingMode.HALF_EVEN); }
+    public static Money euros(String amount) {               // static factory method
+        return new Money(new BigDecimal(amount), "EUR");
+    }
+}
+
+public final class Pricing {                                 // utility class
+    public static final Money FREE_SHIPPING_THRESHOLD = Money.euros("50.00");
+    private Pricing() { }                                    // no new Pricing()
+    public static Money shippingFor(Money subtotal) { ... }
+}</code></pre>
+<ul>
+  <li><strong>static</strong> = da class: uma só cópia, mesmo com zero objects (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.3.1.1">JLS §8.3.1.1</a>). Lê-se <code>Pricing.SHIPPING_FEE</code>, sem object.</li>
+  <li>Static method não tem <code>this</code>: <code>non-static variable balance cannot be referenced from a static context</code>. Pergunta: "depende do estado de um object concreto?"</li>
+  <li><strong>static final</strong> = constante. Static que <em>muda</em>: quase nunca (partilhado por todos os pedidos do servidor, volta a 0 ao reiniciar).</li>
+  <li><code>final</code> em 4 sítios: variável/parâmetro (atribui uma vez), field (até ao fim do constructor), method (sem override), class (sem extends; <code>String</code> e records são final).</li>
+  <li><strong><code>final</code> ≠ immutable</strong>: fecha a variável, não o object. <code>final GiftCard card</code> ainda faz <code>redeem</code>; um <code>static final</code> array muda por dentro. Constantes → objects immutable.</li>
+  <li><strong>Static factory method</strong> (<em>Effective Java</em>, Item 1): tem nome (<code>Money.euros</code>, <code>BigDecimal.valueOf</code>, <code>List.of</code>). <strong>Utility class</strong>: <code>final</code> + constructor <code>private</code> (Item 4), como <code>Math</code>.</li>
+  <li>Compact constructor pode reatribuir o parâmetro antes de ser guardado: normalizar (scale) no único ponto de entrada.</li>
+</ul>
+
+<h2 id="enum">enum e switch expression (fase 2)</h2>
+<pre><code class="language-java">public enum OrderStatus {
+    PENDING, PAID, SHIPPED, DELIVERED, CANCELLED;      // each constant: one public static final object
+
+    public boolean canMoveTo(OrderStatus next) {
+        return switch (this) {                         // switch expression, no default
+            case PENDING -> next == PAID || next == CANCELLED;
+            case PAID -> next == SHIPPED || next == CANCELLED;
+            case SHIPPED -> next == DELIVERED;
+            case DELIVERED, CANCELLED -> false;
+        };
+    }
+}
+
+public enum ShippingZone {
+    MAINLAND("3.99"), ISLANDS("7.99");                 // calls the constructor once each
+    private final BigDecimal fee;                      // final + immutable: never changes
+    ShippingZone(String fee) { this.fee = new BigDecimal(fee); }   // always private
+    public BigDecimal fee() { return fee; }
+}</code></pre>
+<ul>
+  <li><strong>enum</strong> = conjunto fechado de valores conhecidos ao compilar. Uma <code>String</code> aceita <code>"SHIPED"</code>; um enum não compila.</li>
+  <li>Por baixo: class <code>final</code>, constructor <code>private</code>, uma instance por constante, criada na inicialização da class (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.9">JLS §8.9</a>). <code>new OrderStatus()</code> → <code>enum classes may not be instantiated</code>.</li>
+  <li>Compara com <code>==</code> (uma só instance por constante; <code>null == PAID</code> dá false sem NPE).</li>
+  <li><code>valueOf("PAID")</code>: texto de fora → constante; distingue maiúsculas; nome desconhecido → <code>IllegalArgumentException: No enum constant ShippingZone.Madeira</code>. <code>values()</code>: array de todas, pela ordem do código. <code>toString()</code> = nome.</li>
+  <li><strong>Nunca guardar o <code>ordinal()</code></strong> (posição): uma constante nova muda o significado dos números guardados. Guardar o nome (JPA: <code>@Enumerated(EnumType.STRING)</code>, fase 7).</li>
+  <li><strong>Switch expression</strong> (<code>case X -&gt;</code>, Java 14): devolve valor, sem fall-through, tem de ser exaustiva. Sem <code>default</code>, uma constante nova dá <code>the switch expression does not cover all possible input values</code> em cada switch por decidir.</li>
+  <li>Switch antigo (<code>case X:</code>): sem <code>break</code> cai para o case seguinte (fall-through).</li>
+  <li><strong>State machine</strong>: estados + transições permitidas. A regra vive no enum (<code>canMoveTo</code>); a entity valida antes de mudar (<code>moveTo</code>).</li>
+  <li><code>IllegalArgumentException</code> = o argumento é mau em si. <code>IllegalStateException</code> = o argumento serviria noutra altura, mas o estado atual não o permite.</li>
+  <li>Enum ou dados? Fixo e com regras no código → enum. Muda sem deploy (categorias, promoções, lojas) → base de dados.</li>
+</ul>
+
+<h2 id="interfaces">Interfaces e polymorphism (fase 2)</h2>
+<pre><code class="language-java">public sealed interface DiscountPolicy permits PercentOff, FixedOff {   // sealed: closed list
+    BigDecimal discountFor(BigDecimal subtotal);                   // abstract: public, no body
+
+    default BigDecimal finalPrice(BigDecimal subtotal) {           // default: inherited by all
+        return subtotal.subtract(discountFor(subtotal));
+    }
+}
+
+public record PercentOff(int percent) implements DiscountPolicy {
+    @Override                                                      // compiler checks the match
+    public BigDecimal discountFor(BigDecimal subtotal) { ... }
+}
+
+DiscountPolicy p = new PercentOff(10);   // variable type: interface; object: PercentOff
+p.finalPrice(subtotal);                  // runs PercentOff.discountFor (dynamic dispatch)
+p.percent();                             // error: cannot find symbol (not in the contract)
+
+String text = switch (p) {               // exhaustive thanks to sealed: no default
+    case PercentOff x -> x.percent() + "% off";                    // type pattern
+    case FixedOff x -> x.amount() + " off";
+};</code></pre>
+<ul>
+  <li><strong>Interface</strong> = contract (contrato): methods que um tipo promete ter, sem dizer como. Não se instancia: <code>DiscountPolicy is abstract; cannot be instantiated</code>.</li>
+  <li><code>implements</code>: a class/record escreve o corpo de cada abstract method. Se faltar um → <code>is not abstract and does not override abstract method ...</code>.</li>
+  <li><code>@Override</code>: annotation que pede ao compiler para confirmar que o method cumpre um de cima. Nome errado → <code>method does not override or implement a method from a supertype</code>. Usar sempre.</li>
+  <li><strong>Polymorphism</strong>: uma chamada, várias implementações. O <strong>tipo da variável</strong> decide o que se pode chamar (ao compilar); a <strong>class do object</strong> decide que código corre (ao correr, <strong>dynamic dispatch</strong>, <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.4.4">JLS §15.12.4.4</a>).</li>
+  <li><strong>Default method</strong> (Java 8): method com corpo na interface, herdado, reescrevível com <code>@Override</code>. Serve para evoluir interfaces sem partir quem as implementa. Interfaces não têm fields.</li>
+  <li><strong>Sealed</strong> + <code>permits</code> (<a href="https://openjdk.org/jeps/409">JEP 409</a>): lista fechada de quem implementa. Fora da lista → <code>class is not allowed to extend sealed class</code>. Ganho: switch exaustivo sem <code>default</code>.</li>
+  <li><strong>Type pattern</strong> (<code>case PercentOff x -&gt;</code>, <a href="https://openjdk.org/jeps/441">JEP 441</a>): "se for um PercentOff, chama-lhe x".</li>
+  <li>A conta pertence ao tipo → polymorphism. Coisas que não são responsabilidade do tipo (texto na fatura) → switch sobre o tipo.</li>
+  <li>Código promocional (<code>XMAS10</code>) = dados (linha na BD). Tipo de desconto (percentagem, fixo) = class. Novo código → sem deploy; nova conta → class nova + deploy.</li>
+  <li>"Refer to objects by their interfaces" (<em>Effective Java</em>, Item 64). Base do Spring: pedes uma interface, recebes uma implementação.</li>
+</ul>
+
+<h2 id="inheritance">Inheritance e abstract class (fase 2)</h2>
+<pre><code class="language-java">public abstract class Payment {            // abstract: can't do new Payment(...)
+    private final BigDecimal amount;       // state: an interface can't have it
+    private boolean paid;
+
+    protected Payment(BigDecimal amount) { ... }   // validated once, for every subclass
+
+    public final String pay() {            // final: no subclass can skip the rule
+        if (paid) throw new IllegalStateException("Payment already done");
+        String reference = authorize();    // the open step (template method)
+        paid = true;                       // only after authorize() succeeded
+        return reference;
+    }
+    protected abstract String authorize();
+    public BigDecimal fee() { return new BigDecimal("0.00"); }
+    public String summary() { return "Payment of " + amount; }
+}
+
+public class CardPayment extends Payment {          // IS A Payment
+    private final String cardNumber;
+    public CardPayment(BigDecimal amount, String cardNumber) {
+        super(amount);                               // Payment's constructor first
+        this.cardNumber = cardNumber;
+    }
+    @Override protected String authorize() { ... }
+    @Override public String summary() {
+        return super.summary() + " by card ****" + ...;   // super.x(): the version above
+    }
+}
+
+public class GiftCardPayment extends Payment {      // IS A Payment
+    private final GiftCard card;                     // HAS A GiftCard (composition)
+}</code></pre>
+<ul>
+  <li><code>extends</code>: a <strong>subclass</strong> herda fields e methods da <strong>superclass</strong>. Teste: "X <strong>é um</strong> Y" tem de ser verdade no negócio. Só uma class por <code>extends</code>; interfaces, várias. Records não estendem classes. Sem <code>extends</code>, a class estende <code>Object</code> (daí o <code>toString</code> e o <code>equals</code>).</li>
+  <li><strong>Abstract class</strong>: class com estado, constructors e methods normais, que pode ter abstract methods e não se instancia (<code>Payment is abstract; cannot be instantiated</code>).</li>
+  <li><code>super(...)</code> chama o constructor de cima, que acaba primeiro (um só object, o mesmo <code>this</code>). Sem ele e sem constructor vazio em cima → <code>constructor Payment in class Payment cannot be applied to given types</code>. Java 25: código antes do <code>super(...)</code>, se não usar o <code>this</code> (<a href="https://openjdk.org/jeps/513">JEP 513</a>).</li>
+  <li><code>protected</code>: visível para subclasses (e para o mesmo package). Fields <code>private</code> de cima estão dentro do object, mas não são herdados: <code>paid has private access in Payment</code>.</li>
+  <li><strong>Overriding</strong> com <code>@Override</code>; <code>super.method()</code> para acrescentar à versão de cima. <code>final</code> method → <code>overridden method is final</code>.</li>
+  <li><strong>Template method</strong>: algoritmo fixo num method <code>final</code> da superclass, com um passo abstract para cada subclass.</li>
+  <li>Interface vs abstract class: começar pela interface (<em>Effective Java</em>, Item 20); abstract class quando há <strong>estado e regras comuns</strong>.</li>
+  <li><strong>Composition</strong>: "tem um" → field. Preferir a inheritance (<em>Effective Java</em>, Item 18). Estado que muda (cliente VIP) → field, porque um object não muda de class. Regra prática: um nível de inheritance.</li>
+</ul>
+
+<h2 id="overloading-overriding">Overloading vs overriding (fase 2)</h2>
+<pre><code class="language-java">// OVERLOADING: same name, different parameter types.
+// The COMPILER picks one, using the declared types.
+public String line(Payment p)     { ... }
+public String line(CardPayment c) { ... }
+
+Payment p = new CardPayment(...);
+printer.line(p);  // line(Payment): declared type of p
+p.summary();      // CardPayment's: the object decides
+p.label();        // static: Payment.label() (hiding)</code></pre>
+<table>
+  <tr><th></th><th>Overloading (sobrecarga)</th><th>Overriding (reescrita)</th></tr>
+  <tr><td>O que muda</td><td>os tipos dos parâmetros (o retorno não conta)</td><td>o corpo; a assinatura é a mesma</td></tr>
+  <tr><td>Onde</td><td>na mesma class (ou herdados)</td><td>numa subclass</td></tr>
+  <tr><td>Quem escolhe</td><td>o <code>javac</code>, pelos tipos <strong>declarados</strong> dos argumentos</td><td>a JVM, pela <strong>class do object</strong> à esquerda do ponto</td></tr>
+  <tr><td>Quando</td><td>compile time: static binding</td><td>runtime: dynamic binding (dynamic dispatch)</td></tr>
+  <tr><td>No bytecode</td><td>gravado: <code>line:(LPayment;)</code></td><td><code>invokevirtual</code>: a JVM procura na class do object e sobe</td></tr>
+</table>
+<ul>
+  <li><strong>Method signature</strong>: nome + tipos dos parâmetros. Dois methods com a mesma assinatura e retornos diferentes → <code>method line(Payment) is already defined</code>.</li>
+  <li><strong>Single dispatch</strong>: a JVM escolhe o corpo só pelo object à esquerda do ponto; a class real dos argumentos nunca conta. Se o comportamento depende do tipo do object, põe-o no object (override), não em overloads de quem o recebe.</li>
+  <li><code>static</code> não tem dynamic dispatch: <code>invokestatic</code>, resolvido pelo tipo declarado. Na subclass, um <code>static</code> com a mesma assinatura <strong>esconde</strong> o de cima (hiding). Se a resposta depende do tipo do object, é method de instância, mesmo sem ler fields.</li>
+  <li>Regras do override (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.8.3">JLS §8.4.8.3</a>): mesma assinatura; retorno igual ou subtipo (covariant return type); acesso igual ou mais largo (<code>attempting to assign weaker access privileges; was public</code>); não misturar <code>static</code> e instância (<code>overriding method is static</code>); não reescrever <code>final</code>.</li>
+  <li><code>@Override</code> sempre: sem ele, <code>tostring()</code> ou <code>equals(GiftCard)</code> viram methods novos em silêncio; com ele, <code>method does not override or implement a method from a supertype</code> (<em>Effective Java</em>, Item 40).</li>
+  <li>Ver as decisões: <code>javac -d out *.java</code> e depois <code>javap -c -cp out Main</code>.</li>
+  <li><strong>Quem escolheu?</strong> Tudo corre em runtime; a pergunta é quem fez a escolha. (1) Não compila → javac, sempre (as regras do override incluídas). (2) Com outro object, sem recompilar a chamada, a resposta muda? Não → javac (overload, constructor, <code>static</code>). Sim → JVM (corpo de um method de instância). Pistas falsas: "fala de override" (as regras são do javac), "<code>final</code>" (fixa o method, não o que ele chama), "o javac vê que a subclass não tem o method" (só confirma que existe; o corpo é a JVM que o procura), "<code>new</code> cria ao correr" (o constructor foi escolhido ao compilar: <code>&lt;init&gt;:(D)V</code>).</li>
+  <li><strong>Binary compatibility</strong>: recompilar só uma class muda os overrides que a JVM encontra, mas não os overloads já gravados no <code>.class</code> de quem chama: "no overload resolution is done at execution time" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-13.html#jls-13.4.23">JLS §13.4.23</a>). Experiência: <a href="../lessons/0015-overloading-vs-overriding.html#reforco">Lição 15, Reforço</a>.</li>
+  <li><strong>Liskov Substitution Principle</strong>: onde serve um <code>Payment</code>, serve qualquer subclass. Não pedir mais (preconditions), não entregar menos (postconditions: nada de <code>null</code> onde se promete um valor), manter os invariants.</li>
+</ul>
+
+<h2 id="packages-access">Packages, access modifiers e nested classes (fase 2)</h2>
+<pre><code class="language-java">// file: shop/giftcards/GiftCard.java   (folder = package name)
+package shop.giftcards;               // first line; lower case; real code: reversed domain (pt.loja...)
+
+import java.math.BigDecimal;           // single-type import (java.lang comes alone)
+
+public class GiftCard {                // public: any package
+    public enum Status { ACTIVE, BLOCKED }   // nested enum/record: always static -> GiftCard.Status
+    private BigDecimal balance;        // private: this top-level class only
+    void redeem(BigDecimal amount) { } // no modifier = package-private: shop.giftcards only
+    protected void audit() { }         // protected: package + subclasses (on their own objects)
+}</code></pre>
+<table>
+  <tr><th>Modifier</th><th>Class</th><th>Package</th><th>Subclass noutro package</th><th>Todos</th><th>Erro do <code>javac</code> fora do alcance</th></tr>
+  <tr><td><code>public</code></td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td></td></tr>
+  <tr><td><code>protected</code></td><td>✓</td><td>✓</td><td>✓</td><td>✗</td><td><code>x() has protected access in Payment</code></td></tr>
+  <tr><td>sem modifier</td><td>✓</td><td>✓</td><td>✗</td><td>✗</td><td><code>x() is not public in Payment; cannot be accessed from outside package</code></td></tr>
+  <tr><td><code>private</code></td><td>✓</td><td>✗</td><td>✗</td><td>✗</td><td><code>x has private access in Payment</code></td></tr>
+</table>
+<ul>
+  <li><strong>Acesso mínimo</strong>: começa em <code>private</code>; package-private se outras classes do package precisam; <code>protected</code> só para subclasses noutro package; <code>public</code> é uma promessa a quem está fora (<em>Effective Java</em>, Item 15).</li>
+  <li>Class de topo: só <code>public</code> ou sem modifier (<code>modifier private not allowed here</code>). Uma class <code>public</code> por ficheiro, com o nome do ficheiro.</li>
+  <li>Members <code>private</code> (e package-private, vistos de outro package) não são herdados: a subclass que chama um desses methods recebe <code>cannot find symbol</code>.</li>
+  <li>Packages não são uma árvore: <code>import shop.*;</code> não traz <code>shop.payments.Payment</code>, e <code>shop.payments.internal</code> não vê o package-private de <code>shop.payments</code>.</li>
+  <li><strong>Unnamed package</strong> (sem linha <code>package</code>): só para programas pequenos. Nenhuma class com package o consegue usar. Um compact source file (<code>void main()</code>) está sempre lá: <code>compact source file should not have package declaration</code>. No Spring: <code>public static void main(String[] args)</code> numa class do package de topo.</li>
+  <li><code>java Main.java</code> só compila as classes que o programa usa. Para compilar tudo: <code>javac -d out Main.java shop\payments\*.java ...</code> e correr com <code>java -cp out Main</code>. <code>.class</code> fora da pasta do package → <code>NoClassDefFoundError</code>.</li>
+  <li><strong>Static nested class</strong>: <code>new Order.Line(...)</code>, sem object de fora. <strong>Inner class</strong> (sem <code>static</code>): <code>order.new Note(...)</code>, com um field escondido <code>this$0</code> que mantém o <code>Order</code> vivo. Prefere static (<em>Effective Java</em>, Item 24). A nested class e a de fora veem o <code>private</code> uma da outra.</li>
+  <li><strong>Module</strong>: junta packages (<code>module-info.java</code>: <code>requires</code>, <code>exports</code>). Uma class <code>public</code> num package não exportado fica invisível fora do module. Sem <code>module-info</code>, o código está no unnamed module. <code>java --list-modules</code>.</li>
+</ul>
+
+<h2>Ler um compilation error (erro de compilação)</h2>
+<pre class="err"><code>Order.java:3: error: incompatible types: String cannot be converted to int
+    int quantity = "three";
+                   ^</code></pre>
+<ol class="steps">
+  <li><strong>Onde:</strong> <code>Order.java:3</code> → ficheiro e linha.</li>
+  <li><strong>O quê:</strong> a frase depois de <code>error:</code>.</li>
+  <li><strong>Exatamente onde:</strong> o <code>^</code> aponta a posição.</li>
+</ol>
+
+<h2>Armadilhas conhecidas</h2>
+<ul>
+  <li>Código sempre em inglês (nomes, mensagens, comentários); explicações em português.</li>
+  <li>Nome do ficheiro = nome da classe, em PascalCase (<code>Order.java</code>). O Windows ignora maiúsculas, o Linux (servidores, CI) não.</li>
+  <li><code>€</code> aparece como <code>?</code>: a consola do Windows não está em UTF-8. O Java usa UTF-8 em todo o lado "except for console I/O" (<a href="https://openjdk.org/jeps/400">JEP 400</a>). PowerShell: <code>chcp 65001</code> (ou <code>[Console]::OutputEncoding = [System.Text.Encoding]::UTF8</code> no <code>$PROFILE</code>). IntelliJ: VM option <code>-Dstdout.encoding=UTF-8</code>.</li>
+</ul>
+
+<footer class="lesson">
+  <nav>
+    <a href="../lessons/0001-primeiro-programa-tipado.html">← Lição 1</a>
+    <a href="ferramentas.html">Referência: ferramentas</a>
+    <a href="../lessons/0017-debugger-parar-inspecionar-avancar.html">Lição 17 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

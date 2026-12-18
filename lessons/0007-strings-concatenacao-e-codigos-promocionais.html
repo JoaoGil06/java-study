@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 7 · Texto com regras: Strings, concatenação e códigos promocionais</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/expr-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 7 · ~30 min · Fundamentos</p>
+  <h1>Texto com regras: Strings, concatenação e códigos promocionais</h1>
+  <p class="subtitle">No fim, sabes prever o que <code>+</code> faz quando há texto pelo meio, validas o código promocional que o cliente escreveu à pressa e imprimes um talão com as colunas alinhadas.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="b = a copia a reference: a e b apontam para o mesmo array no heap. Mudar b[0] é mudar a[0]. Revisão da Lição 6.">
+  <p class="q">Depois de <code>int[] a = {1, 2}; int[] b = a; b[0] = 9;</code>, quanto vale <code>a[0]</code>?</p>
+  <div class="opts">
+    <button><code>9</code></button>
+    <button><code>1</code></button>
+    <button><code>0</code></button>
+    <button><code>2</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Em BigDecimal, equals compara valor e scale: 2.50 tem scale 2 e 2.5 tem scale 1. Para valores, compareTo. Revisão da Lição 2 (e vais precisar disto daqui a pouco).">
+  <p class="q">O que imprime <code>new BigDecimal("2.50").equals(new BigDecimal("2.5"))</code>?</p>
+  <div class="opts">
+    <button><code>false</code></button>
+    <button><code>true</code></button>
+    <button><code>0</code></button>
+    <button><code>2.50</code></button>
+  </div>
+</div>
+
+<h2>O problema: "Prestação 21 de 3"</h2>
+<p>
+O teu <code>Installments.java</code> da Lição 6 imprimiu <code>Installment 01</code>, <code>Installment 11</code> e <code>Installment 21</code>.
+Num email de cobrança, o cliente leria "prestação 21" de um plano de 3, e ligava para o apoio ao cliente. Não foi distração: foi a última pergunta do quiz,
+e a regra por trás dela é das que se usam todos os dias. Esta lição é sobre <strong>String</strong> (cadeia de caracteres): o tipo do texto em Java.
+</p>
+
+<h2>1 · <code>+</code> avalia da esquerda para a direita</h2>
+<p>
+A especificação da linguagem diz que os operadores <code>+</code> e <code>-</code> "are syntactically left-associative (they group left-to-right)"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.18">JLS §15.18</a>). Ou seja, <code>a + b + c</code> é <code>(a + b) + c</code>.
+E o que <code>+</code> faz depende dos dois lados de <em>cada</em> par:
+</p>
+<table>
+  <tr><th>Esquerda</th><th>Direita</th><th><code>+</code> faz</th><th>Exemplo</th></tr>
+  <tr><td>número</td><td>número</td><td>soma</td><td><code>0 + 1</code> → <code>1</code></td></tr>
+  <tr><td>String</td><td>qualquer coisa</td><td><strong>string concatenation</strong> (concatenação): converte o outro lado em texto e cola</td><td><code>"Line " + 0</code> → <code>"Line 0"</code></td></tr>
+  <tr><td>qualquer coisa</td><td>String</td><td>concatenação</td><td><code>3 + " items"</code> → <code>"3 items"</code></td></tr>
+</table>
+<p class="note inline">Fonte: <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.18.1">JLS §15.18.1 String Concatenation Operator +</a>. O exemplo oficial é <code>1 + 2 + " fiddlers"</code> → <code>"3 fiddlers"</code>.</p>
+
+<p>Vê o teu bug a acontecer. Antes de cada clique, diz em voz alta qual é o próximo par que o Java junta e que tipo sai.</p>
+
+<div class="expr-sim">
+<script type="application/json">
+{ "context": "int i = 0;",
+  "steps": [
+  { "expr": "<span class=\"s\">\"Installment \"</span> + <span class=\"v\">i</span> + <span class=\"n\">1</span>",
+    "say": "Há dois <code>+</code>. Como agrupam da esquerda para a direita, o Java lê isto como <code>(\"Installment \" + i) + 1</code>. Qual é o primeiro par?" },
+  { "expr": "<mark><span class=\"s\">\"Installment \"</span> + <span class=\"v\">i</span></mark> + <span class=\"n\">1</span>",
+    "say": "Primeiro par: String + int. Há uma String de um dos lados, por isso é <strong>concatenação</strong>: o <code>0</code> vira o texto <code>\"0\"</code> e é colado.",
+    "type": "String" },
+  { "expr": "<mark><span class=\"s\">\"Installment 0\"</span></mark> + <span class=\"n\">1</span>",
+    "say": "O resultado do primeiro par já é uma String. Prevê: o próximo <code>+</code> soma ou cola?",
+    "type": "String" },
+  { "expr": "<mark><span class=\"s\">\"Installment 0\"</span> + <span class=\"n\">1</span></mark>",
+    "say": "String + int outra vez: cola. O <code>1</code> nunca chega a ser somado ao <code>i</code>, porque o <code>i</code> já foi convertido em texto no passo anterior.",
+    "type": "String" },
+  { "expr": "<span class=\"s\">\"Installment 01\"</span>",
+    "say": "Resultado: <code>Installment 01</code>. Com <code>i = 1</code> dá <code>11</code>, com <code>i = 2</code> dá <code>21</code>. É exatamente o que o teu programa imprimiu.",
+    "type": "String" }
+] }
+</script>
+</div>
+
+<p>Agora a versão certa. Os parênteses mudam a ordem: o que está lá dentro é avaliado primeiro.</p>
+
+<div class="expr-sim">
+<script type="application/json">
+{ "context": "int i = 0;",
+  "steps": [
+  { "expr": "<span class=\"s\">\"Installment \"</span> + (<span class=\"v\">i</span> + <span class=\"n\">1</span>)",
+    "say": "Os parênteses obrigam a avaliar <code>i + 1</code> antes de qualquer outra coisa. Prevê o tipo do resultado dos parênteses." },
+  { "expr": "<span class=\"s\">\"Installment \"</span> + <mark>(<span class=\"v\">i</span> + <span class=\"n\">1</span>)</mark>",
+    "say": "Dentro dos parênteses: int + int. Não há String nenhuma neste par, por isso é uma <strong>soma</strong>: <code>0 + 1</code> = <code>1</code>.",
+    "type": "int" },
+  { "expr": "<mark><span class=\"s\">\"Installment \"</span> + <span class=\"n\">1</span></mark>",
+    "say": "Só falta um par: String + int. Concatenação.",
+    "type": "String" },
+  { "expr": "<span class=\"s\">\"Installment 1\"</span>",
+    "say": "<code>Installment 1</code>. Repara que no teu <code>OrderLines.java</code> já tinhas escrito <code>(i + 1)</code> com parênteses: sabes fazê-lo, falta saber <em>porquê</em>.",
+    "type": "String" }
+] }
+</script>
+</div>
+
+<div class="callout">
+  <span class="label">Exercício de caderno · prevê antes de correr</span>
+  <p>Escreve no caderno o que cada linha imprime. Só depois abre a solução (e, se quiseres, corre-as).</p>
+<pre><code class="language-java">IO.println(1 + 2 + " items");
+IO.println("items " + 1 + 2);
+IO.println("Qty: " + 2 * 3);
+IO.println(new BigDecimal("19.99") + " €");</code></pre>
+  <details>
+    <summary>Solução (testada no JDK 25)</summary>
+    <ol>
+      <li><code>3 items</code>: o primeiro par é int + int (soma), só depois aparece a String.</li>
+      <li><code>items 12</code>: o primeiro par já tem String, tudo o que vem a seguir é colado.</li>
+      <li><code>Qty: 6</code>: <code>*</code> tem <strong>precedence</strong> (precedência) maior do que <code>+</code>, como na matemática; <code>2 * 3</code> é feito primeiro.</li>
+      <li><code>19.99 €</code>: um objeto ao lado de uma String é convertido com o seu <code>toString()</code>. É o que fazes desde a Lição 2.</li>
+    </ol>
+  </details>
+</div>
+
+<h2>2 · Uma String é um objeto <strong>immutable</strong> (imutável)</h2>
+<p>
+O cliente escreve o código promocional <code>BLACK25</code> no checkout, mas à pressa: <code>"  black25 "</code>, com espaços e em minúsculas.
+Para o aceitar, normalizas o texto com dois methods da String (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html">Javadoc String, JDK 25</a>):
+</p>
+<table>
+  <tr><th>Method</th><th>Devolve</th><th>Exemplo</th></tr>
+  <tr><td><code>trim()</code></td><td>uma String nova, sem espaços no início e no fim</td><td><code>"  black25 "</code> → <code>"black25"</code></td></tr>
+  <tr><td><code>toUpperCase()</code></td><td>uma String nova, em maiúsculas</td><td><code>"black25"</code> → <code>"BLACK25"</code></td></tr>
+  <tr><td><code>length()</code></td><td>o número de caracteres (<code>int</code>)</td><td><code>"BLACK25".length()</code> → <code>7</code></td></tr>
+  <tr><td><code>isBlank()</code></td><td><code>true</code> se só tiver espaços (ou nada)</td><td><code>"   ".isBlank()</code> → <code>true</code></td></tr>
+</table>
+<p>
+Repara na palavra que se repete: <strong>nova</strong>. Uma String nunca muda depois de criada; "Strings are constant; their values cannot be changed after they are created"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html">Javadoc String</a>). Cada method que "altera" o texto cria outro objeto no heap
+e devolve a reference para ele. Se não a guardares numa variável, perde-se. É o mesmo heap e as mesmas references da Lição 6:
+</p>
+
+<div class="stack-sim">
+<pre><code class="language-java">void main() {
+    String code = "  black25 ";
+    code.toUpperCase();
+    IO.println("[" + code + "]");
+    code = code.trim().toUpperCase();
+    IO.println("[" + code + "]");
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 2, "stack": [ { "name": "main", "vars": [["code", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "String", "note": "<code>\"&nbsp;&nbsp;black25&nbsp;\"</code>" } ],
+   "say": "O texto que o cliente escreveu é um objeto String no heap (#1). A variável <code>code</code> guarda a reference. Prevê: o que faz a linha 3 ao objeto #1?" },
+ { "line": 3, "stack": [ { "name": "main", "vars": [["code", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "String", "note": "<code>\"&nbsp;&nbsp;black25&nbsp;\"</code> (não mudou)" },
+             { "id": "#2", "type": "String", "note": "<code>\"&nbsp;&nbsp;BLACK25&nbsp;\"</code>: ninguém aponta para mim", "gone": true } ],
+   "say": "<code>toUpperCase()</code> <strong>não</strong> muda o #1: cria uma String nova (#2) e devolve a reference. Ninguém a guardou, por isso o #2 fica sem references e o garbage collector vai levá-lo." },
+ { "line": 4, "stack": [ { "name": "main", "vars": [["code", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "String", "note": "<code>\"&nbsp;&nbsp;black25&nbsp;\"</code>" } ],
+   "out": "[  black25 ]",
+   "say": "<code>code</code> continua a apontar para o #1. Imprime o texto original. Este é um bug clássico: a linha 3 compila, corre e não faz nada de útil." },
+ { "line": 5, "stack": [ { "name": "main", "vars": [["code", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "String", "note": "<code>\"&nbsp;&nbsp;black25&nbsp;\"</code>" },
+             { "id": "#3", "type": "String", "note": "<code>\"black25\"</code>: resultado de <code>trim()</code>" } ],
+   "say": "Da esquerda para a direita outra vez: primeiro <code>code.trim()</code> cria o #3. Prevê: sobre que objeto corre o <code>toUpperCase()</code>?" },
+ { "line": 5, "stack": [ { "name": "main", "vars": [["code", "→ #4"]] } ],
+   "heap": [ { "id": "#1", "type": "String", "note": "<code>\"&nbsp;&nbsp;black25&nbsp;\"</code>: sem references", "gone": true },
+             { "id": "#3", "type": "String", "note": "<code>\"black25\"</code>: sem references", "gone": true },
+             { "id": "#4", "type": "String", "note": "<code>\"BLACK25\"</code>" } ],
+   "say": "<code>toUpperCase()</code> corre sobre o #3 e cria o #4. Desta vez o <code>=</code> guarda a reference: <code>code</code> passa a apontar para o #4. O #1 e o #3 ficam sem references." },
+ { "line": 6, "stack": [ { "name": "main", "vars": [["code", "→ #4"]] } ],
+   "heap": [ { "id": "#4", "type": "String", "note": "<code>\"BLACK25\"</code>" } ],
+   "out": "[BLACK25]",
+   "say": "Agora sim. Os <code>[ ]</code> à volta servem para veres os espaços: é um truque útil para depurar texto." },
+ { "line": 7, "stack": [],
+   "heap": [],
+   "say": "O <code>main</code> termina e o frame sai da stack. Regra a guardar: com Strings, <strong>guarda sempre o resultado</strong> (<code>code = code.trim()</code>)." }
+]
+</script>
+</div>
+
+<h2>3 · Comparar texto: <code>equals</code>, nunca <code>==</code></h2>
+<p>
+Para validar o código, a tentação é escrever <code>code == "BLACK25"</code>. Lembras-te da Lição 6? Entre references, <code>==</code> pergunta "é o <em>mesmo objeto</em>?".
+O texto que veio do <code>trim().toUpperCase()</code> é um objeto acabado de criar, diferente do literal <code>"BLACK25"</code> escrito no código, mesmo tendo as mesmas letras:
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  code["code"] --> A["#4 · BLACK25"]
+  lit["literal no código"] --> B["#9 · BLACK25"]
+</pre>
+<figcaption><code>code == "BLACK25"</code> compara as setas (objetos diferentes → <code>false</code>). <code>code.equals("BLACK25")</code> compara as letras (→ <code>true</code>).</figcaption>
+</figure>
+
+<pre><code class="language-java">String code = "  black25 ".trim().toUpperCase();
+IO.println(code == "BLACK25");        // false: different objects
+IO.println(code.equals("BLACK25"));   // true:  same characters</code></pre>
+<p class="note inline">Testado no JDK 25. A armadilha: <code>"BLACK25" == "BLACK25"</code> dá <code>true</code>, porque literais iguais podem partilhar o mesmo objeto
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-3.html#jls-3.10.5">JLS §3.10.5</a>). Por isso o bug passa num teste feito à mão com literais e
+rebenta em produção, com texto vindo do utilizador.</p>
+
+<div class="callout">
+  <span class="label">Liga com a Lição 2</span>
+  <p>
+  <strong>String:</strong> <code>equals</code> compara o conteúdo, e é isso que queres. <strong>BigDecimal:</strong> <code>equals</code> compara valor <em>e</em> scale
+  (<code>2.50</code> ≠ <code>2.5</code>), por isso para dinheiro usas <code>compareTo</code>. A regra comum: <code>==</code> só para primitivos (<code>int</code>, <code>boolean</code>);
+  para objetos, pergunta-te sempre "que method compara aquilo que me interessa?".
+  </p>
+</div>
+
+<h2>4 · Formatar: um talão com colunas alinhadas</h2>
+<p>
+Com <code>+</code> é difícil alinhar colunas: <code>5.50</code> tem menos caracteres do que <code>19.99</code>. O method <code>formatted</code> recebe um molde (<strong>format string</strong>)
+e preenche-o (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Formatter.html#syntax">Javadoc Formatter, sintaxe</a>):
+</p>
+<table>
+  <tr><th>Molde</th><th>Significa</th><th>Exemplo → resultado</th></tr>
+  <tr><td><code>%s</code></td><td>qualquer valor, como texto</td><td><code>"%s €".formatted(price)</code> → <code>19.99 €</code></td></tr>
+  <tr><td><code>%d</code></td><td>um inteiro</td><td><code>"x%d".formatted(3)</code> → <code>x3</code></td></tr>
+  <tr><td><code>%8s</code></td><td>ocupa 8 caracteres, encostado à <strong>direita</strong></td><td><code>"%8s".formatted("5.50")</code> → <code>␣␣␣␣5.50</code></td></tr>
+  <tr><td><code>%-8s</code></td><td>ocupa 8 caracteres, encostado à <strong>esquerda</strong></td><td><code>"%-8s|".formatted("Line 1")</code> → <code>Line 1␣␣|</code></td></tr>
+</table>
+<pre><code class="language-java">IO.println("%-8s%3d x %6s €".formatted("Line 1", 2, new BigDecimal("19.99")));
+IO.println("%-8s%3d x %6s €".formatted("Line 2", 3, new BigDecimal("5.50")));</code></pre>
+<pre class="out"><code>Line 1    2 x  19.99 €
+Line 2    3 x   5.50 €</code></pre>
+<p class="note inline">Porque <code>%s</code> e não <code>%.2f</code> para o BigDecimal? O <code>%.2f</code> usa o <strong>locale</strong> (definições regionais) do computador: num Windows em português,
+<code>"%.2f".formatted(new BigDecimal("33.335"))</code> imprimiu <code>33,34</code> com vírgula (testado). Para o cliente português isso até é o formato certo, mas um programa
+cuja saída muda com o computador onde corre é um bug à espera de acontecer. O <code>%s</code> usa o <code>toString()</code>, que é sempre igual. Formatar para o utilizador final
+(<code>49,90 €</code>) é tema de internacionalização, mais à frente.</p>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0007-strings">
+  <li><label><input type="checkbox"><span>Corrigi o <code>exercicios\0006\Installments.java</code> (ver a caixa abaixo) e o comparador da Lição 6 diz ✓</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz o exercício de caderno das quatro linhas <em>antes</em> de abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Corri o exemplo da secção 2 e vi o bug do <code>code.toUpperCase();</code> sozinho na linha</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0007\Coupon.java</code> com o comparador a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: <code>exercicios\0007\Receipt.java</code> com o comparador a dizer ✓</span></label></li>
+</ul>
+
+<div class="callout">
+  <span class="label">Antes de tudo · corrigir a Lição 6</span>
+  <p>O teu <code>Installments.java</code> tem quatro desvios. Corrige-os e confirma com o <a href="0006-arrays-stack-e-heap.html">comparador da Lição 6</a>:</p>
+  <ol>
+    <li><code>"Installment " + i + 1</code> → <code>(i + 1)</code>. Já sabes porquê.</li>
+    <li>O cabeçalho <code>100.01 € in 3 installments:</code> é impresso dentro do <code>for</code> (3 vezes) <em>e</em> dentro do <code>allocate</code>. Deve sair uma vez por valor.
+    O <code>allocate</code> só calcula; não imprime nada.</li>
+    <li><code>new BigDecimal[3]</code> → <code>new BigDecimal[count]</code>. Com <code>count = 4</code>, o teu código rebentava.</li>
+    <li>O enunciado pedia um <code>printInstallments(amount, count)</code> que chama <code>allocate</code> e imprime. Assim, o ciclo existe uma vez em vez de três cópias no <code>main</code>.</li>
+  </ol>
+  <p><strong>"Feito" quer dizer comparador com ✓</strong>, não "a saída parece-me bem". Quando me reportares, cola a saída ou diz-me que tens o ✓.</p>
+</div>
+
+<h3>Exercício · validar o código promocional</h3>
+<p>
+Em <code>exercicios\0007\Coupon.java</code>: escreve <code>boolean isValid(String typed)</code>, que aceita o código <code>BLACK25</code> independentemente de espaços à volta e de
+maiúsculas ou minúsculas. Usa <code>trim</code>, <code>toUpperCase</code> e <code>equals</code>. O <code>main</code> percorre este array e imprime cada entrada entre <code>[ ]</code>,
+seguida de <code>valid</code> ou <code>invalid</code>:
+</p>
+<pre><code class="language-java">String[] inputs = { "BLACK25", "  black25 ", "Black25!", "" };</code></pre>
+<div class="output-check">
+<pre class="out"><code>[BLACK25] valid
+[  black25 ] valid
+[Black25!] invalid
+[] invalid</code></pre>
+</div>
+
+<div class="callout win">
+  <span class="label">Desafio · o talão da encomenda do João</span>
+  <p>
+  Em <code>exercicios\0007\Receipt.java</code>, parte do teu <code>OrderLines.java</code> e troca os <code>+</code> por <code>formatted</code>, para que os valores fiquem alinhados à direita.
+  Moldes que funcionam: <code>"%-8s%3d x %6s € %8s €"</code> para as linhas e <code>"%-23s%8s €"</code> para os totais. Atenção: a primeira coluna é o texto <code>"Line " + (i + 1)</code>.
+  A saída tem de ser exatamente:
+  </p>
+  <div class="output-check">
+<pre class="out"><code>Line 1    2 x  19.99 €    39.98 €
+Line 2    3 x   5.50 €    16.50 €
+Line 3    1 x  49.90 €    49.90 €
+Subtotal                 106.38 €
+Shipping                   0.00 €
+To pay                   106.38 €</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): o código <code>BLACK25</code> está escrito dentro do <code>isValid</code>. Quando o marketing quiser lançar o <code>XMAS10</code>
+  amanhã, o que tem de acontecer? Quem devia poder criar códigos novos, e onde deviam viver?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Da esquerda para a direita: &quot;Qty: &quot; + 2 dá &quot;Qty: 2&quot; (String), e + 3 cola &quot;3&quot;.">
+  <p class="q">1. O que imprime <code>IO.println("Qty: " + 2 + 3);</code>?</p>
+  <div class="opts">
+    <button><code>Qty: 23</code></button>
+    <button><code>Qty: 5</code></button>
+    <button><code>Qty: 6</code></button>
+    <button><code>Qty: 2 3</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Strings são imutáveis: toUpperCase devolve uma String nova, e ninguém a guardou. code continua a apontar para o texto original.">
+  <p class="q">2. Depois de <code>String code = "black25"; code.toUpperCase();</code>, o que imprime <code>IO.println(code)</code>?</p>
+  <div class="opts">
+    <button>O texto original, sem nenhuma mudança</button>
+    <button>O texto todo em letras maiúsculas</button>
+    <button>Um erro de compilação nessa linha</button>
+    <button>Uma exception ao correr o programa</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="equals compara os caracteres. == compara references (o mesmo objeto?). = é atribuição. compareTo devolve um int, não um boolean.">
+  <p class="q">3. Qual destas expressões verifica se o texto em <code>typed</code> é <code>BLACK25</code>?</p>
+  <div class="opts">
+    <button><code>typed.equals("BLACK25")</code></button>
+    <button><code>typed == "BLACK25"</code></button>
+    <button><code>typed = "BLACK25"</code></button>
+    <button><code>typed.compareTo("BLACK25")</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Literais iguais podem ser o mesmo objeto (JLS §3.10.5), por isso == dá true num teste com literais e false com texto vindo do utilizador.">
+  <p class="q">4. Porque é que <code>code == "BLACK25"</code> pode passar num teste feito à mão e falhar em produção?</p>
+  <div class="opts">
+    <button>Literais iguais podem partilhar o mesmo objeto</button>
+    <button>O operador == compara sempre o texto</button>
+    <button>A JVM converte o == em equals sozinha</button>
+    <button>Os testes correm noutra versão do Java</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="%8s ocupa 8 caracteres e encosta à direita: 4 espaços + 5.50. Com %-8s ficaria encostado à esquerda.">
+  <p class="q">5. O que devolve <code>"%8s".formatted("5.50")</code>? (<code>␣</code> = espaço)</p>
+  <div class="opts">
+    <button><code>␣␣␣␣5.50</code></button>
+    <button><code>5.50␣␣␣␣</code></button>
+    <button><code>00005.50</code></button>
+    <button><code>5.50</code></button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://dev.java/learn/language/constructs/numbers-strings/strings/">dev.java: Strings</a> (~20 min). Lê "Creating Strings", "Concatenating Strings",
+  "Creating Format Strings" e "Comparing Strings and Portions of Strings"; o resto podes ler na diagonal. Para a regra exata do <code>+</code>:
+  <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.18.1">JLS §15.18.1</a> (curto, com exemplos).</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz e a resposta à pergunta de Produto,
+  confirma o ✓ do comparador em cada exercício e deixa os ficheiros em <code>exercicios\0006\</code> (correção) e <code>exercicios\0007\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0006-arrays-stack-e-heap.html">← Lição 6</a>
+    <a href="../reference/java-basico.html#strings">Referência: strings</a>
+    <a href="0008-type-casting-divisao-e-overflow.html">Lição 8 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

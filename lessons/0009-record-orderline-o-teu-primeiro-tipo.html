@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 9 · O teu primeiro tipo: record OrderLine</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 9 · ~30 min · Orientação a objetos · primeira lição da fase 2</p>
+  <h1>O teu primeiro tipo: <code>record OrderLine</code></h1>
+  <p class="subtitle">No fim, sabes criar um tipo teu que junta preço e quantidade, dar-lhe comportamento (<code>total()</code>) e garantir que uma linha de encomenda inválida nunca chega a existir.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="JLS §4.2.2: os operadores de inteiros não sinalizam overflow. O valor dá a volta para Integer.MIN_VALUE. Errado no quiz da Lição 8 e incompleto no teste: volta aqui de propósito.">
+  <p class="q">Quanto vale <code>Integer.MAX_VALUE + 1</code>?</p>
+  <div class="opts">
+    <button><code>Integer.MIN_VALUE</code>, sem nenhum aviso</button>
+    <button>Lança uma <code>ArithmeticException</code></button>
+    <button><code>2147483648</code>, passado para <code>long</code></button>
+    <button>Dá erro de compilação nessa linha</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="BigDecimal.ZERO tem scale 0, por isso imprime 0. Foi o Discount: 0 do teu teste. Para 0.00 usa new BigDecimal(&quot;0.00&quot;).">
+  <p class="q">O que imprime <code>IO.println(BigDecimal.ZERO)</code>?</p>
+  <div class="opts">
+    <button><code>0</code></button>
+    <button><code>0.00</code></button>
+    <button><code>0.0</code></button>
+    <button><code>null</code></button>
+  </div>
+</div>
+
+<h2>O problema: dados que andam juntos, guardados separados</h2>
+<p>
+No teste da fase 1, uma encomenda era isto:
+</p>
+<pre><code class="language-java">String[] prices = { "19.99", "5.50", "49.90" };
+String[] quantities = { "2", " 3 ", "1" };</code></pre>
+<p>
+São dois <strong>parallel arrays</strong> (arrays paralelos): o preço da posição 1 só pertence à quantidade da posição 1 porque tu prometes que sim. O Java não sabe.
+Se alguém acrescentar um preço e esquecer a quantidade, o programa rebenta com <code>ArrayIndexOutOfBoundsException</code>. No caso contrário é pior: uma quantidade a mais é ignorada
+em silêncio e o subtotal sai errado. Na Lição 6 respondeste: "devemos ter outra estrutura de dados para associar a quantidade e preços". É exatamente isso que fazes hoje.
+</p>
+
+<h2>1 · Class e object: o molde e as coisas feitas com ele</h2>
+<p>
+Até aqui só usaste tipos que vieram com o Java: <code>int</code>, <code>String</code>, <code>BigDecimal</code>. A <strong>object-oriented programming</strong> (programação orientada a objetos) começa
+quando crias os teus. Um tipo teu chama-se <strong>class</strong> (classe): é o molde. Cada coisa concreta feita com o molde é um <strong>object</strong> (objeto), também chamado
+<strong>instance</strong> (instância). Já os usavas sem saber: cada <code>new BigDecimal("19.99")</code> criava um object da class <code>BigDecimal</code>.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  T["OrderLine<br/>price · quantity · total()"] -- "new" --> A["#1<br/>price = 19.99<br/>quantity = 2"]
+  T -- "new" --> B["#2<br/>price = 5.50<br/>quantity = 3"]
+</pre>
+<figcaption>Um molde (o tipo <code>OrderLine</code>), dois objects. Cada object tem os seus valores, e todos sabem fazer o mesmo: <code>total()</code>.</figcaption>
+</figure>
+
+<h2>2 · <code>record</code>: um tipo numa linha</h2>
+<p>
+Para um tipo cujo papel é <em>transportar dados</em>, o Java tem uma forma curta: o <strong>record</strong> (registo). A especificação define-o como
+"a restricted kind of class that defines a simple aggregate of values"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.10">JLS §8.10</a>): uma class com regras mais apertadas, feita para agrupar valores.
+</p>
+<pre><code class="language-java">record OrderLine(BigDecimal price, int quantity) {}</code></pre>
+<p>
+<code>price</code> e <code>quantity</code> são os <strong>components</strong> (componentes) do record. Com esta linha, o compiler escreve por ti tudo isto:
+</p>
+
+<table>
+  <tr><th>O que o compiler gera</th><th>Para que serve</th><th>Exemplo</th></tr>
+  <tr><td>2 <strong>fields</strong> (campos) <code>private final</code></td><td>guardar os valores dentro do object</td><td>(não lhes tocas diretamente de fora)</td></tr>
+  <tr><td>um <strong>constructor</strong> (construtor)</td><td>preparar o object quando nasce, com <code>new</code> (secção 3)</td><td><code>new OrderLine(price, 2)</code></td></tr>
+  <tr><td>2 <strong>accessors</strong> (métodos de acesso)</td><td>ler os valores</td><td><code>line.price()</code>, <code>line.quantity()</code></td></tr>
+  <tr><td><code>toString()</code></td><td>texto legível, para logs e depuração</td><td><code>OrderLine[price=5.50, quantity=3]</code></td></tr>
+  <tr><td><code>equals()</code> e <code>hashCode()</code></td><td>comparar por valor (secção 6)</td><td><code>a.equals(b)</code></td></tr>
+</table>
+<p class="note inline">"A component field is private, final, and non-static" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.10.3">JLS §8.10.3</a>).
+Os accessors chamam-se como o component, sem <code>get</code>: <code>price()</code>, não <code>getPrice()</code>. Vais ver <code>getPrice()</code> em código mais antigo, com classes normais: é a convenção de antes dos records.</p>
+
+<h2 id="constructor">3 · Constructor: o que acontece quando escreves <code>new</code></h2>
+<p>
+Antes do constructor, duas palavras que a tabela usou:
+</p>
+<ul>
+  <li>Um <strong>field</strong> (campo) é uma variável que pertence ao object e vive <em>dentro dele</em>, no heap, enquanto o object existir. Cada <code>OrderLine</code> tem o seu
+  <code>price</code> e o seu <code>quantity</code>. É diferente de uma variável local, que vive no frame de um method, na stack, e desaparece quando o method termina.</li>
+  <li><code>this</code> é uma reference para <em>o próprio object</em> em que o código está a correr. <code>this.price</code> lê-se "o field <code>price</code> deste object".</li>
+</ul>
+<p>
+Um <strong>constructor</strong> (construtor) é um bloco de código que corre <strong>uma vez</strong>, no momento em que o object nasce. Serve para o preparar: guardar os valores
+iniciais nos fields e, se for preciso, verificar que fazem sentido. Parece um method, com duas diferenças: tem <strong>o mesmo nome que o tipo</strong> e <strong>não tem tipo de
+retorno</strong>, nem sequer <code>void</code>. No record, o compiler escreve-o por ti, mas podes escrevê-lo à mão. É isto que ele faz (testado no JDK 25):
+</p>
+<pre><code class="language-java">record OrderLine(BigDecimal price, int quantity) {
+    // constructor: same name as the type, no return type
+    OrderLine(BigDecimal price, int quantity) {
+        this.price = price;          // field = parameter
+        this.quantity = quantity;
+    }
+}</code></pre>
+<p>
+Aqui há dois <code>price</code>: o <strong>parameter</strong> (parâmetro), que é uma variável local do constructor, e o field, que é do object. Dentro do constructor, <code>price</code>
+sozinho é o parâmetro, porque o nome mais próximo ganha. Para chegar ao field escreves <code>this.price</code>. A linha <code>this.price = price;</code> diz: "guarda no field deste object o valor que
+recebi".
+</p>
+
+<h3>O <code>new</code> em três passos</h3>
+<p>
+A especificação descreve o que acontece em <code>new OrderLine(p, 2)</code>
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.5">JLS §12.5</a>): primeiro "memory space is allocated" (reserva-se espaço no heap), depois
+"all the instance variables in the new object […] are initialized to their default values" (os fields começam com o valor por omissão: <code>null</code> para references, <code>0</code>
+para números), e só então "the indicated constructor is processed to initialize the new object". Prevê cada passo antes de clicar:
+</p>
+
+<div class="stack-sim">
+<pre><code class="language-java">record OrderLine(BigDecimal price, int quantity) {
+    OrderLine(BigDecimal price, int quantity) {
+        this.price = price;
+        this.quantity = quantity;
+    }
+}
+
+void main() {
+    BigDecimal p = new BigDecimal("19.99");
+    OrderLine line = new OrderLine(p, 2);
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 9, "stack": [ { "name": "main", "vars": [["p", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" } ],
+   "say": "O preço já existe no heap (#1) e <code>p</code> guarda a reference. Prevê: qual é a primeira coisa que o <code>new OrderLine</code> faz?" },
+ { "line": 10, "stack": [ { "name": "main", "vars": [["p", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price = null · quantity = 0" } ],
+   "say": "<strong>Passo 1:</strong> reserva espaço para o #2 no heap, com os fields no valor por omissão: <code>null</code> no <code>price</code> (reference para nada) e <code>0</code> no <code>quantity</code>. O constructor ainda não correu." },
+ { "line": 3, "stack": [ { "name": "main", "at": 10, "vars": [["p", "→ #1"]] }, { "name": "OrderLine (constructor)", "vars": [["this", "→ #2"], ["price", "→ #1"], ["quantity", "2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price = null · quantity = 0" } ],
+   "say": "<strong>Passo 2:</strong> o constructor é chamado como um method: empilha um frame. Os argumentos são copiados para os parâmetros, e <code>this</code> aponta para o object que está a nascer. Prevê: o que muda com a linha 3?" },
+ { "line": 4, "stack": [ { "name": "main", "at": 10, "vars": [["p", "→ #1"]] }, { "name": "OrderLine (constructor)", "vars": [["this", "→ #2"], ["price", "→ #1"], ["quantity", "2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 0" } ],
+   "say": "<code>this.price = price</code>: o field do #2 passa a apontar para o #1. O parâmetro <code>price</code> é uma variável do frame; o field é do object, no heap." },
+ { "line": 5, "stack": [ { "name": "main", "at": 10, "vars": [["p", "→ #1"]] }, { "name": "OrderLine (constructor)", "vars": [["this", "→ #2"], ["price", "→ #1"], ["quantity", "2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 2" } ],
+   "say": "<code>this.quantity = quantity</code>: o <code>2</code> é copiado para dentro do object. O object está pronto." },
+ { "line": 10, "stack": [ { "name": "main", "vars": [["p", "→ #1"], ["line", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 2" } ],
+   "say": "<strong>Passo 3:</strong> o frame do constructor sai da stack e o <code>new</code> devolve a reference, que fica em <code>line</code>. Repara: o constructor não tem <code>return</code>. Quem devolve a reference é o <code>new</code>." },
+ { "line": 11, "stack": [], "heap": [],
+   "say": "Fim. A guardar: <code>new</code> = reservar espaço → correr o constructor → devolver a reference." }
+]
+</script>
+</div>
+
+<p>Como os fields de um record são <code>final</code>, o constructor é obrigado a dar valor a todos. Se te esqueceres de um, o compiler avisa (testado no JDK 25):</p>
+<pre class="err"><code>Forgot.java:4: error: variable quantity might not have been initialized</code></pre>
+
+<h3>A forma curta: compact constructor</h3>
+<p>
+Este constructor, com um parâmetro por component e pela mesma ordem, chama-se <strong>canonical constructor</strong> (construtor canónico). Escrevê-lo à mão é repetitivo, por isso,
+quando só queres <em>acrescentar</em> alguma coisa (uma validação, por exemplo), o record deixa-te escrever só a parte nova. É o <strong>compact constructor</strong> (construtor compacto):
+sem lista de parâmetros e sem as atribuições, que o compiler acrescenta no fim por ti. Estas duas versões fazem o mesmo:
+</p>
+<pre><code class="language-java">// long form: you write everything
+OrderLine(BigDecimal price, int quantity) {
+    if (quantity &lt;= 0) { throw new IllegalArgumentException("..."); }
+    this.price = price;
+    this.quantity = quantity;
+}
+
+// compact form: the compiler adds the parameters and the assignments
+OrderLine {
+    if (quantity &lt;= 0) { throw new IllegalArgumentException("..."); }
+}</code></pre>
+<p>Vais usar a forma compacta na secção 7.</p>
+
+<h2>4 · Comportamento: o object sabe calcular-se</h2>
+<p>
+Um tipo não guarda só dados: também pode ter methods. Quem melhor sabe o total de uma linha é a própria linha, por isso o method <code>total()</code> vive dentro do record:
+</p>
+<pre><code class="language-java">record OrderLine(BigDecimal price, int quantity) {
+    BigDecimal total() {
+        return price.multiply(BigDecimal.valueOf(quantity));
+    }
+}</code></pre>
+<p>
+Dentro do record, <code>price</code> e <code>quantity</code> são os fields <em>deste</em> object. Repara como o subtotal fica mais simples. Antes, com dois arrays e índices:
+<code>new BigDecimal(prices[i].trim())</code>, <code>Integer.parseInt(quantities[i].trim())</code>… Agora:
+</p>
+<pre><code class="language-java">BigDecimal subtotal(OrderLine[] lines) {
+    BigDecimal sum = BigDecimal.ZERO;
+    for (OrderLine line : lines) {   // for each line in lines
+        sum = sum.add(line.total());
+    }
+    return sum;
+}</code></pre>
+<p class="note inline">O <code>for (OrderLine line : lines)</code> é o <strong>enhanced for</strong> (for melhorado, ou for-each): percorre o array todo, sem índice. Usa-o sempre que não precisas do <code>i</code>.
+Converter texto em números (<code>trim</code>, <code>parseInt</code>) passa a acontecer <strong>uma vez</strong>, à entrada, quando crias as linhas. Depois disso só circulam objects já limpos.</p>
+
+<h2>5 · O que acontece na memória</h2>
+<p>Um object vive no heap, tal como os arrays da <a href="0006-arrays-stack-e-heap.html">Lição 6</a>. Prevê cada passo antes de clicar, sobretudo o da linha 9:</p>
+
+<div class="stack-sim">
+<pre><code class="language-java">record OrderLine(BigDecimal price, int quantity) {
+    BigDecimal total() {
+        return price.multiply(BigDecimal.valueOf(quantity));
+    }
+}
+
+void main() {
+    OrderLine line = new OrderLine(new BigDecimal("19.99"), 2);
+    OrderLine same = line;
+    IO.println(line.total());
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 8, "stack": [ { "name": "main", "vars": [] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" } ],
+   "say": "Os argumentos são avaliados primeiro: <code>new BigDecimal(\"19.99\")</code> cria o #1 no heap. Prevê: onde fica o <code>2</code>?" },
+ { "line": 8, "stack": [ { "name": "main", "vars": [["line", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 2" } ],
+   "say": "O <code>new OrderLine</code> cria o #2. O field <code>price</code> guarda uma <strong>reference</strong> (referência) para o #1. O <code>quantity</code> é um <code>int</code>, um primitive: o <code>2</code> fica lá dentro, sem object próprio. A variável <code>line</code> guarda a reference para o #2." },
+ { "line": 9, "stack": [ { "name": "main", "vars": [["line", "→ #2"], ["same", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 2" } ],
+   "say": "<code>same = line</code> <strong>não copia o object</strong>: copia a reference. Há duas variáveis e um só object. Com arrays era igual." },
+ { "line": 3, "stack": [ { "name": "main", "at": 10, "vars": [["line", "→ #2"], ["same", "→ #2"]] }, { "name": "total", "vars": [["this", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 2" } ],
+   "say": "<code>line.total()</code> empilha um frame. O Java passa-lhe, escondida, uma variável <code>this</code> com a reference do object sobre o qual o method foi chamado. É assim que <code>price</code> e <code>quantity</code>, dentro do method, sabem de que linha são." },
+ { "line": 3, "stack": [ { "name": "main", "at": 10, "vars": [["line", "→ #2"], ["same", "→ #2"]] }, { "name": "total", "vars": [["this", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 2" },
+             { "id": "#3", "type": "BigDecimal", "note": "<code>39.98</code>: resultado do <code>multiply</code>" } ],
+   "ret": "→ #3 (39.98)",
+   "say": "<code>BigDecimal</code> é immutable (imutável): o <code>multiply</code> não muda o #1, cria o #3. O method devolve a reference." },
+ { "line": 10, "stack": [ { "name": "main", "vars": [["line", "→ #2"], ["same", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "<code>19.99</code>" },
+             { "id": "#2", "type": "OrderLine", "note": "price → #1 · quantity = 2" },
+             { "id": "#3", "type": "BigDecimal", "note": "<code>39.98</code>: ninguém aponta para mim", "gone": true } ],
+   "out": "39.98",
+   "say": "O frame de <code>total</code> sai da stack, o <code>println</code> imprime e o #3 fica sem references: o garbage collector vai levá-lo." },
+ { "line": 11, "stack": [], "heap": [],
+   "say": "Fim. A guardar: <strong>uma variável de um tipo object guarda uma reference, nunca o object</strong>. E um object pode ter references para outros objects." }
+]
+</script>
+</div>
+
+<h3>No caderno</h3>
+<p>Desenha a stack e o heap depois desta linha. Quantos objects ficam no heap?</p>
+<pre><code class="language-java">OrderLine[] lines = {
+    new OrderLine(new BigDecimal("19.99"), 2),
+    new OrderLine(new BigDecimal("5.50"), 3)
+};</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p><strong>5 objects</strong>: o array (com 2 references), 2 <code>OrderLine</code> e 2 <code>BigDecimal</code>. Os <code>int</code> 2 e 3 não são objects: vivem dentro de cada <code>OrderLine</code>.
+  Na stack só há uma variável, <code>lines</code>, com a reference para o array.</p>
+</details>
+
+<h2>6 · Immutable e comparado por valor</h2>
+<p>Os fields são <code>final</code>: depois de criado, um record não muda. Testado no JDK 25:</p>
+<pre><code class="language-java">line.quantity = 3;
+// error: cannot assign a value to final variable quantity</code></pre>
+<p>
+Para "mudar" a quantidade, crias uma linha nova: <code>new OrderLine(line.price(), 3)</code>. Parece trabalho a mais, mas é a mesma ideia das Strings (<a href="0007-strings-concatenacao-e-codigos-promocionais.html">Lição 7</a>):
+um object que não muda pode ser partilhado à vontade, porque ninguém o estraga por trás de ti.
+</p>
+<p>E a comparação também é a das Strings: <code>==</code> compara references, <code>equals</code> compara valores. O <code>equals</code> do record compara component a component:</p>
+<pre><code class="language-java">OrderLine a = new OrderLine(new BigDecimal("5.50"), 2);
+OrderLine b = new OrderLine(new BigDecimal("5.50"), 2);
+OrderLine c = new OrderLine(new BigDecimal("5.5"), 2);
+
+a == b        // false: two different objects
+a.equals(b)   // true: same values
+a.equals(c)   // false!</code></pre>
+<div class="callout">
+  <span class="label">Porquê o último <code>false</code>?</span>
+  <p>O record compara o <code>price</code> com o <code>equals</code> do <code>BigDecimal</code>, que também compara a <strong>scale</strong> (escala): <code>5.50</code> tem scale 2 e <code>5.5</code> tem scale 1.
+  É o mesmo detalhe do <code>Discount: 0</code> do teu teste. Para comparar valores de dinheiro usa <code>compareTo</code> (Lição 2) ou normaliza a scale quando crias o object.</p>
+</div>
+
+<h2>7 · Um object inválido nunca chega a existir</h2>
+<p>
+Que significa uma linha com quantidade <code>0</code>? Ou <code>-2</code>? Num backend, isto chega de um formulário mal preenchido ou de um cliente malicioso. Se o object aceitar
+qualquer coisa, cada method que o usa tem de desconfiar dele. A alternativa é verificar <strong>uma vez</strong>, ao criar. No record, isso faz-se no <strong>compact constructor</strong>
+(construtor compacto), que corre antes de os fields serem guardados
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.10.4.2">JLS §8.10.4.2</a>):
+</p>
+<pre><code class="language-java">record OrderLine(BigDecimal price, int quantity) {
+    OrderLine {                          // compact constructor: no parentheses
+        if (quantity &lt;= 0) {
+            throw new IllegalArgumentException("Quantity must be positive: " + quantity);
+        }
+    }
+}</code></pre>
+<p>
+<code>throw</code> lança uma exception, como as que já viste o Java lançar (<code>NumberFormatException</code>, <code>ArithmeticException</code>). Agora és tu a lançá-la:
+<code>new OrderLine(price, 0)</code> rebenta logo ali, com uma mensagem clara, e o object nunca é criado. Esta regra (um object que existe é sempre válido) chama-se proteger um
+<strong>invariant</strong> (invariante). Vais ouvi-la muitas vezes em design de backend.
+</p>
+<pre class="out"><code>Exception in thread "main" java.lang.IllegalArgumentException: Quantity must be positive: 0
+	at Cart$OrderLine.&lt;init&gt;(Cart.java:4)
+	at Cart.main(Cart.java:29)</code></pre>
+<p class="note inline">Saída real do JDK 25. <code>&lt;init&gt;</code> é o nome interno de um constructor. <code>Cart$OrderLine</code> diz que o record ficou declarado dentro da class <code>Cart</code>,
+que o Java cria sozinho à volta de um ficheiro com <code>void main()</code>. Como apanhar exceptions sem rebentar o programa (<code>try</code>/<code>catch</code>) vem na fase 5, a das exceptions.</p>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0009-record">
+  <li><label><input type="checkbox"><span>Imprimi um <code>OrderLine</code> diretamente com <code>IO.println(line)</code> e vi o <code>toString</code> gerado</span></label></li>
+  <li><label><input type="checkbox"><span>Tentei <code>line.quantity = 3</code> e li o compilation error</span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: o desenho do heap do exercício da secção 5, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0009\Cart.java</code> com o comparador a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: as duas validações, com o comparador a dizer ✓</span></label></li>
+</ul>
+
+<h3>Exercício · o carrinho da Rita, sem arrays paralelos</h3>
+<p>Em <code>exercicios\0009\Cart.java</code>:</p>
+<ol>
+  <li>Declara <code>record OrderLine(BigDecimal price, int quantity)</code> com o method <code>BigDecimal total()</code>.</li>
+  <li>Escreve <code>OrderLine[] toLines(String[] prices, String[] quantities)</code>: é o único sítio onde há <code>trim</code>, <code>parseInt</code> e índices.</li>
+  <li>Escreve <code>BigDecimal subtotal(OrderLine[] lines)</code> com um enhanced for.</li>
+  <li>O <code>main</code> recebe os dados do formulário, converte-os com <code>toLines</code>, imprime cada linha (usa o <code>toString</code> gerado) e o subtotal:</li>
+</ol>
+<pre><code class="language-java">String[] prices = { "19.99", "5.50", "49.90" };
+String[] quantities = { "2", " 3 ", "1" };</code></pre>
+<div class="output-check">
+<pre class="out"><code>OrderLine[price=19.99, quantity=2] -> 39.98 €
+OrderLine[price=5.50, quantity=3] -> 16.50 €
+OrderLine[price=49.90, quantity=1] -> 49.90 €
+Subtotal: 106.38 €</code></pre>
+</div>
+<p class="note inline">Como no teste, vou correr os teus methods com outros dados. Os nomes dos methods e dos components têm de ser exatamente estes.</p>
+
+<div class="callout win">
+  <span class="label">Desafio · a linha que se recusa a existir</span>
+  <p>No compact constructor, acrescenta as duas regras, por esta ordem:</p>
+  <ul>
+    <li><code>quantity &lt;= 0</code> → <code>IllegalArgumentException</code> com a mensagem <code>Quantity must be positive: </code> seguida da quantidade;</li>
+    <li>preço negativo → <code>IllegalArgumentException</code> com <code>Price cannot be negative: </code> seguido do preço. Dica: <code>price.signum()</code> devolve <code>-1</code>, <code>0</code> ou <code>1</code>.</li>
+  </ul>
+  <p>No fim do <code>main</code>, acrescenta <code>new OrderLine(new BigDecimal("-1.00"), 2);</code>, corre e cola no comparador <strong>só a primeira linha</strong> do erro:</p>
+  <div class="output-check">
+<pre class="out"><code>Exception in thread "main" java.lang.IllegalArgumentException: Price cannot be negative: -1.00</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): o preço <code>0.00</code> deve ser aceite (um brinde, por exemplo)? E onde deve viver a regra "quantidade maior que zero":
+  no formulário do site, no record, ou nos dois? Porquê?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Os accessors de um record têm o nome do component, sem get. O field é private: de outro ficheiro, line.price não compila (no mesmo ficheiro compila, porque private é por class de topo: vês porquê na Lição 10).">
+  <p class="q">1. Como lês o preço de <code>OrderLine line</code>?</p>
+  <div class="opts">
+    <button><code>line.price()</code></button>
+    <button><code>line.getPrice()</code></button>
+    <button><code>line.get("price")</code></button>
+    <button><code>OrderLine.price</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Atribuir uma variável de tipo object copia a reference. Há um só object e duas variáveis a apontar para ele.">
+  <p class="q">2. Depois de <code>OrderLine same = line;</code>, quantos objects <code>OrderLine</code> existem?</p>
+  <div class="opts">
+    <button>Um, com duas references para ele</button>
+    <button>Dois, porque o <code>=</code> copia o object</button>
+    <button>Nenhum, porque <code>same</code> fica a <code>null</code></button>
+    <button>Dois, mas o segundo fica sem valores</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="== compara references (são dois objects diferentes); o equals gerado pelo record compara os components, que são iguais.">
+  <p class="q">3. <code>a</code> e <code>b</code> foram criados com <code>new OrderLine(new BigDecimal("5.50"), 2)</code>, cada um com o seu <code>new</code>. Quanto valem <code>a == b</code> e <code>a.equals(b)</code>?</p>
+  <div class="opts">
+    <button><code>false</code> e <code>true</code></button>
+    <button><code>true</code> e <code>true</code></button>
+    <button><code>false</code> e <code>false</code></button>
+    <button><code>true</code> e <code>false</code></button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Os fields de um record são final: o compiler recusa a atribuição (cannot assign a value to final variable). Para mudar, cria-se um object novo.">
+  <p class="q">4. O que acontece com <code>line.quantity = 3;</code>?</p>
+  <div class="opts">
+    <button>Não compila: o field é <code>final</code></button>
+    <button>Compila e muda a quantidade para 3</button>
+    <button>Compila, mas lança exception ao correr</button>
+    <button>Compila e cria uma linha nova sozinho</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="O equals do BigDecimal compara também a scale: 5.50 (scale 2) e 5.5 (scale 1) são diferentes para o equals, e o record usa esse equals.">
+  <p class="q">5. Quanto vale <code>new OrderLine(new BigDecimal("5.50"), 2).equals(new OrderLine(new BigDecimal("5.5"), 2))</code>?</p>
+  <div class="opts">
+    <button><code>false</code>, por causa da scale</button>
+    <button><code>true</code>, o valor é o mesmo</button>
+    <button>Não compila, os tipos diferem</button>
+    <button>Lança uma exception ao comparar</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Validar no compact constructor garante o invariant: se a regra falha, a exception é lançada e o object não chega a ser criado. Nenhum method precisa de voltar a verificar.">
+  <p class="q">6. Porque validar a quantidade no compact constructor, e não no <code>total()</code>?</p>
+  <div class="opts">
+    <button>Uma linha inválida nunca chega a existir</button>
+    <button>O <code>total()</code> não pode lançar exceptions</button>
+    <button>O constructor corre mais rápido que métodos</button>
+    <button>Só o constructor consegue ler os fields</button>
+  </div>
+</div>
+
+<div class="quiz" data-correct="0" data-why="Dentro do constructor, o nome mais próximo ganha: price é o parâmetro. this.price é o field do object que está a nascer.">
+  <p class="q">7. Dentro do constructor <code>OrderLine(BigDecimal price, int quantity)</code>, o que é <code>price</code> e o que é <code>this.price</code>?</p>
+  <div class="opts">
+    <button><code>price</code> é o parâmetro; <code>this.price</code> é o field</button>
+    <button><code>price</code> é o field; <code>this.price</code> é o parâmetro</button>
+    <button>São o mesmo; o <code>this</code> é só opcional</button>
+    <button><code>this.price</code> é o field de outro object</button>
+  </div>
+</div>
+
+<p class="quiz-score"></p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://dev.java/learn/records/">dev.java: Records</a> (~15 min): o tutorial oficial da Oracle sobre records, com o compact constructor
+  e os methods gerados. Para a definição exata, a especificação: <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.10">JLS §8.10 Record Classes</a>
+  (lê só o primeiro parágrafo e §8.10.3).</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz e a resposta à pergunta de Produto,
+  confirma o ✓ do comparador e deixa os ficheiros em <code>exercicios\0009\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="../tests/0001-teste-fase-1.html">← Teste da fase 1</a>
+    <a href="../reference/java-basico.html#records">Referência: records →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

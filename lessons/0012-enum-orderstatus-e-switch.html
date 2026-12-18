@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 12 · enum: os estados de uma encomenda</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 12 · ~35 min · Orientação a objetos · fase 2</p>
+  <h1>enum: uma encomenda só tem os estados que o código conhece</h1>
+  <p class="subtitle">No fim, sabes trocar um estado em <code>String</code> por um <code>enum OrderStatus</code>, escrever as transições permitidas com uma <strong>switch expression</strong>, e pôr o compiler a avisar-te quando alguém acrescenta um estado novo.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O final fecha a variável RATES (não pode apontar para outro array), mas o array é mutable: RATES[0] = ... compila. final não é immutable (Lição 11, secção 3).">
+  <p class="q">1. <code>static final BigDecimal[] RATES = { new BigDecimal("0.23") };</code> e depois <code>RATES[0] = new BigDecimal("0.06");</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Compila, e a taxa passa a ser 0.06</button>
+    <button>Erro: não podes mudar um static final</button>
+    <button>Compila, mas a taxa continua a 0.23</button>
+    <button>Compila, mas lança exception ao correr</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um static method não tem this: não há nenhum object concreto cujo status ler. O compiler recusa com non-static variable status cannot be referenced from a static context.">
+  <p class="q">2. Numa class <code>Order</code> com o field <code>status</code>, escreves <code>static boolean isPaid() { return status == OrderStatus.PAID; }</code>. Porque é que não compila?</p>
+  <div class="opts">
+    <button>Um static method não tem this</button>
+    <button>O field status devia ser public</button>
+    <button>Falta o import do OrderStatus</button>
+    <button>O == não compara dois objects</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O + avalia da esquerda para a direita: &quot;Box &quot; + 2 dá a String &quot;Box 2&quot;, e depois + 1 cola &quot;1&quot;. Para somar primeiro: &quot;Box &quot; + (i + 1). Foi o erro do quiz da Lição 6.">
+  <p class="q">3. <code>int i = 2;</code> e depois <code>IO.println("Box " + i + 1);</code>. O que aparece na consola?</p>
+  <div class="opts">
+    <button><code>Box 21</code></button>
+    <button><code>Box 3</code></button>
+    <button><code>Box 2 1</code></button>
+    <button>Erro de compilação</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="compareTo compara só o valor: 50.0 e 50.00 dão 0, por isso &gt;= 0 é verdadeiro. O equals olha também para a scale e dá false; o &gt;= não compila com objects (Lição 10).">
+  <p class="q">4. O subtotal é <code>new BigDecimal("50.0")</code> e o limiar <code>FREE_SHIPPING</code> é <code>50.00</code>. Que condição dá portes grátis?</p>
+  <div class="opts">
+    <button><code>subtotal.compareTo(FREE_SHIPPING) &gt;= 0</code></button>
+    <button><code>subtotal.equals(FREE_SHIPPING)</code></button>
+    <button><code>subtotal &gt;= FREE_SHIPPING</code></button>
+    <button><code>subtotal.max(FREE_SHIPPING) == null</code></button>
+  </div>
+</div>
+
+<h2>O problema: o estado em <code>String</code></h2>
+<p>Uma encomenda passa por vários estados: pendente, paga, enviada, entregue, cancelada. A forma ingénua de os guardar é numa <code>String</code>:</p>
+<pre><code class="language-java">order.status = "PAID";
+if (order.status.equals("SHIPED")) { ... }   // typo: compiles, is never true
+order.status = "Paid";                       // compiles: is "Paid" the same as "PAID"?
+order.status = "Pago";                       // compiles: someone wrote it in Portuguese</code></pre>
+<p>
+Tudo isto compila. Uma <code>String</code> aceita qualquer texto, por isso o compiler não te pode ajudar: o erro só aparece em produção, quando uma encomenda paga nunca é
+enviada porque alguém escreveu <code>"SHIPED"</code>. O que queres é um tipo que só aceite <strong>cinco</strong> valores, todos conhecidos antes de o programa correr.
+É isso um <strong>enum</strong> (enumeração).
+</p>
+
+<h2>1 · <code>enum</code>: um conjunto fechado de valores</h2>
+<pre><code class="language-java">public enum OrderStatus {
+    PENDING, PAID, SHIPPED, DELIVERED, CANCELLED
+}
+
+OrderStatus status = OrderStatus.PAID;
+status = OrderStatus.SHIPED;     // error: cannot find symbol
+status = "PAID";                 // error: incompatible types: String cannot be converted to OrderStatus</code></pre>
+<p>
+Cada nome dentro do enum é uma <strong>enum constant</strong> (constante do enum). Os nomes vão em maiúsculas, como as constantes da Lição 11, e não é coincidência.
+</p>
+
+<h3>O que o enum é por baixo</h3>
+<p>
+Um enum é uma class. Cada constante é um <strong>object</strong> dessa class, guardado num field <code>public static final</code>, criado uma única vez quando a class é inicializada
+(a mesma inicialização da class que viste com o <code>created</code> da Lição 11). E não há mais nenhum: "An enum class has no instances other than those defined by its enum constants"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.9">JLS §8.9</a>). Se tentares criar outro, o compiler recusa:
+</p>
+<pre class="err"><code>error: enum classes may not be instantiated
+    OrderStatus s = new OrderStatus();
+                    ^</code></pre>
+<p>Por isso, escrever o enum acima é, grosso modo, o mesmo que escrever isto à mão:</p>
+<pre><code class="language-java">public final class OrderStatus {                        // what the compiler builds for you (simplified)
+    public static final OrderStatus PENDING = new OrderStatus("PENDING", 0);
+    public static final OrderStatus PAID    = new OrderStatus("PAID", 1);
+    // ... SHIPPED, DELIVERED, CANCELLED
+    private OrderStatus(String name, int ordinal) { ... }  // private: nobody else can do new
+}</code></pre>
+<p>
+Tudo o que aprendeste nas Lições 10 e 11 está aqui: <code>static final</code> (uma só cópia, constante), constructor <code>private</code> (ninguém cria mais) e class <code>final</code>.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["order #1<br/>status"] --> P["PAID<br/>(o único)"]
+  B["order #2<br/>status"] --> P
+  C["order #3<br/>status"] --> N["PENDING<br/>(o único)"]
+</pre>
+<figcaption>Mil encomendas pagas apontam todas para o <strong>mesmo</strong> object <code>PAID</code>. Não há cópias.</figcaption>
+</figure>
+
+<h3>Consequência: podes comparar com <code>==</code></h3>
+<p>
+Na Lição 7 aprendeste que <code>==</code> entre objects compara references, e que para <code>String</code> usas <code>equals</code>. Com enums é diferente: como cada constante só existe uma vez,
+duas references para <code>PAID</code> apontam sempre para o mesmo object. A especificação diz que é permitido usar <code>==</code> em vez de <code>equals</code> quando pelo menos um dos lados é
+uma enum constant (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.9.1">JLS §8.9.1</a>). E o <code>==</code> tem uma vantagem: <code>null == PAID</code> dá
+<code>false</code>, enquanto <code>status.equals(PAID)</code> com <code>status</code> a <code>null</code> lança <code>NullPointerException</code>.
+</p>
+
+<p>Vê o heap a acontecer. Antes de cada "Seguinte", prevê para onde aponta cada <code>status</code>.</p>
+<div class="stack-sim">
+<pre><code class="language-java">enum OrderStatus { PENDING, PAID, SHIPPED }
+
+class Order {
+    OrderStatus status = OrderStatus.PENDING;
+}
+
+void main() {
+    Order a = new Order();
+    Order b = new Order();
+    a.status = OrderStatus.PAID;
+    OrderStatus s = OrderStatus.valueOf("PAID");
+    IO.println(a.status == s);
+    IO.println(b.status);
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 8, "stack": [ { "name": "main" } ],
+   "heap": [ { "id": "#1", "type": "OrderStatus", "note": "<code>PENDING</code> (static final)" },
+             { "id": "#2", "type": "OrderStatus", "note": "<code>PAID</code> (static final)" },
+             { "id": "#3", "type": "OrderStatus", "note": "<code>SHIPPED</code> (static final)" } ],
+   "say": "A primeira vez que o <code>OrderStatus</code> é usado, a JVM inicializa a class: cria os três objects, um por constante, <strong>uma única vez</strong>. Prevê: o <code>new Order()</code> cria mais algum <code>OrderStatus</code>?" },
+ { "line": 9, "stack": [ { "name": "main", "vars": [["a", "→ #4"]] } ],
+   "heap": [ { "id": "#1", "type": "OrderStatus", "note": "<code>PENDING</code>" },
+             { "id": "#2", "type": "OrderStatus", "note": "<code>PAID</code>" },
+             { "id": "#3", "type": "OrderStatus", "note": "<code>SHIPPED</code>" },
+             { "id": "#4", "type": "Order", "note": "status = <code>→ #1</code>" } ],
+   "say": "Não. O <code>new Order()</code> cria a encomenda #4, e o seu <code>status</code> guarda só uma <strong>reference</strong> para o <code>PENDING</code> que já existia (#1). Prevê: e a encomenda <code>b</code>?" },
+ { "line": 10, "stack": [ { "name": "main", "vars": [["a", "→ #4"], ["b", "→ #5"]] } ],
+   "heap": [ { "id": "#1", "type": "OrderStatus", "note": "<code>PENDING</code>" },
+             { "id": "#2", "type": "OrderStatus", "note": "<code>PAID</code>" },
+             { "id": "#3", "type": "OrderStatus", "note": "<code>SHIPPED</code>" },
+             { "id": "#4", "type": "Order", "note": "status = <code>→ #1</code>" },
+             { "id": "#5", "type": "Order", "note": "status = <code>→ #1</code>" } ],
+   "say": "Duas encomendas, o <strong>mesmo</strong> object #1. É isto que permite usar <code>==</code>." },
+ { "line": 11, "stack": [ { "name": "main", "vars": [["a", "→ #4"], ["b", "→ #5"]] } ],
+   "heap": [ { "id": "#1", "type": "OrderStatus", "note": "<code>PENDING</code>" },
+             { "id": "#2", "type": "OrderStatus", "note": "<code>PAID</code>" },
+             { "id": "#3", "type": "OrderStatus", "note": "<code>SHIPPED</code>" },
+             { "id": "#4", "type": "Order", "note": "status = <code>→ #2</code> (mudou)" },
+             { "id": "#5", "type": "Order", "note": "status = <code>→ #1</code>" } ],
+   "say": "Só a reference da encomenda #4 mudou: agora aponta para o <code>PAID</code>. O <code>PENDING</code> não foi tocado, nem a encomenda <code>b</code>. Prevê: o <code>valueOf(\"PAID\")</code> cria um object novo?" },
+ { "line": 12, "stack": [ { "name": "main", "vars": [["a", "→ #4"], ["b", "→ #5"], ["s", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "OrderStatus", "note": "<code>PENDING</code>" },
+             { "id": "#2", "type": "OrderStatus", "note": "<code>PAID</code>" },
+             { "id": "#3", "type": "OrderStatus", "note": "<code>SHIPPED</code>" },
+             { "id": "#4", "type": "Order", "note": "status = <code>→ #2</code>" },
+             { "id": "#5", "type": "Order", "note": "status = <code>→ #1</code>" } ],
+   "say": "Não. O <code>valueOf</code> procura a constante com aquele nome e devolve a reference para a que já existe (#2). Prevê: o que imprime <code>a.status == s</code>?" },
+ { "line": 13, "stack": [ { "name": "main", "vars": [["a", "→ #4"], ["b", "→ #5"], ["s", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "OrderStatus", "note": "<code>PENDING</code>" },
+             { "id": "#2", "type": "OrderStatus", "note": "<code>PAID</code>" },
+             { "id": "#3", "type": "OrderStatus", "note": "<code>SHIPPED</code>" },
+             { "id": "#4", "type": "Order", "note": "status = <code>→ #2</code>" },
+             { "id": "#5", "type": "Order", "note": "status = <code>→ #1</code>" } ],
+   "out": "true",
+   "say": "<code>true</code>: as duas references apontam para o #2. Com duas <code>String</code> vindas de sítios diferentes, isto podia dar <code>false</code>." },
+ { "line": 14, "stack": [ { "name": "main", "vars": [["a", "→ #4"], ["b", "→ #5"], ["s", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "OrderStatus", "note": "<code>PENDING</code>" },
+             { "id": "#2", "type": "OrderStatus", "note": "<code>PAID</code>" },
+             { "id": "#3", "type": "OrderStatus", "note": "<code>SHIPPED</code>" },
+             { "id": "#4", "type": "Order", "note": "status = <code>→ #2</code>" },
+             { "id": "#5", "type": "Order", "note": "status = <code>→ #1</code>" } ],
+   "out": "PENDING",
+   "say": "O <code>toString</code> de um enum devolve o nome da constante, tal como está escrito no código. Fim: três objects <code>OrderStatus</code>, criados uma vez, partilhados por todas as encomendas." }
+]
+</script>
+</div>
+
+<h3>Os methods que já vêm feitos</h3>
+<table>
+  <tr><th>Method</th><th>O que faz</th><th>Exemplo</th></tr>
+  <tr><td><code>name()</code> / <code>toString()</code></td><td>O nome da constante</td><td><code>PAID.name()</code> → <code>"PAID"</code></td></tr>
+  <tr><td><code>valueOf(String)</code> (static)</td><td>Da <code>String</code> para a constante. Distingue maiúsculas; nome desconhecido → <code>IllegalArgumentException</code></td><td><code>valueOf("Madeira")</code> → <code>No enum constant ShippingZone.Madeira</code></td></tr>
+  <tr><td><code>values()</code> (static)</td><td>Um array com todas as constantes, pela ordem do código (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.9.3">JLS §8.9.3</a>)</td><td><code>for (OrderStatus s : OrderStatus.values())</code></td></tr>
+  <tr><td><code>ordinal()</code></td><td>A posição no código, a contar do 0</td><td><code>PAID.ordinal()</code> → <code>1</code></td></tr>
+</table>
+<p>
+O <code>valueOf</code> é a porta de entrada do mundo de fora. Quando um formulário ou um pedido HTTP traz o texto <code>"ISLANDS"</code>, é com ele que o transformas numa constante, e um
+<code>"islands"</code> ou <code>"Madeira"</code> faz rebentar logo ali, à entrada, em vez de entrar no sistema. Na fase 8, o Spring faz esta conversão por ti, com este mesmo <code>valueOf</code> por baixo.
+</p>
+
+<div class="callout">
+  <span class="label">Cuidado: nunca guardes o <code>ordinal()</code></span>
+  <p>
+  O Javadoc é direto: "Most programmers will have no use for this method" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Enum.html#ordinal()">Enum.ordinal</a>).
+  Se guardares o estado na base de dados como número (<code>PAID</code> = 1), basta alguém acrescentar <code>AWAITING_PAYMENT</code> entre <code>PENDING</code> e <code>PAID</code> para
+  todas as encomendas pagas passarem a "aguardar pagamento". Ninguém mexeu nos dados; mudou o significado do número. Guarda o <strong>nome</strong>. Voltas a isto na fase 7, com o JPA
+  (a anotação <code>@Enumerated(EnumType.STRING)</code>). <em>Effective Java</em>, Item 35: "Use instance fields instead of ordinals".
+  </p>
+</div>
+
+<h2>2 · Um enum com dados: <code>ShippingZone</code></h2>
+<p>
+Como um enum é uma class, pode ter fields, constructor e methods. Cada zona de envio tem o seu preço de portes:
+</p>
+<pre><code class="language-java">public enum ShippingZone {
+    MAINLAND("3.99"), ISLANDS("7.99"), INTERNATIONAL("14.99");   // each one calls the constructor
+
+    private final BigDecimal fee;
+
+    ShippingZone(String fee) {          // no modifier = private
+        this.fee = new BigDecimal(fee);
+    }
+
+    public BigDecimal fee() {
+        return fee;
+    }
+}
+
+IO.println(ShippingZone.ISLANDS.fee());    // 7.99</code></pre>
+<p>
+O <code>MAINLAND("3.99")</code> é uma chamada ao constructor, feita uma vez, quando a class é inicializada. O constructor de um enum é sempre <code>private</code>: sem modificador já o é, e
+<code>public</code> nem compila (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.9.2">JLS §8.9.2</a>). O field é <code>final</code> e o <code>BigDecimal</code> é
+immutable: cada constante é um valor que nunca muda, como pede a Lição 11. Num enum, <strong>não</strong> ponhas fields que mudam: seriam static que muda, partilhado por todo o servidor.
+</p>
+<p class="note inline">No projeto real, o <code>fee</code> seria um <code>Money</code> (Lição 11). Aqui fica em <code>BigDecimal</code> para o exercício não depender do da lição anterior.</p>
+
+<h2>3 · A switch expression</h2>
+<p>
+Muitas regras de negócio são "depende do estado". O Java tem um <code>switch</code> antigo, herdado do C, que tem uma armadilha. Prevê o que isto imprime antes de abrires a resposta:
+</p>
+<pre><code class="language-java">switch (status) {           // status is PENDING
+    case PENDING:
+        IO.println("Waiting for payment");
+    case PAID:
+        IO.println("Preparing parcel");
+        break;
+    default:
+        IO.println("Other");
+}</code></pre>
+<details>
+  <summary>O que imprime</summary>
+  <p><code>Waiting for payment</code> e depois <code>Preparing parcel</code>. Sem <code>break</code>, a execução "cai" para o <code>case</code> seguinte: é o <strong>fall-through</strong> (queda).
+  Uma encomenda por pagar acabou de ir para o armazém. Corri isto no JDK 25: é mesmo assim.</p>
+</details>
+
+<p>Desde o Java 14 há a <strong>switch expression</strong> (expressão switch), com setas:</p>
+<pre><code class="language-java">String label = switch (status) {
+    case PENDING -> "Waiting for payment";
+    case PAID -> "Preparing parcel";
+    case SHIPPED -> "On its way";
+    case DELIVERED, CANCELLED -> "Closed";     // several constants, one result
+};</code></pre>
+<p>Três diferenças, todas a teu favor:</p>
+<ol class="steps">
+  <li><strong>É uma expressão</strong>: devolve um valor, que guardas numa variável ou devolves com <code>return</code>. Acaba em <code>;</code>.</li>
+  <li><strong>Sem fall-through</strong>: com <code>-&gt;</code>, só corre o lado direito do <code>case</code> que bate certo. Não há <code>break</code> para esquecer.</li>
+  <li><strong>Exhaustiveness</strong> (exaustividade): tem de cobrir <strong>todos</strong> os valores possíveis. Com um enum, se faltar uma constante e não houver <code>default</code>,
+  o compiler recusa (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.28.1">JLS §15.28.1</a>).</li>
+</ol>
+
+<h3>Porque é que não deves pôr <code>default</code></h3>
+<p>
+O ponto 3 é o mais valioso. Imagina que daqui a um ano alguém acrescenta <code>RETURNED</code> ao enum. Se as tuas switch expressions não tiverem <code>default</code>, o compiler aponta
+<strong>cada sítio</strong> que ficou por decidir:
+</p>
+<pre class="err"><code>OrderStatus.java:5: error: the switch expression does not cover all possible input values
+        return switch (this) {
+               ^</code></pre>
+<p>
+Com um <code>default -&gt; false</code>, compilava e o <code>RETURNED</code> caía em silêncio no <code>default</code>, talvez com o comportamento errado. É o mesmo padrão da Lição 8 (o
+overflow silencioso): preferes um erro de compilação hoje a um bug calado em produção.
+</p>
+
+<h2>4 · As transições: quem pode ir para onde</h2>
+<p>Nem todas as mudanças de estado fazem sentido. Uma encomenda entregue não volta a pendente; uma enviada já não se cancela (já saiu do armazém). Esta é a regra da loja:</p>
+<figure class="diagram">
+<pre class="mermaid">
+stateDiagram-v2
+  direction LR
+  [*] --> PENDING
+  PENDING --> PAID
+  PENDING --> CANCELLED
+  PAID --> SHIPPED
+  PAID --> CANCELLED
+  SHIPPED --> DELIVERED
+</pre>
+<figcaption>Uma <strong>state machine</strong> (máquina de estados): os estados e as setas permitidas. O que não tem seta é proibido.</figcaption>
+</figure>
+<p>A regra pertence ao próprio enum: quem sabe para onde pode ir é o estado. Uma switch expression sobre <code>this</code>:</p>
+<pre><code class="language-java">public boolean canMoveTo(OrderStatus next) {
+    return switch (this) {
+        case PENDING -> next == PAID || next == CANCELLED;
+        case PAID -> next == SHIPPED || next == CANCELLED;
+        case SHIPPED -> next == DELIVERED;
+        case DELIVERED, CANCELLED -> false;
+    };
+}</code></pre>
+<p>Cada <code>case</code> é uma linha do diagrama. E a encomenda usa a regra, sem a repetir (Tell, Don't Ask, Lição 10):</p>
+<pre><code class="language-java">public void moveTo(OrderStatus next) {
+    if (!status.canMoveTo(next)) {
+        throw new IllegalStateException("Cannot move from " + status + " to " + next);
+    }
+    status = next;
+}</code></pre>
+
+<h3><code>IllegalStateException</code> ou <code>IllegalArgumentException</code>?</h3>
+<p>
+Até aqui usaste <code>IllegalArgumentException</code>: o argumento era mau em si (quantidade negativa). Aqui o <code>PENDING</code> é um argumento válido; o problema é que a encomenda
+<strong>está</strong> num estado que não o permite. Para isso existe a <code>IllegalStateException</code>: "Signals that a method has been invoked at an illegal or inappropriate time"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/IllegalStateException.html">Javadoc</a>). A pergunta que decide: <em>o mesmo argumento seria aceite noutra
+altura?</em> Se sim, é estado. Na fase 8, esta diferença vai dar códigos HTTP diferentes (400 vs 409).
+</p>
+
+<h3>No caderno</h3>
+<p>Desenha o diagrama de estados de memória. Depois, para este código, diz que linha lança exception, com que mensagem, e em que estado fica a encomenda:</p>
+<pre><code class="language-java">Order order = new Order();             // PENDING
+order.moveTo(OrderStatus.PAID);        // (a)
+order.moveTo(OrderStatus.CANCELLED);   // (b)
+order.moveTo(OrderStatus.SHIPPED);     // (c)
+order.moveTo(OrderStatus.DELIVERED);   // (d)</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p>(a) PENDING → PAID: permitido. (b) PAID → CANCELLED: permitido. (c) CANCELLED → SHIPPED: o <code>canMoveTo</code> dá <code>false</code>, lança
+  <code>IllegalStateException: Cannot move from CANCELLED to SHIPPED</code>. A linha (d) nunca corre. A encomenda fica <code>CANCELLED</code>: o <code>throw</code> acontece antes do
+  <code>status = next</code>, por isso o estado não chega a mudar. É a mesma regra do <code>redeem</code> da Lição 10: valida primeiro, muda depois.</p>
+</details>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0012-enum">
+  <li><label><input type="checkbox"><span>Tentei <code>new OrderStatus()</code> e li o erro <code>enum classes may not be instantiated</code></span></label></li>
+  <li><label><input type="checkbox"><span>Corri o switch antigo sem <code>break</code> da secção 3 e vi o fall-through</span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: o diagrama de estados de memória e o exercício da secção 4, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0012\</code> com o comparador a dizer ✓, <strong>e</strong> testei eu próprio os casos que a saída não cobre</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: o <code>RETURNED</code>, com o erro do compiler lido antes de o corrigir</span></label></li>
+</ul>
+
+<h3>Exercício · os estados da encomenda</h3>
+<p>Em <code>exercicios\0012\</code>, quatro ficheiros: <code>OrderStatus.java</code>, <code>ShippingZone.java</code>, <code>Order.java</code> e <code>Main.java</code>. Corre com <code>java Main.java</code>.</p>
+<ol>
+  <li><code>public enum OrderStatus</code> com <code>PENDING, PAID, SHIPPED, DELIVERED, CANCELLED</code> e <code>public boolean canMoveTo(OrderStatus next)</code>, escrito com uma switch expression
+  <strong>sem <code>default</code></strong>, segundo o diagrama da secção 4.</li>
+  <li><code>public enum ShippingZone</code> com <code>MAINLAND</code> (3,99 €), <code>ISLANDS</code> (7,99 €) e <code>INTERNATIONAL</code> (14,99 €), um field <code>private final BigDecimal fee</code>
+  e o method <code>public BigDecimal fee()</code>.</li>
+  <li><code>public class Order</code> com <code>private OrderStatus status</code>, que começa em <code>PENDING</code>, <code>public OrderStatus getStatus()</code> e
+  <code>public void moveTo(OrderStatus next)</code>: transição proibida → <code>IllegalStateException</code> com <code>Cannot move from SHIPPED to PENDING</code> (o atual, depois o pedido).
+  O estado só muda se a transição for permitida.</li>
+</ol>
+<p>O <code>main</code>:</p>
+<pre><code class="language-java">Order order = new Order();
+IO.println("Start: " + order.getStatus());
+order.moveTo(OrderStatus.PAID);
+order.moveTo(OrderStatus.SHIPPED);
+IO.println("Now: " + order.getStatus());
+IO.println("PENDING -> CANCELLED? " + OrderStatus.PENDING.canMoveTo(OrderStatus.CANCELLED));
+IO.println("SHIPPED -> CANCELLED? " + OrderStatus.SHIPPED.canMoveTo(OrderStatus.CANCELLED));
+IO.println("DELIVERED -> PAID? " + OrderStatus.DELIVERED.canMoveTo(OrderStatus.PAID));
+ShippingZone zone = ShippingZone.valueOf("ISLANDS");
+IO.println("Fee to " + zone + ": " + zone.fee());
+IO.println("Zones: " + ShippingZone.values().length);
+order.moveTo(OrderStatus.PENDING);</code></pre>
+<div class="output-check">
+<pre class="out"><code>Start: PENDING
+Now: SHIPPED
+PENDING -> CANCELLED? true
+SHIPPED -> CANCELLED? false
+DELIVERED -> PAID? false
+Fee to ISLANDS: 7.99
+Zones: 3
+Exception in thread "main" java.lang.IllegalStateException: Cannot move from SHIPPED to PENDING</code></pre>
+</div>
+<p class="note inline">
+Cola só até à primeira linha do erro. Vou correr as tuas classes com outros dados, por isso testa-os tu antes: <code>CANCELLED → PAID</code>, <code>PAID → PAID</code> (ficar no mesmo estado
+não é uma transição), <code>PENDING → DELIVERED</code> (saltar estados), <code>ShippingZone.valueOf("islands")</code>, e se o estado se mantém depois de um <code>moveTo</code> recusado.
+</p>
+
+<div class="callout win">
+  <span class="label">Desafio · a devolução</span>
+  <p>O cliente pode devolver uma encomenda entregue. Acrescenta <code>RETURNED</code> ao fim do enum e corre <strong>antes</strong> de mexer no <code>canMoveTo</code>: lê o erro do compiler.
+  Depois, a regra: <code>DELIVERED → RETURNED</code> é permitido, e de <code>RETURNED</code> não se sai. Antes da linha do <code>Zones</code>, acrescenta
+  <code>IO.println("DELIVERED -> RETURNED? " + OrderStatus.DELIVERED.canMoveTo(OrderStatus.RETURNED));</code>.</p>
+  <div class="output-check">
+<pre class="out"><code>Start: PENDING
+Now: SHIPPED
+PENDING -> CANCELLED? true
+SHIPPED -> CANCELLED? false
+DELIVERED -> PAID? false
+Fee to ISLANDS: 7.99
+DELIVERED -> RETURNED? true
+Zones: 3
+Exception in thread "main" java.lang.IllegalStateException: Cannot move from SHIPPED to PENDING</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): o apoio ao cliente pede para poder cancelar encomendas já <code>SHIPPED</code>, porque às vezes o cliente recusa a entrega e o
+  transportador devolve o pacote. Basta acrescentar a seta <code>SHIPPED → CANCELLED</code>? Ou é outro estado? Pensa no que acontece a seguir a um cancelamento (reembolso, stock) e se é o
+  mesmo para uma encomenda que nunca saiu do armazém e para uma que já fez a viagem de ida e volta.
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Cada constante existe uma só vez (JLS §8.9), por isso duas references para PAID apontam para o mesmo object. O == é permitido e até seguro com null.">
+  <p class="q">1. Porque é que <code>order.getStatus() == OrderStatus.PAID</code> é correto, quando com <code>String</code> usarias <code>equals</code>?</p>
+  <div class="opts">
+    <button>Cada constante existe uma única vez</button>
+    <button>O enum redefine o operador de igualdade</button>
+    <button>O compiler troca == por equals sozinho</button>
+    <button>Os enums são primitivos, não objects</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O valueOf distingue maiúsculas e lança IllegalArgumentException (No enum constant OrderStatus.paid) para um nome que não existe. É a validação à entrada.">
+  <p class="q">2. Um pedido traz o texto <code>"paid"</code>. O que faz <code>OrderStatus.valueOf("paid")</code>?</p>
+  <div class="opts">
+    <button>Lança IllegalArgumentException ao correr</button>
+    <button>Devolve PAID, ignorando as maiúsculas</button>
+    <button>Devolve null, porque o nome não existe</button>
+    <button>Dá erro de compilação na mesma linha</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Uma switch expression sobre um enum, sem default, tem de cobrir todas as constantes: the switch expression does not cover all possible input values.">
+  <p class="q">3. Acrescentas <code>ON_HOLD</code> ao enum. O <code>canMoveTo</code> tem uma switch expression sem <code>default</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Erro de compilação: o switch não cobre tudo</button>
+    <button>Compila, e ON_HOLD devolve sempre false</button>
+    <button>Compila, mas lança exception com ON_HOLD</button>
+    <button>Compila, e ON_HOLD cai no primeiro case</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="No switch antigo, sem break, a execução cai para o case seguinte (fall-through). Com -> isso não acontece.">
+  <p class="q">4. Num <code>switch</code> antigo com <code>case PENDING:</code> sem <code>break</code>, seguido de <code>case PAID:</code>, o status é <code>PENDING</code>. O que corre?</p>
+  <div class="opts">
+    <button>O código do PENDING e depois o do PAID</button>
+    <button>Só o código do PENDING, e depois sai</button>
+    <button>Nada, porque falta o break no PENDING</button>
+    <button>Erro de compilação por faltar o break</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="PENDING é um argumento válido; o que impede é o estado atual da encomenda. Noutra altura, o mesmo argumento seria aceite: IllegalStateException.">
+  <p class="q">5. <code>moveTo(PENDING)</code> numa encomenda <code>SHIPPED</code>. Que exception é a certa?</p>
+  <div class="opts">
+    <button>IllegalStateException: o estado não permite</button>
+    <button>IllegalArgumentException: o PENDING é mau</button>
+    <button>NullPointerException: o estado não existe</button>
+    <button>ArithmeticException: a ordem é inválida</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O ordinal é a posição no código. Inserir ou reordenar constantes muda o significado de todos os números já guardados. Guarda o nome (Effective Java, Item 35).">
+  <p class="q">6. Porque é que não guardas <code>status.ordinal()</code> na base de dados?</p>
+  <div class="opts">
+    <button>Uma constante nova muda o que cada número quer dizer</button>
+    <button>O ordinal muda de cada vez que o programa arranca</button>
+    <button>Um número ocupa mais espaço do que um nome na BD</button>
+    <button>O ordinal só existe enquanto não houver um switch</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h3>Classifica: <code>enum</code> ou dados?</h3>
+<p>A pergunta que decide: <em>o conjunto é fixo e o código tem regras diferentes para cada valor?</em> Então é enum. Se muda sem um deploy (alguém do negócio cria valores novos), são dados, que vivem na base de dados. (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd> ou <kbd>2</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para onde o modelarias.">
+  <div class="sd-bucket" data-key="enum"><code>enum</code> · fixo, o código decide</div>
+  <div class="sd-bucket" data-key="data">dados · mudam sem deploy</div>
+  <div class="sd-item" data-key="enum" data-why="Conjunto fixo, com regras no código para cada um (as transições). O caso clássico.">Os estados de uma encomenda: pendente, paga, enviada…</div>
+  <div class="sd-item" data-key="data" data-why="O Marketing cria e apaga categorias no backoffice. Se fosse enum, cada categoria nova precisava de um developer e de um deploy.">As categorias de produto que o Marketing cria no backoffice</div>
+  <div class="sd-item" data-key="enum" data-why="São sete e não vão mudar. O JDK já tem um enum para isto: java.time.DayOfWeek.">Os dias da semana em que há entregas</div>
+  <div class="sd-item" data-key="data" data-why="Criam-se todas as semanas, com datas e percentagens. São linhas numa tabela, não constantes.">Os códigos promocionais, como XMAS10</div>
+  <div class="sd-item" data-key="enum" data-why="Cada método tem código próprio (integração com o banco, com a SIBS). Um método novo obriga a escrever código, logo a um deploy.">Os métodos de pagamento aceites: cartão, MB WAY, Multibanco</div>
+  <div class="sd-item" data-key="data" data-why="Abrem e fecham lojas sem que o código mude. São dados.">A lista das lojas físicas, com morada e horário</div>
+  <div class="sd-item" data-key="enum" data-why="Conjunto pequeno e estável, e o código pode ter regras por tamanho (portes, stock).">Os tamanhos de t-shirt: S, M, L, XL</div>
+  <div class="sd-item" data-key="data" data-why="Qualquer cidade pode aparecer: é texto vindo do cliente, validado, mas não um conjunto fechado.">A cidade da morada de entrega de um cliente</div>
+</div>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/javaOO/enum.html">Java Tutorials: Enum Types</a> (~10 min): enums com fields e constructor, com o exemplo dos planetas
+  (igual ao <code>ShippingZone</code>). Escrito para o JDK 8, por isso não tem a switch expression; para essa, a regra exata está na
+  <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.28">JLS §15.28</a>. Para ir mais fundo: <em>Effective Java</em>, Items 34 ("Use enums instead of int
+  constants") e 35 ("Use instance fields instead of ordinals").</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do quiz e do drag and drop (1.ª verificação), a resposta à pergunta de
+  Produto, confirma o ✓ do comparador e deixa os ficheiros em <code>exercicios\0012\</code> para eu os rever.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0011-static-final-e-money.html">← Lição 11</a>
+    <a href="../reference/java-basico.html#enum">Referência: enum e switch →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

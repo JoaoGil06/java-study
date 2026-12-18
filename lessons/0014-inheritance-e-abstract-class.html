@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 14 · Inheritance e abstract class: Payment</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/output-check.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 14 · ~40 min · Orientação a objetos · fase 2</p>
+  <h1>Inheritance: cartão e MB WAY partilham o que é de todos os pagamentos</h1>
+  <p class="subtitle">No fim, sabes escrever uma <strong>abstract class</strong> <code>Payment</code> com os dados e as regras comuns a todos os pagamentos, estendê-la em <code>CardPayment</code> e <code>MbWayPayment</code>, e decidir entre interface, abstract class e <strong>composition</strong>. É a decisão de design que mais vais discutir em code reviews.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Dentro do default method, total() chama this.cost(...). O this é o object real (um IslandsShipping), por isso corre o cost do IslandsShipping. Não interessa onde o method está escrito, interessa quem é o object: dynamic dispatch. Foi a pergunta 3 do quiz da Lição 13.">
+  <p class="q">1. A interface <code>ShippingRule</code> tem o default method <code>total(subtotal)</code>, que chama o abstract <code>cost(subtotal)</code>. Com <code>ShippingRule r = new IslandsShipping();</code>, que <code>cost</code> corre dentro de <code>r.total(...)</code>?</p>
+  <div class="opts">
+    <button>O do IslandsShipping, porque é esse o object</button>
+    <button>Nenhum: um default não chama abstract methods</button>
+    <button>O da interface, porque o total é um default</button>
+    <button>O primeiro cost que o compiler encontrar escrito</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Uma interface promete que qualquer implementação cumpre o method. Devolver null quebra a promessa: quem chama não sabe que tem de verificar, e rebenta com NullPointerException mais à frente (no subtract, por exemplo), longe da causa. Foi a falha da resposta de Produto da Lição 13.">
+  <p class="q">2. Um method novo na interface não faz sentido para o <code>PercentOff</code>, por isso ele devolve <code>null</code>. Qual é o problema?</p>
+  <div class="opts">
+    <button>Quem chama confia no contrato e rebenta com NPE</button>
+    <button>Nenhum: null é a forma normal de dizer "não se aplica"</button>
+    <button>O compiler recusa um method que devolva só null</button>
+    <button>A JVM lança logo exception quando o null é devolvido</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A conta é uma percentagem, que o PercentOff já sabe fazer. Só vale um dia: são as colunas de início e fim do código promocional, preenchidas num formulário. Sem class nova, sem deploy. Foi o cartão do SUMMER15 no drag and drop da Lição 13.">
+  <p class="q">3. O Marketing quer o <code>BLACK25</code> (25 %) válido só no dia 27 de novembro. É uma class nova ou dados?</p>
+  <div class="opts">
+    <button>Dados: datas de início e fim numa linha da tabela</button>
+    <button>Class nova, porque a regra das datas é código</button>
+    <button>Um enum novo com uma constante por cada campanha</button>
+    <button>Um if novo no checkout que compare a data de hoje</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O equals do BigDecimal compara valor e scale: 5.50 tem scale 2, 5.5 tem scale 1, por isso dá false. Para comparar só o valor usa compareTo(...) == 0. Foi a Lição 9, e voltou nas Lições 10 e 11.">
+  <p class="q">4. <code>new BigDecimal("5.50").equals(new BigDecimal("5.5"))</code> devolve...</p>
+  <div class="opts">
+    <button>false, porque compara também a scale</button>
+    <button>true, porque os dois valem o mesmo</button>
+    <button>true, porque o equals ignora os zeros</button>
+    <button>Erro de compilação: usa-se compareTo</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: dois pagamentos com metade do código igual</h2>
+<p>A loja aceita cartão e MB WAY. Cada um autoriza o pagamento à sua maneira, mas há regras que são de <em>todos</em> os pagamentos:</p>
+<ul>
+  <li>o valor tem de ser positivo e fica com 2 casas decimais;</li>
+  <li>um pagamento <strong>não pode ser cobrado duas vezes</strong> (o cliente carrega duas vezes no botão e paga uma só);</li>
+  <li>todos têm um valor, um estado (pago ou não) e um resumo para a fatura.</li>
+</ul>
+<p>
+Com o que já sabes, a interface da Lição 13 resolve metade. Dá um contrato comum, mas <strong>uma interface não tem fields</strong>: o <code>amount</code> e o <code>paid</code> teriam de ser
+escritos em cada class, com a validação e a regra do "não pagar duas vezes" copiadas. Quando corrigires um bug numa cópia, vais esquecer-te da outra. É para isto que existe a
+<strong>inheritance</strong> (herança).
+</p>
+
+<h2>1 · <code>extends</code>: uma class que herda de outra</h2>
+<p>
+Com <code>extends</code>, uma class herda os fields e os methods de outra. A de cima chama-se <strong>superclass</strong> (superclasse); a de baixo, <strong>subclass</strong> (subclasse).
+A subclass acrescenta o que é só seu (<a href="https://docs.oracle.com/javase/tutorial/java/IandI/subclasses.html">Java Tutorials: Inheritance</a>):
+</p>
+<pre><code class="language-java">public class CardPayment extends Payment {     // CardPayment IS A Payment
+    private final String cardNumber;            // only cards have this
+    ...
+}</code></pre>
+<p>
+Lê-se "um <code>CardPayment</code> <strong>é um</strong> <code>Payment</code>". É o teste que vais usar sempre: a frase "X é um Y" tem de ser verdade no negócio, não só no código.
+Um pagamento com cartão é um pagamento, por isso a inheritance faz sentido aqui. Como na interface, uma variável do tipo <code>Payment</code> pode guardar um <code>CardPayment</code>, e o
+dynamic dispatch funciona da mesma forma.
+</p>
+<p>Duas regras que vais encontrar logo:</p>
+<ul>
+  <li><strong>Só se estende uma class.</strong> <code>extends Payment, GiftCard</code> nem chega a ser Java: o compiler diz <code>'{' expected</code> logo a seguir ao <code>Payment</code>.
+  Interfaces, podes implementar várias (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.1.4">JLS §8.1.4</a>).</li>
+  <li><strong>Records não estendem classes.</strong> Um record já estende <code>java.lang.Record</code> por baixo, e só há direito a uma. <code>record CardPayment(...) extends Payment</code> dá o mesmo
+  <code>'{' expected</code>. Records podem implementar interfaces, como na Lição 13. Aqui também não serviriam por outra razão: o <code>paid</code> muda, e um record é immutable.</li>
+</ul>
+<p>
+Uma curiosidade que explica muita coisa: <strong>todas as classes estendem alguma</strong>. Se não escreves <code>extends</code>, a class estende <code>java.lang.Object</code>. É de lá que vem o
+<code>toString()</code> que imprime <code>MbWayPayment@3ad2e17</code> quando não o reescreves, e o <code>equals</code> que compara references
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html">Javadoc de Object</a>).
+</p>
+
+<h2>2 · <code>abstract class</code>: meia class, de propósito</h2>
+<p>
+Não existe "um pagamento" sem método de pagamento: ninguém paga "em geral". O <code>Payment</code> deve guardar o que é comum, mas não deve poder ser criado sozinho. Para isso
+marca-se a class como <strong>abstract class</strong> (classe abstrata):
+</p>
+<pre><code class="language-java">import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+public abstract class Payment {
+    private final BigDecimal amount;     // state: an interface has none
+    private boolean paid;
+
+    protected Payment(BigDecimal amount) {
+        if (amount == null || amount.signum() &lt;= 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+        this.amount = amount.setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    public BigDecimal amount() { return amount; }
+    public boolean isPaid() { return paid; }
+
+    protected abstract String authorize();   // each subclass writes it
+
+    public String summary() {                // inherited as is
+        return "Payment of " + amount;
+    }
+}</code></pre>
+<p>Uma abstract class é uma class normal com duas diferenças (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.1.1.1">JLS §8.1.1.1</a>):</p>
+<ul>
+  <li><strong>pode ter abstract methods</strong>, sem corpo, como numa interface. Aqui escreves a palavra <code>abstract</code>: numa class nada é abstract por omissão;</li>
+  <li><strong>não se instancia.</strong> O erro é o mesmo que viste com a interface:</li>
+</ul>
+<pre class="err"><code>error: Payment is abstract; cannot be instantiated
+    Payment p = new Payment(new BigDecimal("10"));
+                ^</code></pre>
+<p>
+Tudo o resto é igual a uma class: fields, constructors, methods com corpo, <code>private</code>. É essa a diferença em relação à interface: <strong>uma abstract class pode guardar
+estado</strong>. Uma subclass que não escreva todos os abstract methods tem de ser também abstract; se não for, o compiler dá o erro que já conheces, <code>is not abstract and does not override
+abstract method</code> (<a href="https://docs.oracle.com/javase/tutorial/java/IandI/abstract.html">Java Tutorials: Abstract Methods and Classes</a>).
+</p>
+
+<h3><code>protected</code>: visível para as subclasses</h3>
+<p>
+O constructor e o <code>authorize()</code> são <code>protected</code>, um nível de acesso que ainda não tinhas visto. <code>private</code> fecha tudo; <code>public</code> abre tudo;
+<code>protected</code> abre às <strong>subclasses</strong>. Quem usa um pagamento não deve chamar o <code>authorize()</code> à mão, mas o <code>CardPayment</code> tem de o escrever.
+</p>
+<p>
+Atenção a duas coisas. Primeiro, um field <code>private</code> da superclass está dentro de cada object da subclass, mas o nome não é herdado (JLS §8.2, ver a
+<a href="0016-packages-e-access-modifiers.html">Lição 16</a>), e a subclass <strong>não lhe toca</strong>:
+<code>paid = true</code> no <code>CardPayment</code> dá <code>error: paid has private access in Payment</code>. Isso é bom: só o <code>Payment</code> mexe no <code>paid</code>, por isso a regra
+"não pagar duas vezes" vive num só sítio. Segundo, <code>protected</code> também abre às classes do mesmo <em>package</em>. Enquanto tens tudo na mesma pasta, o <code>Main</code> também o vê. Os
+packages chegam na Lição 16; até lá, trata o <code>protected</code> como "para as subclasses".
+</p>
+
+<h2>3 · O constructor da subclass e o <code>super(...)</code></h2>
+<p>
+Um <code>CardPayment</code> tem a parte do <code>Payment</code> (<code>amount</code>, <code>paid</code>) e a sua (<code>cardNumber</code>). Quem inicializa a parte do <code>Payment</code> é o
+constructor do <code>Payment</code>, porque é lá que está a validação. O constructor da subclass chama-o com <code>super(...)</code>:
+</p>
+<pre><code class="language-java">public CardPayment(BigDecimal amount, String cardNumber) {
+    super(amount);                // Payment validates and stores it
+    if (cardNumber == null || ...) {
+        throw new IllegalArgumentException("Card number must have 16 digits");
+    }
+    this.cardNumber = cardNumber;
+}</code></pre>
+<p>Se não chamares o <code>super(...)</code>, o Java tenta chamar um constructor sem argumentos do <code>Payment</code>. Não existe nenhum, por isso:</p>
+<pre class="err"><code>error: constructor Payment in class Payment cannot be applied to given types;
+    public CardPayment(BigDecimal amount, String cardNumber) { }
+                                                             ^
+  required: BigDecimal
+  found:    no arguments</code></pre>
+<p>
+É uma proteção: é impossível criar um <code>CardPayment</code> sem passar pela validação do valor. Até ao Java 24, o <code>super(...)</code> tinha de ser a primeira linha. Desde o Java 25
+podes escrever código antes dele, por exemplo validar argumentos, desde que esse código <strong>não use o object</strong> (<code>this</code>, fields, methods de instância). Se usares,
+dá <code>cannot reference amount() before supertype constructor has been called</code> (<a href="https://openjdk.org/jeps/513">JEP 513</a>). Na prática, quase sempre começas pelo
+<code>super(...)</code>.
+</p>
+
+<div class="callout">
+  <span class="label">O <code>||</code> da validação, e porque a ordem importa</span>
+  <p><code>a || b</code> («ou») é verdadeiro se pelo menos um dos lados for verdadeiro. O Java avalia da esquerda para a direita e, se <code>a</code> já é verdadeiro, <strong>não avalia
+  o <code>b</code></strong>: chama-se <strong>short-circuit</strong> (avaliação em curto-circuito) (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.24">JLS §15.24</a>).
+  É por isso que <code>amount == null || amount.signum() &lt;= 0</code> nunca rebenta: com <code>amount</code> a <code>null</code>, o <code>signum()</code> não chega a correr. Pela ordem
+  inversa, <code>amount.signum() &lt;= 0 || amount == null</code> dá <code>NullPointerException</code>. Regra: <strong>o teste do <code>null</code> vem primeiro</strong>. O <code>&amp;&amp;</code>
+  («e») faz o mesmo ao contrário: se o lado esquerdo é falso, não avalia o direito. Voltas a isto com calma na <a href="../reference/progresso.html#fase-ponte">ponte depois da fase 2</a>.</p>
+</div>
+
+<p>Vê um <code>new CardPayment(...)</code> por dentro, e depois um <code>pay()</code>. O código junta excertos dos dois ficheiros. Antes de cada "Seguinte", prevê o próximo frame.</p>
+<div class="stack-sim">
+<pre><code class="language-java">public CardPayment(BigDecimal amount, String cardNumber) {
+    super(amount);
+    this.cardNumber = cardNumber;
+}
+protected Payment(BigDecimal amount) {
+    this.amount = amount.setScale(2, RoundingMode.HALF_EVEN);
+}
+public final String pay() {
+    if (paid) throw new IllegalStateException("Payment already done");
+    String reference = authorize();
+    paid = true;
+    return reference;
+}
+void main() {
+    Payment p = new CardPayment(new BigDecimal("100"), "4111111111111234");
+    IO.println(p.pay());
+}</code></pre>
+<script type="application/json">
+[
+ { "line": 15, "stack": [ { "name": "main" } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = null · paid = false · cardNumber = null" } ],
+   "say": "O <code>new</code> reserva <strong>um</strong> object #2 com espaço para os fields das duas classes: os do <code>Payment</code> e o do <code>CardPayment</code>. Todos começam com o valor por omissão (null, false), como na Lição 9. Prevê: que constructor corre primeiro?" },
+ { "line": 2, "stack": [ { "name": "main", "at": 15 },
+                         { "name": "CardPayment (constructor)", "vars": [["this", "→ #2"], ["amount", "→ #1"], ["cardNumber", "\"4111…1234\""]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = null · paid = false · cardNumber = null" } ],
+   "say": "Entra o constructor do <code>CardPayment</code>, mas a primeira instrução é <code>super(amount)</code>. Prevê: o frame que vai entrar trabalha sobre que object?" },
+ { "line": 6, "stack": [ { "name": "main", "at": 15 },
+                         { "name": "CardPayment (constructor)", "at": 2, "vars": [["this", "→ #2"], ["amount", "→ #1"], ["cardNumber", "\"4111…1234\""]] },
+                         { "name": "Payment (constructor)", "vars": [["this", "→ #2"], ["amount", "→ #1"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = 100.00 · paid = false · cardNumber = null" } ],
+   "say": "O constructor do <code>Payment</code> corre com o <strong>mesmo</strong> <code>this</code> = #2. Não há dois objects, um Payment e um CardPayment: há um só, e cada constructor inicializa a sua parte. O amount fica com 2 casas: 100.00." },
+ { "line": 3, "stack": [ { "name": "main", "at": 15 },
+                         { "name": "CardPayment (constructor)", "vars": [["this", "→ #2"], ["amount", "→ #1"], ["cardNumber", "\"4111…1234\""]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = 100.00 · paid = false · cardNumber = 4111…1234" } ],
+   "say": "O constructor do <code>Payment</code> acabou primeiro. Só agora o <code>CardPayment</code> preenche a sua parte. A superclass fica pronta antes da subclass." },
+ { "line": 16, "stack": [ { "name": "main", "vars": [["p", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = 100.00 · paid = false · cardNumber = 4111…1234" } ],
+   "say": "A variável é do tipo <code>Payment</code>, o object é um <code>CardPayment</code>. É a mesma situação da Lição 13, agora com uma class em vez de uma interface. Prevê: o <code>pay()</code> é de que class?" },
+ { "line": 9, "stack": [ { "name": "main", "at": 16, "vars": [["p", "→ #2"]] },
+                         { "name": "pay (final, Payment)", "vars": [["this", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = 100.00 · paid = false · cardNumber = 4111…1234" } ],
+   "say": "O <code>pay()</code> só existe no <code>Payment</code>, e é <code>final</code>: nenhuma subclass o pode mudar. O <code>paid</code> é false, por isso segue. Prevê: que <code>authorize()</code> vai correr?" },
+ { "line": 10, "stack": [ { "name": "main", "at": 16, "vars": [["p", "→ #2"]] },
+                          { "name": "pay (final, Payment)", "at": 10, "vars": [["this", "→ #2"]] },
+                          { "name": "authorize (CardPayment)", "vars": [["this", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = 100.00 · paid = false · cardNumber = 4111…1234" } ],
+   "ret": "\"CARD-1234\"",
+   "say": "O <code>this</code> é um <code>CardPayment</code>, por isso corre o <code>authorize</code> do <code>CardPayment</code>. É o dynamic dispatch da Lição 13, agora dentro de um method da superclass." },
+ { "line": 11, "stack": [ { "name": "main", "at": 16, "vars": [["p", "→ #2"]] },
+                          { "name": "pay (final, Payment)", "vars": [["this", "→ #2"], ["reference", "\"CARD-1234\""]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = 100.00 · paid = true · cardNumber = 4111…1234" } ],
+   "say": "Só <strong>depois</strong> de o <code>authorize</code> correr bem é que o <code>paid</code> passa a true. Se o banco recusasse (exception no <code>authorize</code>), esta linha nunca corria e o pagamento continuava por pagar." },
+ { "line": 16, "stack": [ { "name": "main", "vars": [["p", "→ #2"]] } ],
+   "heap": [ { "id": "#1", "type": "BigDecimal", "note": "100" },
+             { "id": "#2", "type": "CardPayment", "note": "amount = 100.00 · paid = true · cardNumber = 4111…1234" } ],
+   "out": "CARD-1234",
+   "say": "O <code>pay()</code> devolve a referência e sai da stack. Um segundo <code>p.pay()</code> encontrava <code>paid</code> a true e lançava <code>IllegalStateException</code>." }
+]
+</script>
+</div>
+
+<h2>4 · <code>@Override</code> e <code>super.method()</code>: reescrever e aproveitar</h2>
+<p>
+Uma subclass pode reescrever um method <em>com corpo</em> da superclass, não só os abstract. É o <strong>overriding</strong> (reescrita), e marca-se com o mesmo <code>@Override</code> da
+Lição 13. O cartão cobra uma comissão; o <code>Payment</code> diz que, por omissão, não há:
+</p>
+<pre><code class="language-java">// in Payment
+public BigDecimal fee() { return new BigDecimal("0.00"); }
+
+// in CardPayment
+@Override
+public BigDecimal fee() { ... }      // 1.5 % of the amount</code></pre>
+<p>
+O <code>MbWayPayment</code> não reescreve o <code>fee()</code> e fica com o de cima. Às vezes não queres substituir o method de cima, queres <strong>acrescentar</strong> ao que ele faz.
+<code>super.summary()</code> chama a versão da superclass (<a href="https://docs.oracle.com/javase/tutorial/java/IandI/super.html">Java Tutorials: Using the Keyword super</a>):
+</p>
+<pre><code class="language-java">@Override
+public String summary() {
+    return super.summary() + " by card ****" + lastFour();
+}</code></pre>
+<p>
+Se um dia o <code>Payment</code> mudar o texto base para <code>"Payment of 100.00 EUR"</code>, o cartão e o MB WAY acompanham sem mexeres neles. Repara que <code>super(...)</code> e
+<code>super.x()</code> são duas coisas: o primeiro chama o constructor de cima, o segundo chama um method de cima.
+</p>
+
+<h2>5 · Um <code>final</code> method protege a regra</h2>
+<p>
+Na Lição 11 viste que <code>final</code> num method quer dizer "não se pode reescrever". Aqui é onde isso serve para alguma coisa. O <code>pay()</code> guarda a regra mais importante, a de
+nunca cobrar duas vezes. Se uma subclass o pudesse reescrever, podia saltar a verificação. Com <code>final</code>, o compiler não deixa:
+</p>
+<pre class="err"><code>error: pay() in CardPayment cannot override pay() in Payment
+    @Override public String pay() { return "free"; }
+                            ^
+  overridden method is final</code></pre>
+<p>
+O desenho fica assim: a superclass escreve <strong>o algoritmo fixo</strong> (verificar, autorizar, marcar como pago) num method <code>final</code>, e deixa <strong>um passo em aberto</strong>
+(o <code>authorize()</code>) para cada subclass. Este desenho tem nome: <strong>template method</strong> (método modelo), um dos design patterns clássicos. Volta na fase 14. É o mesmo
+mecanismo do <code>finalPrice</code> da Lição 13, com uma diferença: o default method de uma interface não pode ser <code>final</code>, por isso aí quem implementa podia reescrevê-lo.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+classDiagram
+  direction TB
+  class Payment {
+    &lt;&lt;abstract&gt;&gt;
+    -BigDecimal amount
+    -boolean paid
+    +pay() String
+    #authorize() String
+    +fee() BigDecimal
+    +summary() String
+  }
+  class CardPayment {
+    -String cardNumber
+    #authorize() String
+    +fee() BigDecimal
+    +summary() String
+  }
+  class MbWayPayment {
+    -String phone
+    #authorize() String
+    +summary() String
+  }
+  Payment <|-- CardPayment
+  Payment <|-- MbWayPayment
+</pre>
+<figcaption>Seta contínua com ponta aberta: "estende" (na Lição 13 era tracejada: "implementa"). <code>-</code> é private, <code>+</code> public, <code>#</code> protected. O <code>MbWayPayment</code> não tem <code>fee()</code>: herda o de cima.</figcaption>
+</figure>
+
+<h2>6 · Interface ou abstract class?</h2>
+<p>As duas definem um tipo com methods por escrever. A escolha depende do que precisas de partilhar:</p>
+<table>
+  <tr><th></th><th>Interface</th><th>Abstract class</th></tr>
+  <tr><td>Fields (estado)</td><td>Não (só constantes)</td><td>Sim</td></tr>
+  <tr><td>Constructor</td><td>Não</td><td>Sim, chamado com <code>super(...)</code></td></tr>
+  <tr><td>Methods com corpo</td><td><code>default</code> (podem ser reescritos)</td><td>Normais, e podem ser <code>final</code></td></tr>
+  <tr><td>Quantas por class</td><td>Várias (<code>implements A, B</code>)</td><td>Uma só (<code>extends</code>)</td></tr>
+  <tr><td>Records</td><td>Podem implementar</td><td>Não podem estender</td></tr>
+  <tr><td>Relação</td><td>"sabe fazer" (um papel)</td><td>"é um" (uma família com dados comuns)</td></tr>
+</table>
+<p>
+A regra do <em>Effective Java</em> (Item 20, "Prefer interfaces to abstract classes") é começar pela interface. Ela não gasta o único <code>extends</code> e serve a records e classes sem
+relação entre si. Passa a abstract class quando as implementações <strong>partilham estado e regras</strong> que não queres copiar, como o <code>amount</code> e o <code>paid</code>. Muitas
+vezes as duas aparecem juntas: uma interface <code>Payment</code> como contrato público e uma abstract class com a parte comum (o JDK faz isto com <code>List</code> e <code>AbstractList</code>).
+</p>
+
+<h2>7 · Composition: "tem um" em vez de "é um"</h2>
+<p>
+A inheritance é tentadora sempre que duas classes partilham código. Imagina o pagamento com cartão-presente. O <code>GiftCard</code> da Lição 10 já sabe descontar saldo
+(<code>redeem</code>), por isso parece prático:
+</p>
+<pre><code class="language-java">public class GiftCardPayment extends GiftCard { ... }   // is a payment a gift card?</code></pre>
+<p>
+Aplica o teste: "um pagamento com cartão-presente <strong>é um</strong> cartão-presente"? Não é. E o código paga por isso: o pagamento passa a ter um <code>balance</code> e um
+<code>topUp</code> públicos (alguém pode carregar saldo num pagamento), deixa de ser um <code>Payment</code> (já gastou o único <code>extends</code>) e perde o "não pagar duas vezes".
+</p>
+<p>A frase verdadeira é "um pagamento com cartão-presente <strong>é um</strong> pagamento e <strong>tem um</strong> cartão-presente". O "tem um" escreve-se com um field:</p>
+<pre><code class="language-java">public class GiftCardPayment extends Payment {   // IS A payment
+    private final GiftCard card;                 // HAS A gift card
+    ...
+}</code></pre>
+<p>
+Isto é <strong>composition</strong> (composição): reutilizar uma class <em>guardando</em> um object dela, em vez de a estender. O <code>GiftCardPayment</code> usa só o que precisa do cartão, e
+o resto do <code>GiftCard</code> fica escondido. O <em>Effective Java</em> dá-lhe um Item inteiro: "Favor composition over inheritance" (Item 18). O mesmo raciocínio serve para o cliente VIP:
+um cliente pode deixar de ser VIP, e um object não muda de class. Por isso o VIP é um field do cliente, e não uma subclass.
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+classDiagram
+  direction LR
+  class Payment {
+    &lt;&lt;abstract&gt;&gt;
+  }
+  class GiftCardPayment {
+    -GiftCard card
+  }
+  class GiftCard {
+    -BigDecimal balance
+    +redeem(amount)
+  }
+  Payment <|-- GiftCardPayment : é um
+  GiftCardPayment *-- GiftCard : tem um
+</pre>
+<figcaption>A seta com losango cheio é a composition: o <code>GiftCardPayment</code> guarda um <code>GiftCard</code> num field.</figcaption>
+</figure>
+<div class="callout">
+  <span class="label">Porque é que isto importa no backend</span>
+  <p>Hierarquias fundas (<code>Payment → CardPayment → VisaPayment → VisaBusinessPayment</code>) são um dos problemas mais comuns em código legado: mudar a class de cima parte as de
+  baixo de formas que ninguém previu (o "fragile base class problem"). Num code review, "isto devia ser composition" é um comentário que vais fazer e ouvir muitas vezes. Regra prática:
+  <strong>um nível de inheritance</strong>, abstract em cima, e composition para o resto.</p>
+</div>
+
+<h3>No caderno</h3>
+<p>Sem correr, escreve o que imprime cada linha, ou a exception. Usa o <code>Payment</code>, o <code>CardPayment</code> e o <code>MbWayPayment</code> desta lição (comissão do cartão: 1,5 % do valor, arredondada a 2 casas).</p>
+<pre><code class="language-java">Payment a = new MbWayPayment(new BigDecimal("40"), "912345678");
+Payment b = new CardPayment(new BigDecimal("20.00"), "4111111111119876");
+IO.println(a.summary() + " / " + a.fee());
+IO.println(b.summary() + " / " + b.fee());
+IO.println(b.pay() + " / " + b.isPaid());
+IO.println(a.isPaid());
+b.pay();</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p>
+  <code>Payment of 40.00 by MB WAY / 0.00</code>: o amount fica com 2 casas e o <code>fee()</code> é o herdado do <code>Payment</code>.<br>
+  <code>Payment of 20.00 by card ****9876 / 0.30</code>: 1,5 % de 20,00 = 0,30.<br>
+  <code>CARD-9876 / true</code>: a concatenação avalia da esquerda para a direita, por isso o <code>pay()</code> corre antes do <code>isPaid()</code>.<br>
+  <code>false</code>: o <code>a</code> é outro object, nunca foi pago.<br>
+  <code>Exception in thread "main" java.lang.IllegalStateException: Payment already done</code>: o <code>b</code> já estava pago. (Corri isto no JDK 25.)
+  </p>
+</details>
+
+<h2>Prática</h2>
+<ul class="checklist" data-key="0014-inheritance">
+  <li><label><input type="checkbox"><span>Tentei <code>new Payment(...)</code> e li o erro <code>Payment is abstract; cannot be instantiated</code></span></label></li>
+  <li><label><input type="checkbox"><span>Tirei o <code>super(amount)</code> do <code>CardPayment</code> e li o <code>constructor Payment in class Payment cannot be applied to given types</code></span></label></li>
+  <li><label><input type="checkbox"><span>Escrevi <code>paid = true;</code> no <code>CardPayment</code> e li o <code>paid has private access in Payment</code></span></label></li>
+  <li><label><input type="checkbox"><span>Tentei reescrever o <code>pay()</code> no <code>CardPayment</code> e li o <code>overridden method is final</code></span></label></li>
+  <li><label><input type="checkbox"><span>No caderno: o exercício da secção 7, sem abrir a solução</span></label></li>
+  <li><label><input type="checkbox"><span>Exercício: <code>exercicios\0014\</code> com o comparador a dizer ✓</span></label></li>
+  <li><label><input type="checkbox"><span><strong>Desafio</strong>: <code>GiftCardPayment</code> com composition</span></label></li>
+</ul>
+
+<h3>Exercício · os pagamentos do checkout</h3>
+<p>
+Em <code>exercicios\0014\</code>, quatro ficheiros: <code>Payment.java</code>, <code>CardPayment.java</code>, <code>MbWayPayment.java</code> e <code>Main.java</code>. Corre com
+<code>java Main.java</code>. Quando reviro, corro as tuas classes com <strong>todos</strong> os exemplos abaixo, não só com o <code>main</code>.
+</p>
+<ol>
+  <li><code>public abstract class Payment</code>:
+    <ul>
+      <li>constructor <code>protected Payment(BigDecimal amount)</code>: <code>amount</code> <code>null</code>, zero ou negativo → <code>IllegalArgumentException</code> com a mensagem
+      <code>Amount must be positive</code>. O valor fica guardado com 2 casas decimais: <code>100</code> → <code>100.00</code>, <code>25.5</code> → <code>25.50</code>. Valores com mais de 2 casas não são testados.</li>
+      <li><code>public BigDecimal amount()</code>: o valor guardado.</li>
+      <li><code>public boolean isPaid()</code>: <code>false</code> depois de criado; <code>true</code> depois de um <code>pay()</code> que correu bem.</li>
+      <li><code>public final String pay()</code>: se o pagamento já estiver pago → <code>IllegalStateException</code> com a mensagem <code>Payment already done</code> (e continua pago). Senão, autoriza
+      com o <code>authorize()</code> da subclass, marca como pago e devolve a referência que o <code>authorize()</code> deu. Se o <code>authorize()</code> lançar uma exception, ela sai do
+      <code>pay()</code> tal como está e o pagamento <strong>continua por pagar</strong> (<code>isPaid()</code> → <code>false</code>).</li>
+      <li><code>protected abstract String authorize()</code>: devolve a referência do pagamento.</li>
+      <li><code>public BigDecimal fee()</code>: a comissão, <code>0.00</code> (2 casas) quando a subclass não diz outra coisa.</li>
+      <li><code>public String summary()</code>: <code>Payment of</code> seguido do valor com 2 casas. Ex.: <code>Payment of 25.50</code>.</li>
+    </ul>
+  </li>
+  <li><code>public class CardPayment extends Payment</code>:
+    <ul>
+      <li>constructor <code>public CardPayment(BigDecimal amount, String cardNumber)</code>. O <code>amount</code> segue as regras do <code>Payment</code>, com a mesma mensagem. <code>cardNumber</code>
+      <code>null</code>, sem exatamente 16 caracteres, ou com algum caráter que não seja um algarismo de 0 a 9 → <code>IllegalArgumentException</code> com a mensagem
+      <code>Card number must have 16 digits</code>. Casos testados: 15 algarismos, 17 algarismos, 16 caracteres com uma letra, <code>null</code>. Os dois argumentos inválidos ao mesmo tempo não é testado.</li>
+      <li><code>authorize()</code> devolve <code>CARD-</code> seguido dos 4 últimos algarismos: <code>4111111111111234</code> → <code>CARD-1234</code>.</li>
+      <li><code>fee()</code> devolve 1,5 % do valor, arredondado a 2 casas com <code>HALF_EVEN</code>: 100.00 → <code>1.50</code>; 10.00 → <code>0.15</code>; 19.99 → <code>0.30</code>;
+      3.00 → <code>0.04</code> (0,045 arredonda para o par); 0.30 → <code>0.00</code>.</li>
+      <li><code>summary()</code>: o resumo do <code>Payment</code> seguido de <code> by card ****</code> e dos 4 últimos algarismos. Ex.: <code>Payment of 100.00 by card ****1234</code>.</li>
+    </ul>
+  </li>
+  <li><code>public class MbWayPayment extends Payment</code>:
+    <ul>
+      <li>constructor <code>public MbWayPayment(BigDecimal amount, String phone)</code>. O <code>amount</code> segue as regras do <code>Payment</code>. <code>phone</code> <code>null</code>, sem exatamente
+      9 algarismos, ou que não comece por <code>9</code> → <code>IllegalArgumentException</code> com a mensagem <code>Phone must have 9 digits and start with 9</code>. Casos testados:
+      <code>212345678</code>, <code>91234567</code>, <code>9123456789</code>, <code>91234567a</code>, <code>null</code>.</li>
+      <li><code>authorize()</code> devolve <code>MBWAY-</code> seguido do número: <code>MBWAY-912345678</code>.</li>
+      <li><code>fee()</code>: <code>0.00</code>, como no <code>Payment</code>.</li>
+      <li><code>summary()</code>: o resumo do <code>Payment</code> seguido de <code> by MB WAY</code>. Ex.: <code>Payment of 25.50 by MB WAY</code>.</li>
+    </ul>
+  </li>
+</ol>
+<p>O <code>main</code>:</p>
+<pre><code class="language-java">void main() {
+    Payment[] payments = {
+        new CardPayment(new BigDecimal("100"), "4111111111111234"),
+        new MbWayPayment(new BigDecimal("25.5"), "912345678")
+    };
+    for (Payment p : payments) {
+        IO.println(p.summary() + " | fee " + p.fee() + " | paid " + p.isPaid());
+        IO.println("ref " + p.pay() + " | paid " + p.isPaid());
+    }
+    payments[0].pay();
+}</code></pre>
+<div class="output-check">
+<pre class="out"><code>Payment of 100.00 by card ****1234 | fee 1.50 | paid false
+ref CARD-1234 | paid true
+Payment of 25.50 by MB WAY | fee 0.00 | paid false
+ref MBWAY-912345678 | paid true
+Exception in thread "main" java.lang.IllegalStateException: Payment already done</code></pre>
+</div>
+<p class="note inline">Cola só até à primeira linha do erro.</p>
+
+<div class="callout win">
+  <span class="label">Desafio · pagar com cartão-presente</span>
+  <p>Copia o teu <code>GiftCard.java</code> de <code>exercicios\0010\</code> para <code>exercicios\0014\</code>, sem o alterar. Cria <code>public class GiftCardPayment extends Payment</code>, que
+  <strong>usa</strong> um <code>GiftCard</code> sem o estender:</p>
+  <ul>
+    <li>constructor <code>public GiftCardPayment(BigDecimal amount, GiftCard card)</code>: o <code>amount</code> segue as regras do <code>Payment</code>; <code>card</code> <code>null</code> →
+    <code>IllegalArgumentException</code> com a mensagem <code>Gift card is required</code>.</li>
+    <li><code>authorize()</code> desconta o valor do pagamento ao saldo do cartão e devolve <code>GIFT-</code> seguido do código do cartão: <code>GIFT-XMAS-001</code>. Se o saldo não chegar,
+    sai a exception que o teu <code>GiftCard</code> já lança (<code>Insufficient balance: 30.00</code>), o saldo não muda e o pagamento continua por pagar.</li>
+    <li><code>fee()</code>: <code>0.00</code>. <code>summary()</code>: o resumo do <code>Payment</code> seguido de <code> by gift card</code>. Ex.: <code>Payment of 12.50 by gift card</code>.</li>
+  </ul>
+  <p>Também testo: cartão com 30.00 e pagamento de 40.00 (exception, <code>isPaid()</code> → <code>false</code>, saldo 30.00), e um pagamento de exatamente o saldo (saldo final 0.00).
+  No <code>main</code>, antes da última linha (<code>payments[0].pay();</code>), acrescenta:</p>
+<pre><code class="language-java">GiftCard card = new GiftCard("XMAS-001", new BigDecimal("30.00"));
+Payment gift = new GiftCardPayment(new BigDecimal("12.5"), card);
+IO.println(gift.summary());
+String ref = gift.pay();
+IO.println("ref " + ref + " | balance " + card.getBalance());</code></pre>
+  <div class="output-check">
+<pre class="out"><code>Payment of 100.00 by card ****1234 | fee 1.50 | paid false
+ref CARD-1234 | paid true
+Payment of 25.50 by MB WAY | fee 0.00 | paid false
+ref MBWAY-912345678 | paid true
+Payment of 12.50 by gift card
+ref GIFT-XMAS-001 | balance 17.50
+Exception in thread "main" java.lang.IllegalStateException: Payment already done</code></pre>
+  </div>
+  <p>
+  <strong>Pergunta de Produto</strong> (responde-me): a Rita tem um cartão-presente com 30 € e quer pagar uma encomenda de 50 €: 30 € com o cartão-presente e 20 € com MB WAY. Onde vive esta
+  regra: num <code>SplitPayment extends Payment</code>, na encomenda, ou noutro sítio? E se o cartão-presente for descontado e o MB WAY for recusado logo a seguir (a Rita não aceitou no telemóvel),
+  o que tem de acontecer aos 30 €? Quem é responsável por isso?
+  </p>
+</div>
+
+<h2>Verifica o que ficou (sem olhar para cima)</h2>
+
+<div class="quiz" data-correct="0" data-why="Uma abstract class pode ter constructor, fields e methods com corpo, mas não se instancia: Payment is abstract; cannot be instantiated. O constructor existe para as subclasses o chamarem com super(...).">
+  <p class="q">1. <code>Payment</code> é abstract e tem um constructor <code>protected Payment(BigDecimal amount)</code>. Escreves <code>new Payment(new BigDecimal("10"))</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Erro de compilação: uma abstract class não se instancia</button>
+    <button>Compila, porque a class tem um constructor declarado</button>
+    <button>Compila, mas lança exception quando chega ao authorize</button>
+    <button>Compila, e cria um pagamento sem método de pagamento</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O constructor da subclass começa por chamar o da superclass (super(...)), que corre todo e acaba primeiro. Só depois o resto do constructor do CardPayment corre. E é um único object: os dois constructors trabalham sobre o mesmo this.">
+  <p class="q">2. <code>new CardPayment(amount, cardNumber)</code>, cujo constructor começa por <code>super(amount)</code>. Que constructor acaba primeiro?</p>
+  <div class="opts">
+    <button>O do Payment, chamado pelo super, sobre o mesmo object</button>
+    <button>O do CardPayment, que é a class que está no new</button>
+    <button>Correm os dois ao mesmo tempo, um em cada object</button>
+    <button>Só corre o do CardPayment, o do Payment é ignorado</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Uma class só pode estender uma class (extends Payment, GiftCard nem é sintaxe válida: '{' expected). Pode implementar várias interfaces. Por isso a interface não gasta a única hipótese de extends.">
+  <p class="q">3. Quantas classes pode uma class estender, e quantas interfaces pode implementar?</p>
+  <div class="opts">
+    <button>Uma class só, e várias interfaces</button>
+    <button>Várias classes, e uma interface só</button>
+    <button>Uma class só, e uma interface só</button>
+    <button>Várias classes, e várias interfaces</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Com final, nenhuma subclass pode reescrever o pay(): overridden method is final. A verificação de que não se paga duas vezes fica num só sítio e não pode ser saltada. A parte que varia vai para o authorize(): é o template method.">
+  <p class="q">4. Porque é que o <code>pay()</code> do <code>Payment</code> é <code>final</code>?</p>
+  <div class="opts">
+    <button>Para nenhuma subclass saltar a regra de não pagar duas vezes</button>
+    <button>Para o pay() correr mais depressa, sem dynamic dispatch</button>
+    <button>Porque um method que chama um abstract tem de ser final</button>
+    <button>Para o valor do pagamento nunca mudar depois de criado</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="super.summary() chama a versão da superclass do method, e o CardPayment acrescenta-lhe o texto do cartão. super(...) sem nome de method é outra coisa: chama o constructor de cima.">
+  <p class="q">5. No <code>CardPayment</code>, <code>return super.summary() + " by card ****1234";</code>. O que faz o <code>super.summary()</code>?</p>
+  <div class="opts">
+    <button>Chama o summary do Payment, para lhe acrescentar texto</button>
+    <button>Chama o constructor do Payment, antes de criar o texto</button>
+    <button>Chama o próprio summary do CardPayment, em recursão</button>
+    <button>Dá erro, porque o summary do Payment não é abstract</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um pagamento com cartão-presente não é um cartão-presente. Ao estendê-lo herdaria o balance e o topUp públicos e gastava o único extends, deixando de ser um Payment. Com composition (um field GiftCard) usa só o redeem e continua a ser um Payment.">
+  <p class="q">6. Porque é que o <code>GiftCardPayment</code> guarda um <code>GiftCard</code> num field em vez de fazer <code>extends GiftCard</code>?</p>
+  <div class="opts">
+    <button>Não é um cartão-presente: tem um, e é um Payment</button>
+    <button>Porque o Java não deixa estender classes com saldo</button>
+    <button>Porque um field é mais rápido do que a inheritance</button>
+    <button>Porque o GiftCard é final e não pode ser estendido</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h3>Classifica: interface, abstract class ou composition?</h3>
+<p>Para cada caso, pergunta: <em>partilham dados e regras?</em> → abstract class. <em>Só um papel que tipos diferentes cumprem?</em> → interface. <em>A frase certa é "tem um"?</em> → composition (um field). (Com o teclado: seleciona o cartão e carrega em <kbd>1</kbd>, <kbd>2</kbd> ou <kbd>3</kbd>.)</p>
+<div class="sort-drop" data-prompt="Arrasta cada caso para a ferramenta certa.">
+  <div class="sd-bucket" data-key="interface">interface · um papel</div>
+  <div class="sd-bucket" data-key="abstract">abstract class · dados e regras comuns</div>
+  <div class="sd-bucket" data-key="composition">composition · "tem um" (field)</div>
+  <div class="sd-item" data-key="abstract" data-why="Valor, estado e a regra de não reembolsar duas vezes são comuns a todos os reembolsos: estado partilhado, por isso abstract class.">Reembolsos para cartão e para MB WAY guardam o valor, a data e não podem ser feitos duas vezes</div>
+  <div class="sd-item" data-key="interface" data-why="Fatura, recibo e nota de crédito não têm dados em comum, só o papel de poderem ser enviados. Uma interface Sendable serve a todos (até a records).">Fatura, recibo e nota de crédito podem ser enviados por e-mail</div>
+  <div class="sd-item" data-key="composition" data-why="Uma encomenda não é uma morada: tem uma. Field Address na Order.">Uma encomenda tem uma morada de entrega</div>
+  <div class="sd-item" data-key="interface" data-why="Percentagem e valor fixo não partilham dados, só a conta. Foi a DiscountPolicy da Lição 13.">Descontos de percentagem e de valor fixo, sem dados em comum</div>
+  <div class="sd-item" data-key="composition" data-why="O pagamento é um Payment e tem um GiftCard. Estender GiftCard daria um pagamento com saldo e topUp.">O pagamento com cartão-presente usa o saldo do GiftCard da Lição 10</div>
+  <div class="sd-item" data-key="composition" data-why="Um cliente pode deixar de ser VIP, mas um object não muda de class. O nível é um field do cliente (e o desconto VIP pode ser uma DiscountPolicy guardada lá).">Um cliente VIP é um cliente com 5 % de desconto, até deixar de o ser</div>
+  <div class="sd-item" data-key="interface" data-why="O papel é o mesmo (calcular portes) e as fórmulas são diferentes: uma interface ShippingRule, como a DiscountPolicy. Se no Natal só mudassem os números (o limiar dos portes grátis), eram dados, como o BLACK25 do aquecimento. O checkout guarda a regra num field (isso é composition), mas o que este caso decide é o tipo desse field: a interface. A dupla tem nome, Strategy (fase 14).">No Natal os portes mudam de fórmula: grátis a partir de 2 artigos, em vez do preço por zona</div>
+  <div class="sd-item" data-key="abstract" data-why="Valor, validação e o registo de quando foi pago são estado e regras comuns: a Payment desta lição.">Cartão e MB WAY validam o valor da mesma forma e registam se já foram pagos</div>
+</div>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/IandI/subclasses.html">Java Tutorials: Inheritance</a> (~20 min, as páginas "Inheritance" até "Abstract Methods and Classes",
+  incluindo "Overriding and Hiding Methods" e "Using the Keyword super"). É do JDK 8, por isso não tem o código antes do <code>super(...)</code>; para esse, a
+  <a href="https://openjdk.org/jeps/513">JEP 513</a>. Para ir mais fundo: <em>Effective Java</em>, Items 18 ("Favor composition over inheritance"), 19 ("Design and document for inheritance or
+  else prohibit it") e 20 ("Prefer interfaces to abstract classes").</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, do quiz e do drag and drop (1.ª verificação), a resposta
+  à pergunta de Produto e confirma o ✓ do comparador. Deixa os ficheiros em <code>exercicios\0014\</code>: eu corro os casos todos do enunciado.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0013-interfaces-e-polymorphism.html">← Lição 13</a>
+    <a href="../reference/java-basico.html#inheritance">Referência: inheritance →</a>
+    <a href="0015-overloading-vs-overriding.html">Lição 15 →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>
