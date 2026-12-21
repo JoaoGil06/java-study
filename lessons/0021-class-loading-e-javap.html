@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 21 · Da fonte ao bytecode: class loading e javap</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 21 · ~35 min · Fase 3: Memória e JVM · adenda opcional</p>
+  <h1>Da fonte ao bytecode: class loading e javap</h1>
+  <p class="subtitle">No fim, sabes prever <em>quando</em> a JVM carrega e inicializa uma class, lês um <code>javap -c</code> para ver o que o javac decidiu, e distingues os três
+  erros que aparecem quando isto corre mal: <code>ClassNotFoundException</code>, <code>NoClassDefFoundError</code> e <code>ExceptionInInitializerError</code>. São os erros de
+  uma aplicação Spring que não arranca, ou que arranca e rebenta no primeiro pedido. Um sénior lê-os em segundos, porque sabe em que fase da vida de uma class cada um nasce.</p>
+</header>
+
+<div class="callout"><strong>Esta lição passou a adenda opcional</strong> (18/12/2026). Lê-a se tiveres curiosidade: não entra nos aquecimentos nem no teste da fase 3, e o exercício não é obrigatório.
+Para o dia a dia de um backend júnior, o que conta daqui é a tabela <a href="#tres-erros">Três erros, três fases</a>. Esses erros voltam onde aparecem de verdade, e são explicados lá:
+nos conflitos de versões do Maven (fase 6) e na configuração que falha no arranque (fase 9). A fase 3 continua na
+<a href="../reference/progresso.html#fase-3">recursão e no <code>StackOverflowError</code></a>.</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="3" data-why="O || só avalia o lado direito se o esquerdo for false. card == null é true, por isso o resultado já é true e o card.length() nunca corre. É a guarda da Lição 20 (JLS §15.24).">
+  <p class="q">1. <code>card</code> é <code>null</code>. O que dá <code>card == null || card.length() != 16</code>?</p>
+  <div class="opts">
+    <button>Lança NullPointerException ao chamar o length()</button>
+    <button>Dá false, porque o card não tem 16 caracteres</button>
+    <button>Não compila, porque o card pode ser null ali</button>
+    <button>Dá true, e o length() nunca chega a ser chamado</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O && agarra primeiro: isAdmin || (isOwner && !locked). isAdmin é true, e o || nem avalia o resto. Um admin passa mesmo com a encomenda bloqueada. Se a regra era 'ninguém mexe numa bloqueada', faltam parênteses: !locked && (isAdmin || isOwner).">
+  <p class="q">2. <code>isAdmin = true</code>, <code>isOwner = false</code>, <code>locked = true</code>. O que dá <code>isAdmin || isOwner &amp;&amp; !locked</code>?</p>
+  <div class="opts">
+    <button>true: o &amp;&amp; agrupa isOwner e !locked, e o isAdmin chega</button>
+    <button>false: o !locked aplica-se à expressão inteira no fim</button>
+    <button>false: a expressão é lida da esquerda para a direita</button>
+    <button>true: o ! troca o resultado final de false para true</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="Sem --staged, o git restore copia a versão da staging area por cima do ficheiro no disco. O que não teve add nem commit nunca foi guardado pelo Git, por isso perde-se. Pro Git 2.4: 'git restore <file> is a dangerous command'.">
+  <p class="q">3. Mudaste o <code>Cart.java</code> durante uma hora, sem <code>add</code> nem commit, e corres <code>git restore Cart.java</code>. O que acontece?</p>
+  <div class="opts">
+    <button>As mudanças passam para a staging area, à espera do commit</button>
+    <button>O Git recusa, porque o ficheiro tem mudanças por guardar</button>
+    <button>As mudanças perdem-se: o ficheiro volta à versão guardada</button>
+    <button>O Git guarda uma cópia das mudanças antes de as apagar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="O equals do BigDecimal compara o valor e a scale: 5.50 tem scale 2 e 5.5 tem scale 1. Para comparar só o valor, compareTo(...) == 0 (Lição 10).">
+  <p class="q">4. O que dá <code>new BigDecimal("5.50").equals(new BigDecimal("5.5"))</code>?</p>
+  <div class="opts">
+    <button>true, porque os dois números valem exatamente o mesmo</button>
+    <button>false, porque o equals também compara a scale dos dois</button>
+    <button>true, porque o equals arredonda os dois a duas casas</button>
+    <button>false, porque são dois objects diferentes no heap</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: o 50 que não muda</h2>
+<p>A loja baixou o limiar dos portes grátis de 50 € para 40 €. O João mudou a constante no <code>Pricing</code>, recompilou só esse ficheiro (como se fosse uma biblioteca
+partilhada, com o resto da aplicação já compilado) e correu:</p>
+<pre><code class="language-java">public class Pricing {
+    static final int FREE_SHIPPING_FROM_EUROS = 40;   // was 50
+    static final BigDecimal VAT_RATE = new BigDecimal("0.23");
+    // ...
+}
+
+// Main.java, not recompiled
+System.out.println("free from " + Pricing.FREE_SHIPPING_FROM_EUROS);</code></pre>
+<pre class="out"><code>start
+free from 50</code></pre>
+<p>
+O <code>Pricing.class</code> novo diz 40. O programa diz 50. Na Lição 15 viste uma experiência parecida, em que recompilar só uma class mudava o resultado. Aqui não muda.
+Para perceber porquê, tens de ver o que fica escrito no <code>.class</code> e o que a JVM faz com ele. Verifiquei tudo nesta lição no JDK 25.
+</p>
+
+<h2>O caminho de uma class</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  J["Pricing.java"] -->|"javac"| C["Pricing.class"]
+  C --> L["1. loading"]
+  L --> K["2. linking"]
+  K --> I["3. initialization"]
+  classDef src fill:#3a2a1a,stroke:#ffb86c,color:#f8f8f2
+  classDef jvm fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class J,C src
+  class L,K,I jvm
+</pre>
+<figcaption>O javac corre uma vez, quando compilas. Os três passos da JVM acontecem em cada execução, para cada class, e só quando ela é precisa
+(<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-5.html">JVMS, capítulo 5</a>).</figcaption>
+</figure>
+<ul>
+  <li><strong>Loading</strong> (carregamento): "finding the binary representation of a class or interface type with a particular name and creating a class or interface from that
+  binary representation". Em português: encontrar o <code>.class</code> com aquele nome e lê-lo.</li>
+  <li><strong>Linking</strong> (ligação): "combining it into the run-time state of the Java Virtual Machine so that it can be executed". Inclui a
+  <strong>verification</strong> (verificação: o bytecode é válido e seguro?) e a preparação dos fields static, com valores por omissão (<code>0</code>, <code>null</code>).</li>
+  <li><strong>Initialization</strong> (inicialização): "executing the class or interface initialization method <code>&lt;clinit&gt;</code>". É aqui que correm os
+  <code>static { ... }</code> e as atribuições aos fields static (<code>VAT_RATE = new BigDecimal("0.23")</code>), por ordem. Na Lição 17 viste que um constructor se chama
+  <code>&lt;init&gt;</code> no Frames; o <code>&lt;clinit&gt;</code> é o equivalente para a class inteira, e corre <strong>uma só vez</strong>.</li>
+</ul>
+
+<h2>Ler o que o javac escreveu: <code>javap -c</code></h2>
+<p>
+O <code>javap</code> "disassembles one or more class files" (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/javap.html">manual do javap</a>), e com
+<code>-c</code> "prints disassembled code, for example, the instructions that comprise the Java bytecodes". Já o usaste na Lição 16 com <code>-p</code> para ver o
+<code>this$0</code>. Isto é o <code>main</code>, encurtado:
+</p>
+<pre class="wide"><code>&gt; javap -c -cp out Main
+  public static void main(java.lang.String[]);
+    Code:
+         3: ldc           #13      // String start
+        11: ldc           #23      // String free from 50
+        19: getstatic     #25      // Field Pricing.VAT_RATE:Ljava/math/BigDecimal;
+        36: new           #39      // class java/math/BigDecimal
+        40: ldc           #41      // String 10.00
+        42: invokespecial #43      // Method java/math/BigDecimal."&lt;init&gt;":(Ljava/lang/String;)V
+        45: invokestatic  #45      // Method Pricing.withVat:(Ljava/math/BigDecimal;)Ljava/math/BigDecimal;
+        48: invokevirtual #49      // Method java/io/PrintStream.println:(Ljava/lang/Object;)V</code></pre>
+<table>
+  <thead><tr><th>Instrução</th><th>O que faz</th><th>Onde a viste</th></tr></thead>
+  <tbody>
+    <tr><td><code>ldc</code></td><td>põe uma constante (texto, número) na stack do method</td><td>nova</td></tr>
+    <tr><td><code>getstatic</code></td><td>lê um field static de outra class</td><td>nova</td></tr>
+    <tr><td><code>new</code> + <code>invokespecial &lt;init&gt;</code></td><td>reserva o object no heap e corre o constructor</td><td>Lição 9 (o <code>new</code> em 3 passos)</td></tr>
+    <tr><td><code>invokestatic</code></td><td>chama um static method: o javac já escolheu qual</td><td>Lição 15</td></tr>
+    <tr><td><code>invokevirtual</code></td><td>chama um method de instância: a JVM escolhe a versão pelo object</td><td>Lição 15</td></tr>
+  </tbody>
+</table>
+<p>
+Olha para a linha 11: <code>ldc "free from 50"</code>. Não há <code>getstatic Pricing.FREE_SHIPPING_FROM_EUROS</code>. O javac copiou o <code>50</code> para dentro do
+<code>Main.class</code> e até juntou o texto. Fê-lo porque o field é uma <strong>constant variable</strong> (variável constante): "a <code>final</code> variable of primitive type
+or type <code>String</code> that is initialized with a constant expression" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.12.4">JLS
+§4.12.4</a>). O <code>VAT_RATE</code> é <code>final</code>, mas é um <code>BigDecimal</code>, que não é um tipo primitivo nem <code>String</code>. Por isso continua a ser lido em
+runtime, com <code>getstatic</code>.
+</p>
+<p>
+Está explicado o 50: o <code>Main.class</code> antigo nunca chega a perguntar ao <code>Pricing</code>. O valor ficou lá dentro no dia em que o compilaste. Pela regra da Lição 15
+("quem escolheu?"), quem escolheu o 50 foi o javac. Na prática: <strong>uma constante pública de uma biblioteca é para valores que nunca mudam</strong> (o número de meses
+de um ano), não para regras de negócio. Uma regra de negócio vem da configuração, que é o tema da Parte 2 do exercício.
+</p>
+
+<h2>Quando é que a JVM carrega e inicializa?</h2>
+<p>
+Só quando precisa. A JLS lista os 4 gatilhos da initialization: "A class or interface T will be initialized immediately before the first occurrence of any one of the following"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.4.1">JLS §12.4.1</a>):
+</p>
+<ol>
+  <li>"an instance of T is created" (um <code>new</code>);</li>
+  <li>"a static method declared by T is invoked";</li>
+  <li>"a static field declared by T is assigned";</li>
+  <li>"a static field declared by T is used and the field is not a constant variable".</li>
+</ol>
+<p>Repara no "not a constant variable" do 4.º: ler o <code>FREE_SHIPPING_FROM_EUROS</code> não é um gatilho. Podes ver a JVM a carregar classes com a opção
+<code>-Xlog:class+load</code>, que mostra cada class no momento em que é carregada (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html">manual do
+java</a>). O <code>Pricing</code> só aparece <strong>depois</strong> de o <code>free from 50</code> estar impresso:</p>
+<pre class="wide"><code>&gt; java -Xlog:class+load -cp out Main
+... (mais de 400 classes do JDK, antes da tua) ...
+[0.026s][info][class,load] Main source: file:/.../out/
+start
+free from 50
+[0.027s][info][class,load] Pricing source: file:/.../out/
+Pricing initialized
+vat 0.23
+12.3000</code></pre>
+
+<h3>Ao vivo: o <code>main</code> passo a passo</h3>
+<p>O painel de baixo mostra as classes que a JVM já conhece e o estado de cada uma. Antes de cada clique, prevê: este passo carrega alguma class?</p>
+<div class="stack-sim code-wide" data-heap-title="Classes que a JVM já conhece (as nossas)">
+<pre><code class="language-java">public static void main(String[] args) {
+    System.out.println("start");
+    System.out.println("free from " + Pricing.FREE_SHIPPING_FROM_EUROS);
+    System.out.println("vat " + Pricing.VAT_RATE);
+    System.out.println(Pricing.withVat(new BigDecimal("10.00")));
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 1, "say": "Para correr o <code>main</code>, a JVM carregou, ligou e inicializou o <code>Main</code>: \"invokes a main method\" depois de \"links the initial class or interface, initializes it\" (JVMS §5.2). O <code>Pricing</code> ainda não existe para a JVM.",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] } ] },
+  { "line": 2, "say": "Só usa classes do JDK, já carregadas. Nada de novo.", "out": "start",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] } ] },
+  { "line": 3, "say": "Lê o <code>Pricing.FREE_SHIPPING_FROM_EUROS</code>… ou não? É uma constant variable: no bytecode só há <code>ldc \"free from 50\"</code>. O <code>Pricing</code> continua por carregar.", "out": "free from 50",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] } ] },
+  { "line": 4, "say": "<code>getstatic Pricing.VAT_RATE</code>: é um field static e não é constant variable (gatilho 4). Primeiro, loading: a JVM procura o <code>Pricing.class</code> e lê-o.",
+    "stack": [ { "name": "main", "at": 4 } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] },
+              { "id": "Pricing", "type": "", "fields": [["estado", "loaded"], ["VAT_RATE", "—"]], "mark": [0] } ] },
+  { "line": 4, "say": "Linking: verifica o bytecode e prepara os fields static com o valor por omissão. O <code>VAT_RATE</code> existe, mas vale <code>null</code>.",
+    "stack": [ { "name": "main", "at": 4 } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] },
+              { "id": "Pricing", "type": "", "fields": [["estado", "linked"], ["VAT_RATE", "null"]], "mark": [0, 1] } ] },
+  { "line": 4, "say": "Initialization: corre o <code>&lt;clinit&gt;</code>, que é um method, por isso aparece um frame. Atribui o <code>VAT_RATE</code> e corre o bloco <code>static</code>, por ordem.", "out": "Pricing initialized",
+    "stack": [ { "name": "main", "at": 4 }, { "name": "Pricing.&lt;clinit&gt;" } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] },
+              { "id": "Pricing", "type": "", "fields": [["estado", "initializing"], ["VAT_RATE", "0.23"]], "mark": [0, 1] } ] },
+  { "line": 4, "say": "O <code>&lt;clinit&gt;</code> acabou e o seu frame sai da stack. Só agora o <code>getstatic</code> lê o valor.", "out": "vat 0.23",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] },
+              { "id": "Pricing", "type": "", "fields": [["estado", "initialized"], ["VAT_RATE", "0.23"]], "mark": [0] } ] },
+  { "line": 5, "say": "<code>invokestatic Pricing.withVat</code> é o gatilho 2, mas o <code>Pricing</code> já está inicializado. Não volta a correr nada: o <code>&lt;clinit&gt;</code> corre uma só vez por execução.", "out": "12.3000",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "Main", "type": "", "fields": [["estado", "initialized"]] },
+              { "id": "Pricing", "type": "", "fields": [["estado", "initialized"], ["VAT_RATE", "0.23"]] } ] }
+]
+</script>
+</div>
+
+<p>Duas regras a mais, que caem em entrevistas (JLS §12.4.1):</p>
+<ul>
+  <li>"When a class is initialized, its superclasses are initialized" primeiro. <code>new CardPayment()</code> inicializa o <code>Payment</code> e só depois o
+  <code>CardPayment</code>.</li>
+  <li>"A reference to a static field causes initialization of only the class or interface that actually declares it, even though it might be referred to through the name of a
+  subclass". <code>CardPayment.CURRENCY</code>, se o field estiver declarado no <code>Payment</code>, só inicializa o <code>Payment</code>.</li>
+</ul>
+
+<h2>Quem carrega: os class loaders</h2>
+<p>O loading é feito por um <strong>class loader</strong> (carregador de classes). Há três, encadeados
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ClassLoader.html">documentação do <code>ClassLoader</code></a>):</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  A["Application (system)<br/>as tuas classes, o classpath"] -->|"pergunta primeiro ao pai"| P["Platform<br/>java.sql, ..."]
+  P -->|"pergunta primeiro ao pai"| B["Bootstrap<br/>java.lang, java.util, ..."]
+  classDef l fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class A,P,B l
+</pre>
+<figcaption>"a ClassLoader instance will usually delegate the search for the class or resource to its parent class loader before attempting to find the class or resource
+itself". Chama-se <strong>delegation model</strong> (modelo de delegação). É por isso que não consegues substituir o <code>java.lang.String</code> com um ficheiro teu.</figcaption>
+</figure>
+<pre class="out wide"><code>String.class.getClassLoader()               → null
+java.sql.Connection.class.getClassLoader()  → ...$PlatformClassLoader@2a139a55
+Main.class.getClassLoader()                 → ...$AppClassLoader@105be200</code></pre>
+<p>O <code>null</code> não é um erro: o bootstrap class loader é "the virtual machine's built-in class loader, typically represented as <code>null</code>".</p>
+<p>Para já, basta saber que existem e que delegam no pai. Na fase 9 vais ver que o Spring Boot empacota a aplicação num JAR com as dependências lá dentro, e isso tem
+consequências para o loading.</p>
+
+<h2 id="tres-erros">Três erros, três fases</h2>
+<table>
+  <thead><tr><th>Erro</th><th>Fase</th><th>Quando aparece</th></tr></thead>
+  <tbody>
+    <tr><td><code>ClassNotFoundException</code> (exception, checked)</td><td>loading, pedido por ti</td><td>Pedes uma class <strong>pelo nome, num texto</strong> (<code>Class.forName("...")</code>), e ela não existe. "Thrown when an application tries to load in a class through its string name" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ClassNotFoundException.html">javadoc</a>). Típico: o nome do driver da base de dados mal escrito na configuração (fase 7).</td></tr>
+    <tr><td><code>NoClassDefFoundError</code></td><td>loading, pedido pela JVM</td><td>O teu código foi compilado com a class, mas em runtime ela desapareceu: "The searched-for class definition existed when the currently executing class was compiled, but the definition can no longer be found" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/NoClassDefFoundError.html">javadoc</a>). Viste-o na Lição 16. Típico: falta um JAR no servidor.</td></tr>
+    <tr><td><code>ExceptionInInitializerError</code></td><td>initialization</td><td>"an exception occurred during evaluation of a static initializer or the initializer for a static variable" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/ExceptionInInitializerError.html">javadoc</a>). A causa verdadeira vem no <code>Caused by</code>.</td></tr>
+  </tbody>
+</table>
+<p>A armadilha está na 2.ª vez. Um <code>ShopConfig</code> que lê o limite de linhas do carrinho numa propriedade com o valor <code>twenty</code>, usado duas vezes:</p>
+<pre class="out"><code>1: java.lang.ExceptionInInitializerError
+   cause: java.lang.NumberFormatException: For input string: "twenty"
+2: java.lang.NoClassDefFoundError: Could not initialize class ShopConfig</code></pre>
+<p>
+Depois de um <code>&lt;clinit&gt;</code> falhar, a class fica marcada como errada (JVMS §5.5) e todas as utilizações seguintes dão <code>NoClassDefFoundError: Could not
+initialize class</code>, mesmo com o <code>.class</code> no sítio certo. Num servidor, o 1.º erro saiu num pedido de há horas e os logs estão cheios do 2.º. Regra:
+<strong>quando vês "Could not initialize class", não procures o ficheiro: procura o primeiro <code>ExceptionInInitializerError</code> nos logs.</strong>
+</p>
+
+<h2>Que erro é?</h2>
+<div class="sort-drop" data-prompt="Arrasta cada situação para o erro que ela dá. Pensa em que fase da vida da class acontece, e se a class foi pedida por um texto ou pelo código compilado.">
+  <div class="sd-bucket" data-key="cnfe"><code>ClassNotFoundException</code></div>
+  <div class="sd-bucket" data-key="ncdfe"><code>NoClassDefFoundError</code></div>
+  <div class="sd-bucket" data-key="eiie"><code>ExceptionInInitializerError</code></div>
+  <div class="sd-item" data-key="cnfe" data-why="O nome vem num texto, pedido por Class.forName. Não há nenhum Driverr no classpath.">A configuração diz <code>Class.forName("org.postgresql.Driverr")</code></div>
+  <div class="sd-item" data-key="ncdfe" data-why="O código foi compilado com o InvoicePdf, mas o JAR que o tem não foi copiado para o servidor. A JVM pede-o ao correr o new.">O deploy esqueceu-se do JAR da biblioteca de PDF; o 1.º <code>new InvoicePdf()</code> corre</div>
+  <div class="sd-item" data-key="eiie" data-why="A exception acontece dentro da inicialização de um field static. É o 1.º uso que corre o <clinit>.">Um <code>static final</code> faz <code>Integer.parseInt</code> de uma propriedade com <code>"twenty"</code>: 1.º uso</div>
+  <div class="sd-item" data-key="ncdfe" data-why="A inicialização já falhou antes. A class ficou marcada como errada, e cada uso seguinte dá NoClassDefFoundError: Could not initialize class.">O mesmo <code>ShopConfig</code>, no pedido seguinte da Rita</div>
+  <div class="sd-item" data-key="eiie" data-why="Um bloco static que lança uma exception: falha a initialization.">Um bloco <code>static { }</code> abre o ficheiro das taxas de IVA e o ficheiro não existe</div>
+  <div class="sd-item" data-key="ncdfe" data-why="Foi compilado com a class e o .class foi apagado: é o caso da Lição 16. Não há texto nenhum com o nome.">Apagas o <code>Pricing.class</code> da pasta <code>out</code> e corres o <code>Main</code></div>
+  <div class="sd-item" data-key="cnfe" data-why="O nome da class está num texto que vem de fora. Se não existir, é a exception do pedido por nome.">O plugin de pagamentos é escolhido pelo nome guardado na base de dados, e o nome não existe</div>
+</div>
+
+<h2>No caderno: que ordem?</h2>
+<pre><code class="language-java">class Payment {
+    static String CURRENCY = "EUR";
+    static { System.out.println("Payment init"); }
+}
+class CardPayment extends Payment {
+    static { System.out.println("CardPayment init"); }
+}
+
+// main
+System.out.println(CardPayment.CURRENCY);
+System.out.println("--");
+new CardPayment();
+new CardPayment();
+System.out.println("done");</code></pre>
+<p>Escreve a saída exata, linha a linha, e ao lado de cada linha o gatilho da JLS que a causou (ou "nenhum").</p>
+<details>
+<summary>Solução (depois de escreveres)</summary>
+<pre class="out"><code>Payment init
+EUR
+--
+CardPayment init
+done</code></pre>
+<p>(verificado no JDK 25) <code>CardPayment.CURRENCY</code> é um field static <em>declarado</em> no <code>Payment</code>, e não é constant variable (não é <code>final</code>): só
+o <code>Payment</code> é inicializado (gatilho 4). O <code>CardPayment</code> continua por inicializar. O 1.º <code>new CardPayment()</code> é o gatilho 1: o
+<code>Payment</code> já está inicializado, por isso só corre o <code>CardPayment init</code>. O 2.º <code>new</code> não imprime nada: cada <code>&lt;clinit&gt;</code> corre
+uma só vez. Se o <code>CURRENCY</code> fosse <code>static final String CURRENCY = "EUR"</code>, seria uma constant variable, e a 1.ª linha da saída seria <code>EUR</code>, sem
+<code>Payment init</code>.</p>
+</details>
+
+<h2>Exercício</h2>
+<p>Pasta <code>exercicios\0021\</code>. Movi a <code>0020</code> para <code>exercicios-passados\</code>. Marca <code>0021\main</code> como <em>Sources Root</em> e
+<code>0021\test</code> como <em>Test Sources Root</em>. A pasta <code>lab</code> não se marca: corre-se no terminal.</p>
+
+<h3>Parte 1: laboratório (no terminal, ~8 min)</h3>
+<ul class="checklist" data-key="0021-lab">
+  <li><label><input type="checkbox"><span><code>cd exercicios\0021\lab</code>, <code>javac -d out *.java</code> e <code>java -cp out Main</code>.</span></label></li>
+  <li><label><input type="checkbox"><span><code>java "-Xlog:class+load" -cp out Main | Select-String -CaseSensitive "Main|Pricing|start|free|vat"</code> (PowerShell; as aspas são precisas por causa do <code>+</code>). Confirma que o <code>Pricing</code> só é carregado depois do <code>free from 50</code>.</span></label></li>
+  <li><label><input type="checkbox"><span><code>javap -c -cp out Main</code>: encontra a linha com <code>free from 50</code> e a linha com <code>getstatic</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Muda o <code>50</code> para <code>40</code> no <code>Pricing.java</code>, recompila <strong>só</strong> esse ficheiro (<code>javac -d out -cp out Pricing.java</code>) e corre o <code>Main</code>. Vês <code>free from 50</code>.</span></label></li>
+</ul>
+<p><strong>Desafio:</strong> muda só o <code>Pricing.java</code> (o <code>Main.java</code> fica como está, sem recompilar) para que, ao repetires o último passo, o <code>Main</code> antigo
+imprima <code>free from 40</code>. O field continua a chamar-se <code>FREE_SHIPPING_FROM_EUROS</code>, continua <code>static final</code> e continua a ser um <code>int</code>.
+Depois, compila tudo de novo uma vez, volta a fazer só a recompilação do <code>Pricing</code> com outro valor e confirma que o <code>Main</code> acompanha. Diz-me o que mudaste e,
+no <code>javap -c</code> do <code>Main</code> novo, que instrução aparece agora no lugar do <code>ldc "free from 50"</code>.</p>
+
+<h3>Parte 2: configuração que falha com uma mensagem clara (<code>ShopConfig</code>)</h3>
+<p>
+O <code>ShopConfig</code> lê o limite de linhas do carrinho da propriedade <code>shop.maxLines</code> (passada com <code>-Dshop.maxLines=30</code>). Corre os testes do
+<code>ShopConfigTest</code>: <strong>os 6 estão vermelhos, até o do <code>"30"</code></strong>, que o código atual já sabe ler. Antes de mexeres em código, lê a mensagem do
+primeiro teste que falhou e a de um dos outros, e explica-me porquê (é a secção "Três erros, três fases").
+</p>
+<p>Depois corrige o <code>parseMaxLines(String raw)</code>, que devolve um <code>int</code>:</p>
+<ul>
+  <li><code>null</code>, ou só espaços (incluindo <code>""</code> e <code>"\t"</code>) → <code>20</code>, o valor por omissão.</li>
+  <li>Um inteiro maior ou igual a 1, com ou sem espaços à volta → esse número. <code>"30"</code> e <code>" 30 "</code> → <code>30</code>; <code>"1"</code> → <code>1</code>.</li>
+  <li>Qualquer outra coisa → <code>IllegalStateException</code> com a mensagem <code>Invalid shop.maxLines: X</code>, onde <code>X</code> é o valor sem os espaços à volta.
+  Casos que vou verificar: <code>"twenty"</code> e <code>" twenty "</code> → <code>Invalid shop.maxLines: twenty</code>; <code>" 0 "</code> → <code>Invalid shop.maxLines: 0</code>;
+  <code>"-5"</code> → <code>Invalid shop.maxLines: -5</code>; <code>"2.5"</code> → <code>Invalid shop.maxLines: 2.5</code>; <code>"99999999999"</code> (não cabe num
+  <code>int</code>) → <code>Invalid shop.maxLines: 99999999999</code>.</li>
+  <li>O field <code>MAX_CART_LINES</code> e o <code>Main</code> ficam como estão.</li>
+</ul>
+<p>No fim, os 6 testes verdes e:</p>
+<pre class="out"><code>&gt; java -cp out Main
+shop started
+max cart lines: 20</code></pre>
+<p>E com <code>java "-Dshop.maxLines=twenty" -cp out Main</code>: <code>shop started</code>, depois um <code>ExceptionInInitializerError</code> com
+<code>Caused by: java.lang.IllegalStateException: Invalid shop.maxLines: twenty</code>. Continua a rebentar, mas agora a causa diz exatamente o que está errado e onde.</p>
+
+<h2>Quiz final</h2>
+<div class="quiz" data-correct="2" data-why="É uma constant variable (final, int, constante). O javac copia o valor para o código de quem a usa, e a leitura não é um gatilho de initialization (JLS §12.4.1: 'and the field is not a constant variable').">
+  <p class="q">1. <code>static final int MAX_LINES = 20;</code> no <code>Cart</code>. O <code>Main</code> só faz <code>println(Cart.MAX_LINES)</code>. O <code>Cart</code> é inicializado?</p>
+  <div class="opts">
+    <button>Sim, porque lê um field static do Cart</button>
+    <button>Sim, mas só a parte static final da class</button>
+    <button>Não, porque o 20 foi copiado pelo javac</button>
+    <button>Não, porque os fields final nunca inicializam</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Depois de o <clinit> falhar, a class fica num estado de erro. Cada uso seguinte dá NoClassDefFoundError: Could not initialize class ShopConfig (verificado no JDK 25). A causa real está no 1.º erro.">
+  <p class="q">2. O 1.º uso do <code>ShopConfig</code> deu <code>ExceptionInInitializerError</code>. O que dá o 2.º uso, na mesma execução?</p>
+  <div class="opts">
+    <button>NoClassDefFoundError: Could not initialize class</button>
+    <button>O mesmo ExceptionInInitializerError, com a causa</button>
+    <button>Corre bem, porque a JVM volta a tentar inicializar</button>
+    <button>ClassNotFoundException, porque a class foi removida</button>
+  </div>
+</div>
+<div class="quiz" data-correct="3" data-why="O nome vem num texto, pedido com Class.forName. A JVM não encontra a class: ClassNotFoundException. O NoClassDefFoundError é para classes que o código compilado referia diretamente.">
+  <p class="q">3. A configuração tem <code>Class.forName("org.postgresql.Driverr")</code>, com um <code>r</code> a mais. O que sai?</p>
+  <div class="opts">
+    <button>NoClassDefFoundError, porque a class não está no classpath</button>
+    <button>Um erro de compilação: o javac não encontra a class</button>
+    <button>ExceptionInInitializerError, porque o driver não arranca</button>
+    <button>ClassNotFoundException, porque o nome foi pedido num texto</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="O String vem do bootstrap class loader, o embutido na JVM, que é 'typically represented as null' (javadoc do ClassLoader). Verificado no JDK 25.">
+  <p class="q">4. O que imprime <code>System.out.println(String.class.getClassLoader())</code>?</p>
+  <div class="opts">
+    <button>O AppClassLoader, que carrega todas as classes</button>
+    <button>null, porque o String vem do bootstrap class loader</button>
+    <button>O PlatformClassLoader, que carrega o java.lang</button>
+    <button>Lança NullPointerException, porque o String é final</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="As superclasses são inicializadas primeiro (JLS §12.4.1). Ao chegar ao CardPayment, o Payment já está pronto. Cada <clinit> corre uma vez.">
+  <p class="q">5. Nada foi inicializado ainda e corre <code>new CardPayment()</code> (<code>CardPayment extends Payment</code>, ambos com bloco <code>static</code>). Por que ordem correm?</p>
+  <div class="opts">
+    <button>Só o do CardPayment: o Payment não é chamado</button>
+    <button>Primeiro o do CardPayment, depois o do Payment</button>
+    <button>Primeiro o do Payment, depois o do CardPayment</button>
+    <button>Os dois ao mesmo tempo, em duas threads separadas</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O 2.º passo é o linking, que inclui verificar o bytecode e preparar os fields static com os valores por omissão. Os valores verdadeiros só chegam no 3.º passo, a initialization (JVMS cap. 5).">
+  <p class="q">6. Em que passo o <code>VAT_RATE</code> do <code>Pricing</code> existe, mas ainda vale <code>null</code>?</p>
+  <div class="opts">
+    <button>Depois do linking e antes da initialization</button>
+    <button>Durante o javac, antes de existir o .class</button>
+    <button>Depois da initialization, até ao 1.º uso</button>
+    <button>Durante o loading, antes de o ficheiro ser lido</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (2 frases): o <code>ShopConfig</code> é lido de forma <em>lazy</em> (só no 1.º uso). Na sexta à noite, alguém escreve <code>twenty</code> na
+configuração de produção e faz deploy. Quem é o primeiro a dar conta: a equipa, no deploy, ou a Rita, no checkout? E o que mudarias para que fosse o outro?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html">JLS, capítulo 12: Execution</a>, secções 12.1 (o arranque, com um exemplo do
+  <code>main</code> a carregar classes) e 12.4 (initialization, com os gatilhos e exemplos de ordem) (~20 min). É a especificação da linguagem, mas estas secções leem-se bem.
+  Para ir mais fundo: <a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-5.html">JVMS, capítulo 5</a> (loading, linking, initializing, do lado da JVM).
+  Resumo para consulta: <a href="../reference/java-basico.html#class-loading">Referência: Java básico → class loading</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) o que não ficou claro: o <code>&lt;clinit&gt;</code>, as constant variables, os class loaders ou um erro que te apareça no
+  terminal (cola-o no chat). Quando acabares, diz-me o resultado do aquecimento, do quiz e da classificação, a tua explicação dos 6 testes vermelhos, o que mudaste no desafio e a
+  resposta à pergunta de Produto. Se a lição te pareceu longa ou pouco útil, diz-me também: as duas anteriores ficaram sem exercício e prefiro ajustar o formato a adivinhar.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0020-short-circuit-e-loops.html">← Lição 20: short-circuit e ciclos</a>
+    <a href="../reference/java-basico.html#class-loading">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

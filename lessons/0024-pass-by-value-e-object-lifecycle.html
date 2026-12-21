@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 24 · Pass-by-value e object lifecycle</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 24 · ~30 min · Fase 3: Memória e JVM</p>
+  <h1>Pass-by-value e object lifecycle</h1>
+  <p class="subtitle">No fim, olhas para um method que recebe um object e dizes, sem correr, se quem o chamou vai ver a mudança. Também sabes dizer, numa linha de
+  código, que objects ainda são alcançáveis e quais já ninguém consegue usar. Corriges 3 bugs de um checkout que vêm todos da mesma regra, e escreves a fusão do
+  carrinho de convidada da Rita com o da conta dela.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>"Esvaziei o carrinho e ele continua cheio."</strong> Um method que faz <code>cart = new Cart()</code> não esvazia o carrinho de ninguém. Compila, não
+    dá erro e não faz nada.</li>
+    <li><strong>"Calculei o IVA para mostrar e os preços da base de dados mudaram."</strong> Um method que mexe no array (ou na lista) que recebeu muda os dados de quem
+    o chamou.</li>
+    <li><strong>Em entrevista:</strong> "o Java é pass-by-reference?" É uma das perguntas júnior mais comuns, e a resposta curta ("os objects passam por referência")
+    está errada.</li>
+    <li><strong>Memória:</strong> "quando é que este object é apagado?" A resposta não é "quando o method acaba". É a base da próxima lição, sobre o garbage
+    collector.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O equals do BigDecimal compara o valor e a scale: 5.50 tem scale 2, 5.5 tem scale 1, por isso dá false. Para comparar só o valor usa compareTo(...) == 0. Lições 9 e 10.">
+  <p class="q">1. O que dá <code>new BigDecimal("5.50").equals(new BigDecimal("5.5"))</code>?</p>
+  <div class="opts">
+    <button>false, porque a scale é diferente</button>
+    <button>true, porque o valor é igual</button>
+    <button>Não compila, porque equals pede Object</button>
+    <button>Lança ArithmeticException por causa da scale</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O argumento (PAID) é válido; o que impede a operação é o estado do object, que já está CANCELLED. Isso é IllegalStateException. IllegalArgumentException é para quando o problema está no argumento. Lição 12.">
+  <p class="q">2. Uma encomenda <code>CANCELLED</code> recebe <code>moveTo(OrderStatus.PAID)</code>. Que exception deve lançar?</p>
+  <div class="opts">
+    <button>IllegalStateException: o estado do object impede</button>
+    <button>IllegalArgumentException: o argumento PAID é inválido</button>
+    <button>NullPointerException: uma encomenda cancelada é null</button>
+    <button>Nenhuma: o switch ignora as transições impossíveis</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Overflow silencioso: o int dá a volta para o valor mais negativo, sem exception. Integer.MAX_VALUE + 1 = -2147483648. Para dar erro, usa Math.addExact. Lição 8.">
+  <p class="q">3. Quanto vale <code>Integer.MAX_VALUE + 1</code>?</p>
+  <div class="opts">
+    <button>-2147483648, sem exception nenhuma</button>
+    <button>2147483648, porque passa a long</button>
+    <button>ArithmeticException por causa do overflow</button>
+    <button>Integer.MAX_VALUE, porque fica no limite</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O restore --staged tira o ficheiro da staging area (volta a estar como no último commit, para o próximo commit) mas não toca no ficheiro: a tua mudança continua lá, por fazer add. Lição 19.">
+  <p class="q">4. Fizeste <code>git add Cart.java</code> e depois <code>git restore --staged Cart.java</code>. O que acontece à tua mudança?</p>
+  <div class="opts">
+    <button>Sai da staging area, continua no ficheiro</button>
+    <button>Desaparece do ficheiro e da staging area</button>
+    <button>Fica commitada no último commit que fizeste</button>
+    <button>Nada: o restore só funciona sem add</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="regra">1. Uma regra só: a chamada copia o valor</h2>
+<p>
+Já a viste na <a href="0023-reforco-passar-informacao-pela-recursao.html">Lição 23</a>: o <code>steps + 1</code> dava um valor ao frame novo, e o
+<code>steps</code> do frame de baixo continuava igual. Isto não é uma regra da recursão. É a regra de <strong>todas</strong> as chamadas em Java, e chama-se
+<strong>pass-by-value</strong> (passagem por valor): quando chamas um method, os valores dos argumentos são <strong>copiados</strong> para variáveis novas, os
+parâmetros, que vivem no frame novo (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.1">JLS §8.4.1</a>). O method mexe na cópia.
+</p>
+<pre><code class="language-java">static void addBonus(int points) {
+    points = points + 10;          // changes the copy in this frame
+}
+
+void main() {
+    int points = 5;
+    addBonus(points);
+    System.out.println(points);    // 5
+}</code></pre>
+<p>
+Até aqui, nada de novo. A pergunta interessante é o que é copiado quando o argumento é um object.
+</p>
+
+<h2 id="references">2. Quando o valor é uma reference</h2>
+<p>
+Uma variável do tipo <code>Cart</code> não guarda o carrinho. Guarda uma <strong>reference</strong> (referência): o "endereço" de um object que vive no heap. A
+especificação chama-lhes isso mesmo, "pointers to these objects" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.3.1">JLS §4.3.1</a>).
+Viste-o na <a href="0010-giftcard-class-e-encapsulation.html">Lição 10</a>, quando <code>joao = card</code> deu duas variáveis para um só cartão.
+</p>
+<p>
+Numa chamada acontece exatamente o mesmo: é copiada a <strong>reference</strong>, não o object. Ficas com duas variáveis, em dois frames, a apontar para o mesmo
+carrinho:
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  M["main · cart"] --> C["Cart #1<br/>items = 1"]
+  E["emptyCart · cart"] --> C
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class C focus
+</pre>
+<figcaption>Durante a chamada <code>emptyCart(cart)</code>: duas variáveis <code>cart</code>, uma em cada frame, com a mesma reference. Há um só carrinho.</figcaption>
+</figure>
+
+<p>Daqui saem as duas únicas coisas que um method pode fazer com o parâmetro, com resultados opostos:</p>
+<table>
+  <thead><tr><th>Dentro do method</th><th>Exemplo</th><th>Quem chamou vê?</th><th>Porquê</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Mudar o object</strong> através da reference</td><td><code>cart.clear()</code>, <code>prices[0] = ...</code></td><td><strong>Sim</strong></td>
+      <td>as duas references levam ao mesmo object</td></tr>
+    <tr><td><strong>Reatribuir o parâmetro</strong></td><td><code>cart = new Cart()</code>, <code>prices = new BigDecimal[3]</code></td><td><strong>Não</strong></td>
+      <td>muda a cópia da reference; a de quem chamou continua a apontar para o object antigo</td></tr>
+  </tbody>
+</table>
+<p>
+É por isto que a resposta certa em entrevista é: <strong>o Java é sempre pass-by-value; quando o argumento é um object, o valor copiado é a reference.</strong> O
+tutorial da Oracle diz o mesmo: "Reference data type parameters, such as objects, are also passed into methods <em>by value</em>"
+(<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/arguments.html">Oracle, "Passing Information to a Method"</a>). Se fosse pass-by-reference, o
+<code>cart = new Cart()</code> mudava a variável de quem chamou, e não muda.
+</p>
+
+<h3>Ao vivo: o <code>emptyCart</code> que não esvazia</h3>
+<p>Antes de cada clique, prevê para onde aponta cada <code>cart</code>.</p>
+<div class="stack-sim">
+<pre><code class="language-java">void main() {
+    Cart cart = new Cart();
+    cart.addItem(new BigDecimal("10.00"));
+    emptyCart(cart);
+    System.out.println(cart);
+}
+
+static void emptyCart(Cart cart) {
+    cart = new Cart();
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "O <code>new</code> cria o carrinho #1 no heap. A variável <code>cart</code> do <code>main</code> guarda a reference para ele.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "mark": [0, 1] } ] },
+  { "line": 3, "say": "O <code>addItem</code> muda o object #1. (O <code>total</code> é outro object, um BigDecimal; para simplificar, mostro só o valor.) Prevê: o que recebe o frame do <code>emptyCart</code>?",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "Cart", "fields": [["items", "1"], ["total", "10.00"]], "mark": [0, 1] } ] },
+  { "line": 9, "say": "Frame novo. O parâmetro <code>cart</code> recebeu uma <strong>cópia da reference</strong>: também aponta para o #1. Nenhum carrinho foi copiado. Prevê: o que muda com a linha 9?",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"]], "at": 4 }, { "name": "emptyCart", "vars": [["cart", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "Cart", "fields": [["items", "1"], ["total", "10.00"]] } ] },
+  { "line": 10, "say": "O <code>new</code> criou o carrinho #2, e a reference dele foi para o <code>cart</code> <strong>deste frame</strong>. O <code>cart</code> do <code>main</code> não mudou: continua no #1, com 1 item.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"]], "at": 4 }, { "name": "emptyCart", "vars": [["cart", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "Cart", "fields": [["items", "1"], ["total", "10.00"]] }, { "id": "#2", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "mark": [0, 1] } ] },
+  { "line": 5, "say": "O frame do <code>emptyCart</code> saiu, e com ele a única reference para o #2. O #2 ficou <strong>unreachable</strong> (inalcançável): ninguém o pode voltar a usar. Já vais ver o que isso quer dizer.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "Cart", "fields": [["items", "1"], ["total", "10.00"]] }, { "id": "#2", "type": "Cart", "note": "já ninguém aponta para mim", "gone": true } ] },
+  { "line": 6, "say": "Imprime o #1, intacto. O bug compila, não lança nada e não faz nada.",
+    "out": "1 item, 10.00",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "Cart", "fields": [["items", "1"], ["total", "10.00"]] } ] }
+]
+</script>
+</div>
+
+<p>
+Duas defesas. A primeira é a correção: para mudar o carrinho de quem chamou, <strong>muda o object</strong> através da reference que recebeste, com um method dele
+(o <code>Cart</code> tem um). A segunda impede o bug de compilar: um parâmetro <code>final</code> (<a href="0011-static-final-e-money.html">Lição 11</a>) não pode ser
+reatribuído. Com <code>emptyCart(final Cart cart)</code>, o JDK 25 recusa a linha 9:
+</p>
+<pre class="err"><code>error: final parameter cart may not be assigned
+        cart = new Cart();
+        ^</code></pre>
+
+<h2 id="immutable">3. Immutable: nem uma coisa nem outra</h2>
+<p>
+Um <code>BigDecimal</code> ou uma <code>String</code> também chegam ao method como uma cópia da reference. Só que são <strong>immutable</strong> (imutáveis): não têm
+nenhum method que mude o object. O <code>add</code> não muda o <code>total</code>: cria um BigDecimal <strong>novo</strong> e devolve-o
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/math/BigDecimal.html#add(java.math.BigDecimal)">Javadoc do <code>add</code></a>). Viste-o
+na <a href="0010-giftcard-class-e-encapsulation.html">Lição 10</a> com o <code>setScale</code>. Por isso:
+</p>
+<pre><code class="language-java">BigDecimal total = cart.total();
+total.add(SHIPPING);          // new BigDecimal, thrown away
+return total;                 // the old value
+
+total = total.add(SHIPPING);  // keeps the new one</code></pre>
+<p>
+Consequência para os parâmetros: um method que recebe um <code>BigDecimal</code> ou uma <code>String</code> <strong>não consegue</strong> mudar o valor de quem o
+chamou. Mudar o object não pode (é immutable) e reatribuir o parâmetro não chega lá (é uma cópia). Para dar um valor novo, o method tem de o <strong>devolver</strong>.
+É a regra "sobe como <code>return</code>" da Lição 23, agora em qualquer method.
+</p>
+
+<h2 id="lifecycle">4. Object lifecycle: até quando vive um object?</h2>
+<p>
+Um object nasce com o <code>new</code> (os 3 passos da <a href="0009-record-orderline-o-teu-primeiro-tipo.html">Lição 9</a>). Não tem um fim marcado no código: em
+Java não existe <code>delete</code>, nem um method que destrói o object. O que decide se ele ainda serve é se alguém lhe consegue chegar. A especificação diz que um
+object é <strong>reachable</strong> (alcançável) quando "can be accessed in any potential continuing computation from any live thread"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.6.1">JLS §12.6.1</a>). Na prática, quando há um caminho de references até ele a partir
+de:
+</p>
+<ul>
+  <li>uma variável local ou um parâmetro de um frame que ainda está na stack;</li>
+  <li>um field <code>static</code>, que vive enquanto a classe estiver carregada;</li>
+  <li>ou um object que já é alcançável por um destes (o <code>total</code> de um <code>Cart</code> alcançável também o é).</li>
+</ul>
+<p>
+Quando já não há nenhum caminho, o object é <strong>unreachable</strong>: nenhuma linha do programa o pode voltar a usar. A partir daí, o garbage collector pode
+recuperar a memória dele, mas <strong>quando</strong> o faz não está no teu código: é o tema da próxima lição.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+stateDiagram-v2
+  direction LR
+  [*] --> Reachable: new
+  Reachable --> Unreachable: a última reference desaparece
+  Unreachable --> [*]: o GC recupera a memória (Lição 25)
+</pre>
+<figcaption>O ciclo de vida de um object. "A última reference desaparece": o frame que a tinha terminou, a variável passou a apontar para outro object, ou recebeu <code>null</code>.</figcaption>
+</figure>
+
+<p>
+O erro comum é pensar que um object "morre quando o method acaba". O que acaba é o <strong>frame</strong>, com as variáveis dele. O object só fica unreachable se essas
+variáveis eram o único caminho até ele. No <code>emptyCart</code> eram, e o #2 ficou unreachable. Mas se o method devolver o object ou o guardar num field, ele
+continua vivo depois de o frame sair.
+</p>
+
+<h3>No caderno: quem ainda é alcançável?</h3>
+<p>Desenha a stack, o heap e as setas. Em cada ponto marcado, escreve que carrinhos (#1 a #4) são alcançáveis e, para cada um, por que caminho.</p>
+<pre><code class="language-java">static Cart lastSeen;
+
+static Cart newCart() {
+    Cart c = new Cart();          // #1
+    return c;
+}
+
+void main() {
+    Cart guest = newCart();
+    Cart rita = new Cart();       // #2
+    Cart temp = new Cart();       // #3
+    lastSeen = temp;
+    temp = null;                  // (a)
+    guest = null;                 // (b)
+    rita = new Cart();            // #4   (c)
+}</code></pre>
+<details>
+<summary>Solução (depois de desenhares)</summary>
+<ul>
+  <li><strong>Antes de (a), quando o <code>newCart</code> termina:</strong> o frame dele sai e leva o <code>c</code>, mas o #1 continua alcançável, porque a reference foi
+  devolvida e está no <code>guest</code>.</li>
+  <li><strong>(a)</strong> #1 (<code>guest</code>), #2 (<code>rita</code>) e #3. O <code>temp</code> já não aponta para o #3, mas o field static <code>lastSeen</code>
+  aponta.</li>
+  <li><strong>(b)</strong> #2 e #3. O #1 ficou unreachable: o <code>guest</code> era o único caminho.</li>
+  <li><strong>(c)</strong> #3 (<code>lastSeen</code>) e #4 (<code>rita</code>). O #2 ficou unreachable. O #3 vai viver até ao fim do programa, mesmo sem nenhuma
+  variável local: é assim que um field static segura objects que já ninguém usa (o memory leak da próxima lição).</li>
+</ul>
+</details>
+
+<h2>Quem chamou vê a mudança?</h2>
+<div class="sort-drop" data-prompt="Cada linha está dentro de um method e mexe num parâmetro. Quem chamou o method vê a mudança no object que passou?">
+  <div class="sd-bucket" data-key="yes">Sim, quem chamou vê</div>
+  <div class="sd-bucket" data-key="no">Não, fica só no method</div>
+  <div class="sd-item" data-key="yes" data-why="Muda o object através da reference. As duas references (a de quem chamou e a cópia) levam ao mesmo carrinho."><code>cart.clear();</code></div>
+  <div class="sd-item" data-key="no" data-why="Reatribui o parâmetro: a cópia da reference passa a apontar para um carrinho novo. A variável de quem chamou continua no antigo."><code>cart = new Cart();</code></div>
+  <div class="sd-item" data-key="yes" data-why="Muda uma posição do array, que é um object no heap. Quem chamou tem a reference para o mesmo array e vê o valor novo. Foi assim que o withVat estragou os preços."><code>prices[0] = BigDecimal.ZERO;</code></div>
+  <div class="sd-item" data-key="no" data-why="Reatribui o parâmetro para um array novo. O array de quem chamou não mudou."><code>prices = new BigDecimal[3];</code></div>
+  <div class="sd-item" data-key="no" data-why="O BigDecimal é immutable: o add cria um object novo, e a reatribuição só muda a cópia da reference. Para dar o valor novo a quem chamou, devolve-o."><code>total = total.add(SHIPPING);</code></div>
+  <div class="sd-item" data-key="no" data-why="Um int é copiado tal como está. O ++ muda a cópia do frame do method."><code>quantity++;</code></div>
+  <div class="sd-item" data-key="no" data-why="A String é immutable: o toUpperCase devolve uma String nova, e a reatribuição só muda a cópia."><code>code = code.toUpperCase();</code></div>
+  <div class="sd-item" data-key="yes" data-why="O redeem muda o saldo do object GiftCard (Lição 10). Quem chamou tem a reference para o mesmo cartão."><code>card.redeem(amount);</code></div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0024-setup">
+  <li><label><input type="checkbox"><span>Só quando acabares a Lição 23 (falta-te o Exercício C): move a pasta <code>exercicios\0023</code> para <code>exercicios-passados\</code>. Se o
+  Windows disser que a pasta está em uso, fecha antes o projeto no IntelliJ.</span></label></li>
+  <li><label><input type="checkbox"><span><code>exercicios\0024\main</code>: botão direito → <em>Mark Directory as</em> → <em>Sources Root</em>. <code>exercicios\0024\test</code>: →
+  <em>Test Sources Root</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 8 vermelhos e 4 verdes. O <code>Main</code> imprime 5 linhas, 3 delas erradas, e rebenta em
+  <code>TODO: Part D</code>.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>
+O <code>Checkout.java</code> tem 4 partes. As partes A, B e C têm, cada uma, <strong>um bug</strong>, e os 3 bugs vêm desta lição. Para cada um: corre os testes,
+diz <strong>antes</strong> de mexer no código o que é que a chamada copiou, corrige, e escreve-o no <code>exercicios\0024\RESPOSTAS.md</code>. A Parte D escreves
+tu. O <code>Cart.java</code> está certo: não o mudes.
+</p>
+
+<h3>Parte A: <code>emptyCart(Cart cart)</code></h3>
+<ul>
+  <li>Depois da chamada, o carrinho que foi passado tem <code>0</code> itens e total <code>0.00</code>. Uma variável que aponte para o mesmo carrinho vê-o vazio.</li>
+  <li>Um carrinho já vazio fica vazio. <code>cart</code> <code>null</code> → <code>IllegalArgumentException</code> com <code>Cart is required</code> (já está feito).</li>
+</ul>
+
+<h3>Parte B: <code>totalWithShipping(Cart cart)</code></h3>
+<ul>
+  <li>Devolve o total do carrinho mais <code>3.99</code> de portes, se o total for menor do que <code>50.00</code>. A partir de <code>50.00</code> (inclusive) os portes
+  são grátis e devolve o total tal como está: <code>25.00</code> → <code>28.99</code>; <code>49.99</code> → <code>53.98</code>; <code>50.00</code> → <code>50.00</code>;
+  <code>50.01</code> → <code>50.01</code>; carrinho vazio → <code>3.99</code>. O resultado tem sempre 2 casas decimais.</li>
+  <li>O carrinho não muda: continua com os mesmos itens e o mesmo total.</li>
+  <li><code>cart</code> <code>null</code> → <code>IllegalArgumentException</code> com <code>Cart is required</code>.</li>
+</ul>
+
+<h3>Parte C: <code>withVat(BigDecimal[] netPrices)</code></h3>
+<ul>
+  <li>Devolve um array <strong>novo</strong>, do mesmo tamanho, com cada preço multiplicado por <code>1.23</code> e arredondado a 2 casas com
+  <code>HALF_EVEN</code>: <code>[10.00, 1.50]</code> → <code>[12.30, 1.84]</code>; <code>[0.00, 2.50, 99.99]</code> → <code>[0.00, 3.08, 122.99]</code>;
+  <code>[0.50]</code> → <code>[0.62]</code>; <code>[]</code> → <code>[]</code>.</li>
+  <li>O array passado fica <strong>exatamente</strong> como estava, e mudar o array devolvido depois não muda o passado.</li>
+  <li><code>netPrices</code> <code>null</code> → <code>IllegalArgumentException</code> com <code>Prices are required</code>. Não testo arrays com posições
+  <code>null</code>.</li>
+</ul>
+
+<h3>Parte D: <code>mergeGuestCart(Cart guest, Cart account)</code></h3>
+<p>
+A Rita pôs 2 artigos no carrinho sem ter feito login (carrinho de convidada). Quando faz login, a loja junta esse carrinho ao da conta dela, que já tinha 1 artigo.
+</p>
+<ul>
+  <li>Depois da chamada, o carrinho <code>account</code> tem os seus itens mais os do <code>guest</code>, e o total dos dois somado: guest com 2 itens e
+  <code>20.00</code>, account com 1 item e <code>17.50</code> → account com <code>3</code> itens e <code>37.50</code>.</li>
+  <li>O carrinho <code>guest</code> fica vazio: <code>0</code> itens e <code>0.00</code>. Um dos dois vazio funciona normalmente.</li>
+  <li><code>guest</code> ou <code>account</code> <code>null</code> (ou os dois) → <code>IllegalArgumentException</code> com <code>Cart is required</code>, e nenhum dos
+  carrinhos muda.</li>
+  <li>O <strong>mesmo carrinho</strong> passado nos dois parâmetros → <code>IllegalArgumentException</code> com <code>Cannot merge a cart into itself</code>, e o
+  carrinho não muda. Dois carrinhos <strong>diferentes</strong> com o mesmo conteúdo juntam-se normalmente (2 itens e <code>20.00</code> + 2 itens e
+  <code>20.00</code> → 4 itens e <code>40.00</code>).</li>
+  <li>Sugestão: escreve primeiro a versão sem o caso "mesmo carrinho" e, antes de o tratares, responde no <code>RESPOSTAS.md</code> o que ela faria com
+  <code>mergeGuestCart(cart, cart)</code>.</li>
+</ul>
+
+<p>
+Casos que vou verificar, além dos do <code>CheckoutTest</code>: todos os valores escritos acima; o <code>emptyCart</code> visto por uma segunda variável; o carrinho da
+Parte B inalterado com <code>49.99</code>; o array da Parte C inalterado depois de mudares o devolvido; na Parte D, os nulls (incluindo os dois), o carrinho
+inalterado quando é recusado, e os dois carrinhos diferentes com o mesmo conteúdo.
+</p>
+
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Total with shipping: 28.99
+Cart: 2 items, 25.00
+After emptyCart: 0 items, 0.00
+Net: [10.00, 1.50]
+Gross: [12.30, 1.84]
+Rita: 3 items, 37.50
+Guest: 0 items, 0.00</code></pre>
+
+<h3>Guardar no Git</h3>
+<ul class="checklist" data-key="0024-git">
+  <li><label><input type="checkbox"><span><code>git add exercicios/0024</code>, <code>git diff --staged --stat</code> (só ficheiros da 0024, incluindo o <code>RESPOSTAS.md</code>) e
+  <code>git commit</code> com uma mensagem tua, em inglês e no imperativo.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Pass-by-value sempre. Com um object, o que é copiado é a reference: por isso o method consegue mudar o object (as duas references levam a ele), mas não consegue mudar a variável de quem chamou (reatribuir só muda a cópia).">
+  <p class="q">1. Numa entrevista perguntam: "o Java é pass-by-reference?" Qual é a melhor resposta?</p>
+  <div class="opts">
+    <button>Não: copia sempre o valor, que pode ser reference</button>
+    <button>Sim: os objects passam sempre por referência ao method</button>
+    <button>Depende: os primitives por valor e os objects por referência</button>
+    <button>Não: o Java copia o object inteiro para o method</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O reset reatribui a cópia da reference: o array de quem chamou fica igual (tamanho 1). O zero muda uma posição do array através da reference: quem chamou vê-o. BigDecimal.ZERO imprime 0.">
+  <p class="q">2. O que imprime?</p>
+<pre><code class="language-java">static void reset(BigDecimal[] prices) { prices = new BigDecimal[0]; }
+static void zero(BigDecimal[] prices)  { prices[0] = BigDecimal.ZERO; }
+
+BigDecimal[] p = { new BigDecimal("10.00") };
+reset(p);
+zero(p);
+System.out.println(p.length + " " + p[0]);</code></pre>
+  <div class="opts">
+    <button>1 0</button>
+    <button>1 10.00</button>
+    <button>0 0</button>
+    <button>0 10.00</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O fim do frame não decide nada sozinho. Um object fica unreachable quando já não há caminho de references até ele a partir de um frame vivo ou de um field static. Se o method o devolveu ou o guardou num field, continua vivo.">
+  <p class="q">3. Um method cria um <code>Cart</code> com <code>new</code>. Quando é que esse carrinho deixa de poder ser usado?</p>
+  <div class="opts">
+    <button>Quando nenhum caminho de references chega a ele</button>
+    <button>Logo que o method que o criou termine</button>
+    <button>Quando o garbage collector corre pela primeira vez</button>
+    <button>Só quando o programa inteiro chega ao fim</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A String é immutable e o parâmetro é uma cópia da reference: o toUpperCase cria uma String nova e a reatribuição só muda a cópia. Imprime rita. Para dar o valor novo a quem chamou, devolve-o.">
+  <p class="q">4. O que imprime?</p>
+<pre><code class="language-java">static void shout(String name) { name = name.toUpperCase(); }
+
+String name = "rita";
+shout(name);
+System.out.println(name);</code></pre>
+  <div class="opts">
+    <button>rita</button>
+    <button>RITA</button>
+    <button>null</button>
+    <button>Rita</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases): na conta, a Rita já tinha uma camisola tamanho M. Como convidada, pôs no carrinho a mesma camisola M. Depois do
+login, o carrinho deve ficar com 1 ou com 2 camisolas? O que decidias, e o que mostravas à Rita?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/javaOO/arguments.html">Oracle, "Passing Information to a Method or a Constructor"</a>: lê as duas últimas
+  secções, "Passing Primitive Data Type Arguments" e "Passing Reference Data Type Arguments". O exemplo do <code>moveCircle</code> é o teu <code>emptyCart</code> com
+  outro nome. Se quiseres a versão de quem responde a esta pergunta há 20 anos: <a href="https://jonskeet.uk/java/passing.html">Jon Skeet, "Parameter passing in
+  Java"</a>. Resumo para consulta: <a href="../reference/java-basico.html#pass-by-value">Referência: Java básico → pass-by-value e object lifecycle</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, do quiz e da classificação (quantos
+  cartões falhaste na <strong>1.ª</strong> verificação), o que deu o exercício de papel, e a resposta à pergunta de Produto. Deixa tudo em
+  <code>exercicios\0024\</code>, incluindo o <code>RESPOSTAS.md</code>: eu corro os testes e os casos escondidos.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0023-reforco-passar-informacao-pela-recursao.html">← Lição 23: reforço da recursão</a>
+    <a href="../reference/java-basico.html#pass-by-value">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

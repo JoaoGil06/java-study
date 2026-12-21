@@ -208,6 +208,8 @@ details[open] > summary { margin-bottom: .5rem; }
 .es-expr code { color: #f8f8f2; }
 .es-expr mark { background: rgba(189,147,249,.28); color: #fff; border-radius: 3px; padding: 0 .15rem; outline: 1px solid var(--accent-2); }
 .es-expr .s { color: #f1fa8c; } .es-expr .n { color: #bd93f9; } .es-expr .v { color: #ffb86c; }
+.es-expr .skip { color: #6272a4; text-decoration: line-through; } /* parte que não chega a ser avaliada (short-circuit) */
+.es-expr .boom { color: #ff5555; font-weight: 600; } /* parte que lança exception */
 .es-type { font-family: system-ui, sans-serif; font-size: .75rem; color: var(--muted); margin-top: .4rem; min-height: 1.1em; }
 .es-type code { color: #8be9fd; }
 .es-flash { animation: es-in .35s ease; }

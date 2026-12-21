@@ -20,6 +20,7 @@
  *   "at" num frame de baixo indica a linha onde ficou parado à espera.
  * - Push/pop são animados comparando o tamanho da stack com o passo anterior.
  * - Heap (opcional): se algum passo tiver "heap", aparece um painel Heap por baixo da stack.
+ *   O título do painel muda com data-heap-title="..." no div (ex.: "Classes carregadas", na Lição 21).
  *     "heap": [ { "id": "#1", "type": "BigDecimal[]", "cells": ["33.34", "null", "null"],
  *                 "mark": [0], "note": "texto curto opcional" } ]
  *   Para um object com fields, usa "fields" em vez de "cells" (cada célula mostra o nome do field):
@@ -58,7 +59,7 @@
     const useHeap = data.some(d => d.heap);
     let heap = null;
     if (useHeap) {
-      right.appendChild(el("div", "ss-title", "Heap · objetos"));
+      right.appendChild(el("div", "ss-title", root.dataset.heapTitle || "Heap · objetos"));
       heap = el("div", "ss-heap");
       right.appendChild(heap);
     }

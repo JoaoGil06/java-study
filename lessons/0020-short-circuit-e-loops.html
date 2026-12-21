@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 20 · &&, || e short-circuit; while, do-while, break e continue</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/expr-sim.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 20 · ~40 min · Ponte: ferramentas mínimas · 4 de 4</p>
+  <h1>&&, || e short-circuit; while, do-while, break e continue</h1>
+  <p class="subtitle">No fim, sabes porque é que <code>code != null &amp;&amp; !code.isBlank()</code> nunca rebenta e a ordem inversa rebenta, lês uma condição com
+  <code>&amp;&amp;</code> e <code>||</code> misturados sem te enganares nos portes, e escolhes o ciclo certo para importar um ficheiro (saltar linhas, parar no fim) e para
+  tentar outra vez um pagamento recusado. São as peças com que se escreve quase toda a validação e todo o processamento em lote de um backend.</p>
+</header>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="2" data-why="Documentação do gitignore: 'Files already tracked by Git are not affected'. A pasta exercicios/out entrou no teu commit c0590ee, por isso já é tracked. O .gitignore só impede que ficheiros untracked entrem; os que já estão continuam seguidos, e cada recompilação aparece como modified. Para deixar de os seguir há o git rm --cached (fase 6).">
+  <p class="q">1. O teu commit <code>c0590ee</code> levou a pasta <code>exercicios/out</code>, com os <code>.class</code>. Hoje crias um <code>.gitignore</code> com <code>out/</code> e recompilas. O que mostra o <code>git status</code>?</p>
+  <div class="opts">
+    <button>Nada: o .gitignore esconde a pasta out por inteiro</button>
+    <button>A pasta out como untracked, à espera de um add</button>
+    <button>Os .class recompilados como modified, porque já são tracked</button>
+    <button>Um erro: não se ignora uma pasta que já tem commits</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Sem argumentos, o git diff compara o working tree com a staging area. O add copiou a 1.ª edição para a staging area, por isso só falta lá a 2.ª. Para ver o que vai entrar no commit (a 1.ª), é git diff --staged.">
+  <p class="q">2. Mudaste o <code>Cart.java</code>, fizeste <code>git add</code> e depois mudaste outra linha do mesmo ficheiro. O que mostra o <code>git diff</code>, sem argumentos?</p>
+  <div class="opts">
+    <button>Só a segunda mudança, a que ainda não teve add</button>
+    <button>Só a primeira mudança, a que já está na staging area</button>
+    <button>As duas mudanças, porque nenhuma delas tem commit</button>
+    <button>Nada, porque o ficheiro já está na staging area</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="São dois overloads, por isso quem escolhe é o javac, pelo tipo declarado da variável: c é Customer, logo notify(Customer), e o bytecode fica com essa escolha. A JVM só escolhe a versão de um override pelo object real; aqui não há override nenhum. Sai regular (verificado no JDK 25). É o bug 2 da Lição 15 (o ReceiptPrinter), noutra roupa.">
+  <p class="q">3. <code>Sender</code> tem <code>notify(Customer c)</code>, que devolve <code>"regular"</code>, e <code>notify(VipCustomer c)</code>, que devolve <code>"vip"</code>. Com <code>Customer c = new VipCustomer();</code>, o que devolve <code>sender.notify(c)</code>, e quem escolheu?</p>
+  <div class="opts">
+    <button>"vip", escolhido pela JVM a partir do object real</button>
+    <button>"regular", escolhido pelo javac a partir do tipo declarado</button>
+    <button>"vip", escolhido pelo javac porque o new é VipCustomer</button>
+    <button>Não compila, porque a chamada aos dois overloads é ambígua</button>
+  </div>
+</div>
+<div class="quiz" data-correct="3" data-why="Os dois literais cabem num int, mas a soma (2 500 000 000) passa o máximo de 2 147 483 647. A conta faz-se em int e dá a volta: -1794967296, sem erro e sem exception (verificado no JDK 25). É o overflow silencioso da Lição 8. Com 1_500_000_000L, a conta fazia-se em long.">
+  <p class="q">4. <code>int totalCents = 1_500_000_000 + 1_000_000_000;</code> (25 milhões de euros em cêntimos). O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: o javac vê que a soma não cabe num int</button>
+    <button>Compila e lança ArithmeticException quando a linha corre</button>
+    <button>Compila e guarda 2147483647, o maior int que existe</button>
+    <button>Compila e guarda um número negativo, sem nenhum aviso</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: duas linhas iguais, uma rebenta</h2>
+<p>Estas duas linhas dizem o mesmo em português ("o código não é nulo e não está em branco"). Com <code>code = null</code>, uma devolve <code>false</code> e a outra lança
+<code>NullPointerException</code>:</p>
+<pre><code class="language-java">return code != null &amp;&amp; !code.isBlank();   // false
+return !code.isBlank() &amp;&amp; code != null;   // NullPointerException</code></pre>
+<p>
+Na Lição 14 a validação do cartão (<code>card == null || card.length() != 16</code>) já dependia disto, e eu prometi explicar o porquê. Hoje é o dia. A resposta não é
+"o Java é esperto". É uma regra exata da linguagem, que vais usar em quase todas as validações que escreveres.
+</p>
+
+<h2>Os três operadores lógicos</h2>
+<table>
+  <thead><tr><th>Operador</th><th>Lê-se</th><th>É <code>true</code> quando…</th><th>Exemplo da loja</th></tr></thead>
+  <tbody>
+    <tr><td><code>a &amp;&amp; b</code></td><td>"e" (<strong>conditional-and</strong>)</td><td>os dois são <code>true</code></td><td><code>paid &amp;&amp; !shipped</code>: pronta a enviar</td></tr>
+    <tr><td><code>a || b</code></td><td>"ou" (<strong>conditional-or</strong>)</td><td>pelo menos um é <code>true</code></td><td><code>vip || subtotalOver50</code>: portes grátis</td></tr>
+    <tr><td><code>!a</code></td><td>"não" (negação)</td><td><code>a</code> é <code>false</code></td><td><code>!blocked</code>: o cartão-presente está ativo</td></tr>
+  </tbody>
+</table>
+
+<h3>Short-circuit: o lado direito pode nem correr</h3>
+<p>
+A JLS diz que o <code>&amp;&amp;</code> "evaluates its right-hand operand only if the value of its left-hand operand is <code>true</code>"
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.23">JLS §15.23</a>), e que o <code>||</code> o avalia "only if the value of its left-hand operand
+is <code>false</code>" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.24">§15.24</a>). Chama-se <strong>short-circuit evaluation</strong>
+(avaliação em curto-circuito): se o lado esquerdo já decide o resultado, o direito não chega a correr.
+</p>
+<ul>
+  <li><code>false &amp;&amp; …</code> é sempre <code>false</code>. O que está à direita fica por avaliar.</li>
+  <li><code>true || …</code> é sempre <code>true</code>. O que está à direita fica por avaliar.</li>
+</ul>
+<p>Vê as duas linhas do problema com <code>code = null</code>. Antes de cada clique, prevê o que é avaliado a seguir:</p>
+
+<div class="expr-sim">
+<script type="application/json">
+{ "context": "String code = null;",
+  "steps": [
+  { "expr": "code != null &amp;&amp; !code.isBlank()",
+    "say": "O Java avalia da esquerda para a direita. Qual é o primeiro pedaço?" },
+  { "expr": "<mark>code != null</mark> &amp;&amp; !code.isBlank()",
+    "say": "<code>null != null</code> dá <code>false</code>.", "type": "boolean" },
+  { "expr": "<span class=\"n\">false</span> &amp;&amp; <span class=\"skip\">!code.isBlank()</span>",
+    "say": "O lado esquerdo do <code>&amp;&amp;</code> é <code>false</code>, por isso o resultado já é <code>false</code>, seja o que for o lado direito. O <code>isBlank()</code> <strong>nunca é chamado</strong>: não há nenhum object onde o chamar, mas também não é preciso.", "type": "boolean" },
+  { "expr": "<span class=\"n\">false</span>",
+    "say": "Resultado: <code>false</code>, sem exception. O teste do <code>null</code> funciona como uma <strong>guard</strong> (guarda): protege o que vem à direita. Agora a ordem inversa.", "type": "boolean" },
+  { "expr": "!code.isBlank() &amp;&amp; code != null",
+    "say": "Mesmos pedaços, outra ordem. O primeiro pedaço é agora o <code>isBlank()</code>." },
+  { "expr": "!<mark>code.isBlank()</mark> &amp;&amp; code != null",
+    "say": "Para chamar o <code>isBlank()</code>, a JVM tem de seguir a reference <code>code</code> até um object no heap. Mas <code>code</code> é <code>null</code>: não aponta para nada." },
+  { "expr": "!<span class=\"boom\">code.isBlank()</span> &amp;&amp; <span class=\"skip\">code != null</span>",
+    "say": "<code>NullPointerException: Cannot invoke \"String.isBlank()\" because \"code\" is null</code>. A guarda está lá, mas à direita: chega tarde demais. A ordem dos operandos faz parte da lógica." }
+  ] }
+</script>
+</div>
+
+<p>
+Há também <code>&amp;</code> e <code>|</code> com <code>boolean</code> (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.22.2">JLS §15.22.2</a>). Dão o
+mesmo resultado, mas avaliam <strong>sempre</strong> os dois lados. <code>code != null &amp; !code.isBlank()</code> rebenta com <code>null</code>, apesar da guarda à esquerda
+(verificado no JDK 25). Numa condição, usa sempre <code>&amp;&amp;</code> e <code>||</code>.
+</p>
+<p>A regra prática: <strong>o que protege vem primeiro</strong>. O <code>null</code> antes do method, o índice antes do acesso ao array (<code>i &lt; rows.length &amp;&amp;
+rows[i].isBlank()</code>), e a verificação barata antes da cara (o <code>!blocked</code> antes de uma consulta à base de dados).</p>
+
+<h3>Precedência: o <code>&amp;&amp;</code> agarra primeiro</h3>
+<p>
+Quando misturas os dois sem parênteses, o <code>&amp;&amp;</code> tem <strong>precedence</strong> (precedência) maior do que o <code>||</code>
+(<a href="https://docs.oracle.com/javase/tutorial/java/nutsandbolts/operators.html">tabela de precedência dos Java Tutorials</a>), tal como a multiplicação agarra antes da soma.
+E o <code>!</code> aplica-se só ao que está logo a seguir. A regra de negócio "<em>portes grátis para VIP ou a partir de 50 €, mas nunca para as ilhas</em>" escrita assim:
+</p>
+
+<div class="expr-sim">
+<script type="application/json">
+{ "context": "boolean vip = true; boolean over50 = true; boolean islands = true; // Rita: VIP, 80.00, Madeira",
+  "steps": [
+  { "expr": "vip || over50 &amp;&amp; !islands",
+    "say": "Lê como o Java lê. Onde ficam os parênteses invisíveis?" },
+  { "expr": "vip || <mark>(over50 &amp;&amp; !islands)</mark>",
+    "say": "O <code>&amp;&amp;</code> agarra primeiro. O <code>!islands</code> ficou preso <strong>só</strong> ao <code>over50</code>, não à regra toda." },
+  { "expr": "<mark>vip</mark> || <span class=\"skip\">(over50 &amp;&amp; !islands)</span>",
+    "say": "O <code>||</code> avalia o lado esquerdo: <code>vip</code> é <code>true</code>. Short-circuit: o lado direito, onde estava a regra das ilhas, nem corre.", "type": "boolean" },
+  { "expr": "<span class=\"n\">true</span>",
+    "say": "Portes grátis para a Madeira. É o bug da Parte 1 do exercício de hoje. A versão certa diz primeiro a restrição: <code>!islands &amp;&amp; (vip || over50)</code>.", "type": "boolean" }
+  ] }
+</script>
+</div>
+<p>Regra para ti: <strong>se misturas <code>&amp;&amp;</code> e <code>||</code>, põe parênteses</strong>, mesmo quando a precedência já faz o que queres. Quem lê a seguir
+(tu, daqui a 3 meses) não tem de saber a tabela de cor.</p>
+<p>
+Uma última ferramenta, para quando tens de negar uma condição composta: as <strong>De Morgan's laws</strong> (leis de De Morgan). <code>!(a &amp;&amp; b)</code> é igual a
+<code>!a || !b</code>, e <code>!(a || b)</code> é igual a <code>!a &amp;&amp; !b</code>. Ao entrar no <code>!</code>, o <code>&amp;&amp;</code> troca por <code>||</code> e vice-versa.
+"Não pode usar o cupão" = <code>!(valid &amp;&amp; notExpired)</code> = <code>!valid || !notExpired</code>: basta uma das duas falhar.
+</p>
+
+<h2>Os ciclos que faltavam: <code>while</code> e <code>do-while</code></h2>
+<p>Na Lição 4 usaste o <code>for</code>, que é ótimo quando sabes quantas voltas vais dar. Há mais dois:</p>
+<ul>
+  <li><strong><code>while</code></strong> "executes an Expression and a Statement repeatedly until the value of the Expression is <code>false</code>"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.12">JLS §14.12</a>). Testa <strong>antes</strong> de cada volta: se a condição for
+  <code>false</code> logo à partida, o corpo corre 0 vezes.</li>
+  <li><strong><code>do-while</code></strong> "evaluates its expression at the bottom of the loop instead of the top. Therefore, the statements within the do block are always
+  executed at least once" (<a href="https://dev.java/learn/language/constructs/basics/controlling-flow/">dev.java, Control Flow Statements</a>). A própria JLS dá o exemplo de
+  um method que tem de gerar pelo menos um dígito: "the do statement is an appropriate control structure"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.13">§14.13</a>).</li>
+</ul>
+
+<figure class="diagram">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:start">
+<pre class="mermaid">
+flowchart TD
+  T1(["while"]) --> C1{"condição?"}
+  C1 -->|true| B1["corpo"]
+  B1 --> C1
+  C1 -->|false| F1["sai"]
+  classDef cond fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef body fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class C1 cond
+  class B1 body
+</pre>
+<pre class="mermaid">
+flowchart TD
+  T2(["do-while"]) --> B2["corpo"]
+  B2 --> C2{"condição?"}
+  C2 -->|true| B2
+  C2 -->|false| F2["sai"]
+  classDef cond fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef body fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class C2 cond
+  class B2 body
+</pre>
+</div>
+<figcaption>A única diferença é onde está a pergunta. No <code>while</code>, a primeira coisa que acontece é a pergunta (pode sair já, com 0 voltas). No
+<code>do-while</code>, a primeira coisa que acontece é o corpo (pelo menos 1 volta).</figcaption>
+</figure>
+
+<pre><code class="language-java">// while: the total may already be 0.00, so 0 rounds must be possible
+int next = 0;
+while (cart.total().signum() &gt; 0 &amp;&amp; next &lt; coupons.length) {
+    cart.apply(coupons[next]);
+    next++;
+}
+
+// do-while: there is always at least one attempt to charge Rita's card
+int attempt = 0;
+boolean charged;
+do {
+    attempt++;
+    charged = gateway.charge(amount);
+} while (!charged &amp;&amp; attempt &lt; 3);</code></pre>
+<p>Repara que a condição do <code>do-while</code> usa variáveis que nasceram <strong>antes</strong> do <code>do</code>. Uma variável declarada dentro das chavetas morre no
+<code>}</code>, e o <code>while (...)</code> já está fora delas.</p>
+
+<h2><code>break</code> e <code>continue</code></h2>
+<ul>
+  <li><strong><code>continue</code></strong> salta o resto <strong>desta</strong> volta e passa à seguinte: "immediately ends the current iteration and begins a new one"
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.16">JLS §14.16</a>). Serve para "esta linha não interessa, segue".</li>
+  <li><strong><code>break</code></strong> sai do ciclo de vez: transfere o controlo "to the innermost enclosing <code>switch</code>, <code>while</code>, <code>do</code>, or
+  <code>for</code> statement", que "immediately completes normally" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.15">§14.15</a>). Serve para
+  "já encontrei", "já chega" ou "isto acabou". Repara no <em>innermost</em> (o mais interior): com dois ciclos um dentro do outro, o <code>break</code> só sai do de dentro.</li>
+</ul>
+
+<h3>Ao vivo: a cobrança noturna das subscrições</h3>
+<p>Todas as noites a loja cobra as subscrições do dia. Salta as canceladas, e o gateway só aceita 2 cobranças por noite nesta conta de testes. Prevê o que acontece em cada
+clique, sobretudo no <code>continue</code> e no <code>break</code>:</p>
+
+<div class="stack-sim code-wide">
+<pre><code class="language-java">int charged = 0;
+for (int i = 0; i &lt; subs.length; i++) {
+    if (subs[i].isCancelled()) {
+        continue;
+    }
+    if (charged == dailyLimit) {
+        break;
+    }
+    System.out.println("charge " + subs[i].id());
+    charged++;
+}
+System.out.println(charged + " charged");</code></pre>
+<script type="application/json">
+[
+  { "line": 1, "say": "4 subscrições: S1 ativa, S2 cancelada, S3 ativa, S4 ativa. <code>dailyLimit</code> = 2.",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "0"]] } ] },
+  { "line": 2, "say": "<code>i = 0</code>, e <code>0 &lt; 4</code>: entra.",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "0"], ["i", "0"]] } ] },
+  { "line": 3, "say": "S1 não está cancelada: o <code>if</code> não entra.",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "0"], ["i", "0"]] } ] },
+  { "line": 6, "say": "<code>0 == 2</code>? Não. Segue.",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "0"], ["i", "0"]] } ] },
+  { "line": 10, "say": "Cobra a S1 e conta-a.", "out": "charge S1",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "1"], ["i", "0"]] } ] },
+  { "line": 2, "say": "Fim da volta: o <code>i++</code> do <code>for</code> corre, <code>i = 1</code>, e <code>1 &lt; 4</code>.",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "1"], ["i", "1"]] } ] },
+  { "line": 4, "say": "A S2 está cancelada: <code>continue</code>. O que corre a seguir: a linha 6, ou outra?",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "1"], ["i", "1"]] } ] },
+  { "line": 2, "say": "O <code>continue</code> salta o resto do corpo e vai direito ao <strong>update</strong> do <code>for</code>: <code>i++</code>, <code>i = 2</code>, <code>2 &lt; 4</code>. A S2 não foi cobrada nem contada.",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "1"], ["i", "2"]] } ] },
+  { "line": 10, "say": "S3 ativa, <code>1 == 2</code> é falso: cobra e conta.", "out": "charge S3",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "2"], ["i", "2"]] } ] },
+  { "line": 2, "say": "<code>i = 3</code>, <code>3 &lt; 4</code>: entra.",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "2"], ["i", "3"]] } ] },
+  { "line": 7, "say": "S4 ativa, mas <code>2 == 2</code>: <code>break</code>. Corre o <code>i++</code> antes de sair?",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "2"], ["i", "3"]] } ] },
+  { "line": 12, "say": "Não: o <code>break</code> sai do ciclo de vez, sem update nem condição. O <code>i</code> morre com o <code>for</code> (foi declarado nele). A S4 fica para amanhã.", "out": "2 charged",
+    "stack": [ { "name": "chargeAll", "vars": [["dailyLimit", "2"], ["charged", "2"]] } ] }
+]
+</script>
+</div>
+
+<h3>A armadilha: <code>continue</code> num <code>while</code></h3>
+<p>
+No <code>for</code>, o <code>continue</code> salta para o update (o <code>i++</code>), que está no cabeçalho e corre sempre. Num <code>while</code>, o <code>i++</code> é uma linha como as
+outras, dentro do corpo. Se o <code>continue</code> a saltar, o <code>i</code> nunca mais muda e o ciclo nunca acaba. Não há exception nem erro: o programa fica parado, a gastar CPU.
+Num servidor, isso é um pedido que nunca responde e uma thread que nunca volta. É isso que vais descobrir no caderno.
+</p>
+
+<h2>No caderno: trace de um <code>while</code></h2>
+<pre><code class="language-java">String[] codes = {"BLACK20", "", "XMAS10", "STOP", "SUMMER15"};
+int i = 0;
+int valid = 0;
+while (i &lt; codes.length) {
+    if (codes[i].equals("STOP")) {
+        break;
+    }
+    if (codes[i].isEmpty()) {
+        i++;
+        continue;
+    }
+    valid++;
+    i++;
+}
+System.out.println(i + " " + valid);</code></pre>
+<p>Desenha uma tabela com as colunas <em>Volta · i · codes[i] · O que acontece · valid</em> e preenche-a até ao fim. Escreve a saída. Depois responde: se apagares o
+<code>i++</code> que está antes do <code>continue</code>, o que acontece, e em que valor de <code>i</code>?</p>
+<details>
+<summary>Solução (depois de preencheres)</summary>
+<table>
+  <thead><tr><th>Volta</th><th>i</th><th>codes[i]</th><th>O que acontece</th><th>valid</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>0</td><td><code>BLACK20</code></td><td>conta, <code>i++</code></td><td>1</td></tr>
+    <tr><td>2</td><td>1</td><td><code>""</code></td><td>vazio: <code>i++</code>, <code>continue</code></td><td>1</td></tr>
+    <tr><td>3</td><td>2</td><td><code>XMAS10</code></td><td>conta, <code>i++</code></td><td>2</td></tr>
+    <tr><td>4</td><td>3</td><td><code>STOP</code></td><td><code>break</code>: o <code>SUMMER15</code> nunca é lido</td><td>2</td></tr>
+  </tbody>
+</table>
+<p>Saída: <code>3 2</code> (verificado no JDK 25). O <code>i</code> ficou em 3 porque o <code>break</code> saiu antes do <code>i++</code>. Sem o <code>i++</code> antes do
+<code>continue</code>, o ciclo fica preso no <code>i = 1</code> para sempre: o <code>""</code> é vazio, salta, volta a testar o mesmo <code>""</code>, salta… Corri essa versão
+com um cronómetro: passados 2 segundos, o <code>i</code> continuava em 1.</p>
+</details>
+
+<h2>Que ciclo usas?</h2>
+<div class="sort-drop" data-prompt="Arrasta cada tarefa para o ciclo mais simples que serve. Pensa em duas perguntas: precisas da posição? Pode haver 0 voltas?">
+  <div class="sd-bucket" data-key="each">for-each</div>
+  <div class="sd-bucket" data-key="for">for com índice</div>
+  <div class="sd-bucket" data-key="while"><code>while</code></div>
+  <div class="sd-bucket" data-key="do"><code>do-while</code></div>
+  <div class="sd-item" data-key="each" data-why="Precisas de todos os elementos, por ordem, e não da posição. O for-each é o mais simples e não tem índice para errar.">Somar o total de todas as linhas da encomenda</div>
+  <div class="sd-item" data-key="each" data-why="Uma ação por elemento, sem posição. for-each.">Enviar o email de Natal a cada cliente da lista</div>
+  <div class="sd-item" data-key="for" data-why="A mensagem precisa do número da linha, que é a posição (i + 1). O for-each não ta dá.">Rejeitar o ficheiro com <code>Invalid row N</code>, a contar de 1</div>
+  <div class="sd-item" data-key="for" data-why="Comparar com a anterior é ler rows[i - 1]: precisas do índice.">Avisar quando uma linha repete o SKU da linha anterior</div>
+  <div class="sd-item" data-key="while" data-why="Não sabes quantas voltas vão ser, e podem ser 0 (a encomenda já está a 0 €). O while testa antes da 1.ª volta.">Aplicar cupões da fila enquanto o total for maior que 0 (pode já estar a 0)</div>
+  <div class="sd-item" data-key="while" data-why="Número de voltas desconhecido, e o ficheiro pode vir vazio: 0 voltas tem de ser possível.">Ler linhas do ficheiro do marketplace enquanto houver (pode vir vazio)</div>
+  <div class="sd-item" data-key="do" data-why="Tens de gerar pelo menos um código antes de poderes perguntar se já existe. A pergunta vem depois do corpo.">Gerar um código promocional aleatório e repetir se já existir</div>
+  <div class="sd-item" data-key="do" data-why="A 1.ª tentativa acontece sempre; só depois perguntas se foi aceite e se ainda há tentativas. É o desafio de hoje.">Cobrar o cartão e tentar outra vez se for recusado (até 3)</div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0020-setup">
+  <li><label><input type="checkbox"><span>Movi a pasta <code>exercicios\0019</code> para <code>exercicios-passados\</code>, como das outras vezes.</span></label></li>
+  <li><label><input type="checkbox"><span><code>exercicios\0020\main</code>: botão direito → <em>Mark Directory as</em> → <em>Sources Root</em>. <code>exercicios\0020\test</code>: → <em>Test Sources Root</em>. O JUnit já está no módulo desde a Lição 18.</span></label></li>
+  <li><label><input type="checkbox"><span>Se o IntelliJ se queixar de <code>duplicate class</code> (há um <code>OrderImport</code> nas lições antigas): <code>exercicios-passados</code> → botão direito → <em>Mark Directory as</em> → <em>Excluded</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code> (botão direito → <em>Run 'All Tests'</em>): 8 vermelhos, 12 verdes. O <code>Main</code> imprime <code>true</code>, <code>true</code> e rebenta com <code>Invalid row 1: # marketplace export 2026-12-18</code>.</span></label></li>
+</ul>
+
+<h2>Exercício</h2>
+
+<h3>Parte 1: duas condições partidas (<code>CheckoutRules</code>)</h3>
+<p>O <code>CheckoutRulesTest</code> tem 10 testes e 2 estão vermelhos. Corrige os dois methods para cumprirem isto:</p>
+<ul>
+  <li><code>isValidCode(String code)</code> devolve <code>true</code> se, e só se, o código não for <code>null</code>, não estiver em branco (vazio ou só espaços) e tiver no máximo 12
+  caracteres. Com <code>null</code> devolve <code>false</code>, nunca lança exception. Não testo códigos com espaços à volta.</li>
+  <li><code>hasFreeShipping(BigDecimal subtotal, boolean vip, boolean islands)</code> devolve <code>true</code> se, e só se, a entrega não for nas ilhas e o cliente for VIP ou
+  o subtotal for de 50,00 € ou mais. Para as ilhas é sempre <code>false</code>, VIP incluído. O <code>subtotal</code> nunca é <code>null</code> (não testo).</li>
+  <li>Regra do exercício: cada method continua a ser um só <code>return</code> com uma expressão <code>boolean</code>, sem <code>if</code>. É isso que estás a treinar.</li>
+</ul>
+
+<h3>Parte 2: importar com <code>continue</code> e <code>break</code> (<code>OrderImport</code>)</h3>
+<p>O <code>OrderImport.total(String[] rows)</code> soma as linhas de uma exportação do marketplace. O <code>lineTotal</code> (que já está feito e não precisas de mudar) trata de
+cada linha <code>SKU;quantity;price</code>. O ficheiro do marketplace traz agora comentários, linhas em branco e uma linha final. O <code>total</code> tem de cumprir isto:</p>
+<ul>
+  <li><code>rows</code> <code>null</code> → <code>IllegalArgumentException</code> com <code>Rows are required</code> (já funciona).</li>
+  <li>Cada linha é lida sem os espaços à volta. Se ficar vazia, é ignorada. Se começar por <code>#</code>, é um comentário e é ignorada. Um <code>#</code> a meio da linha não
+  faz dela um comentário: a linha é tratada como linha de dados.</li>
+  <li>Uma linha que seja exatamente <code>END</code> (maiúsculas, espaços à volta permitidos) termina a leitura: as linhas a seguir são ignoradas, mesmo que sejam inválidas.
+  <code>end</code> não termina nada: é uma linha de dados (e inválida).</li>
+  <li>Linha de dados inválida → <code>IllegalArgumentException</code> com <code>Invalid row N: X</code>, onde <code>N</code> é a posição da linha no array a contar de 1,
+  <strong>contando as linhas ignoradas</strong>, e <code>X</code> é a linha sem os espaços à volta.</li>
+  <li>Devolve a soma, sempre com 2 casas. Sem linhas de dados, <code>0.00</code>. Não testo arrays com elementos <code>null</code>.</li>
+  <li>Regra do exercício: usa <code>continue</code> e <code>break</code>.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>OrderImportTest</code>: <code>{"MUG;1;6.75", "  END  ", "x"}</code> → <code>6.75</code>; <code>{"MUG;1;6.75", "end"}</code> →
+<code>Invalid row 2: end</code>; <code>{"#", "MUG;1;6.75"}</code> → <code>6.75</code>; <code>{"   # promo", "MUG;1;6.75"}</code> → <code>6.75</code>; <code>{"END", "MUG;1;6.75"}</code>
+→ <code>0.00</code>; <code>{"", "  ", "\t"}</code> → <code>0.00</code>; <code>{"MUG;1;6.75 # promo"}</code> → <code>Invalid row 1: MUG;1;6.75 # promo</code>;
+<code>{"# h", "MUG;1;6.75", "", "CAP;-1;12.00", "END"}</code> → <code>Invalid row 4: CAP;-1;12.00</code>.</p>
+<p><strong>Os teus testes:</strong> no <code>OrderImportTest</code>, junta pelo menos 3 testes teus, à tua escolha. Vou corrê-los contra quatro <code>OrderImport</code> partidos:
+um aceita <code>END</code> em minúsculas, outro trata como comentário qualquer linha com um <code>#</code>, outro não para no <code>END</code> (salta-o e continua), e outro não tira os
+espaços à volta. Cada um tem de pôr pelo menos um teste (teu ou do enunciado) a vermelho.</p>
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>true
+false
+40.15</code></pre>
+
+<h3>Desafio: tentar outra vez, com <code>do-while</code> (<code>PaymentRetry</code>)</h3>
+<p>O gateway às vezes recusa uma cobrança que passa à segunda. Escreve <code>PaymentRetry.pay(PaymentGateway gateway, BigDecimal amount, int maxAttempts)</code>:</p>
+<ul>
+  <li><code>maxAttempts</code> menor que 1 → <code>IllegalArgumentException</code> com <code>maxAttempts must be at least 1</code>, sem chamar o gateway nenhuma vez.</li>
+  <li>Cada tentativa chama <code>gateway.charge(amount)</code> uma vez, com o mesmo <code>amount</code>. Pára na primeira que devolver <code>true</code> e devolve o número dessa
+  tentativa (1 = a primeira). Nunca chama o gateway depois de uma tentativa aceite, nem mais de <code>maxAttempts</code> vezes.</li>
+  <li>Se todas falharem → <code>IllegalStateException</code> com <code>Payment failed after N attempts</code>, com <code>N</code> = <code>maxAttempts</code> (com 1 fica
+  <code>Payment failed after 1 attempts</code>, exatamente assim). O <code>amount</code> <code>null</code> não é testado.</li>
+  <li>Regra do exercício: o ciclo é um <code>do-while</code>.</li>
+</ul>
+<p>
+O <code>ScriptedGateway</code>, na pasta <code>test</code>, é um gateway falso para os testes: <code>new ScriptedGateway(new boolean[]{false, false, true})</code> recusa a 1.ª
+e a 2.ª cobranças e aceita a 3.ª. O <code>calls()</code> diz quantas vezes foi chamado. Se for chamado mais vezes do que respostas tem, lança
+<code>IllegalStateException: Gateway called too many times: N</code>. O <code>PaymentRetryTest</code> traz um teste; escreve tu os outros: pelo menos aceite à 3.ª de 3, aceite
+à 2.ª (e confirma que parou), as 3 recusadas (mensagem e <code>calls()</code>), e <code>maxAttempts</code> 0 (mensagem e <code>calls()</code> igual a 0). Vou correr os teus testes
+contra seis <code>PaymentRetry</code> partidos: sem validação do <code>maxAttempts</code>, uma tentativa a mais, não para depois de aceite, devolve o número a contar de 0, mensagem
+com o número errado, e só tenta uma vez.
+</p>
+
+<h3>Guardar no Git</h3>
+<ul class="checklist" data-key="0020-git">
+  <li><label><input type="checkbox"><span>Na raiz do curso, <code>git status</code>. Vais ver também a <code>exercicios/0019</code> apagada (fui eu que a movi) e a <code>out</code>. Isso fica para a fase 6, que trata de <code>.gitignore</code> em ficheiros já seguidos e de repositórios dentro de repositórios.</span></label></li>
+  <li><label><input type="checkbox"><span><code>git add exercicios/0020</code>, <code>git diff --staged --stat</code> (só ficheiros da 0020) e <code>git commit</code> com uma mensagem tua, em inglês e no imperativo.</span></label></li>
+</ul>
+<p>O que vou verificar: o último commit mexe só em ficheiros de <code>exercicios/0020</code>.</p>
+
+<h2>Quiz final</h2>
+<div class="quiz" data-correct="1" data-why="i < rows.length dá false (i é igual ao tamanho), e o && não avalia o lado direito. O rows[i], que daria ArrayIndexOutOfBoundsException, nunca corre (verificado no JDK 25). É a guarda do índice.">
+  <p class="q">1. <code>rows</code> tem 1 elemento e <code>i = 1</code>. O que dá <code>i &lt; rows.length &amp;&amp; rows[i].isBlank()</code>?</p>
+  <div class="opts">
+    <button>Lança ArrayIndexOutOfBoundsException ao ler rows[1]</button>
+    <button>Dá false, e o rows[1] nunca chega a ser lido</button>
+    <button>Dá true, porque o elemento rows[1] está vazio</button>
+    <button>Não compila, porque o índice está fora do array</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="O && tem precedência maior do que o ||, por isso agarra primeiro os seus dois operandos: a || (b && c). É o bug das ilhas.">
+  <p class="q">2. Como é que o Java agrupa <code>a || b &amp;&amp; c</code>?</p>
+  <div class="opts">
+    <button>(a || b) &amp;&amp; c, da esquerda para a direita</button>
+    <button>Depende dos valores que a, b e c tiverem</button>
+    <button>a || (b &amp;&amp; c), porque o &amp;&amp; agarra primeiro</button>
+    <button>Não compila sem parênteses à volta de um par</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O & com booleans avalia sempre os dois lados (JLS §15.22.2). A guarda code != null dá false, mas o code.length() corre na mesma e lança NullPointerException (verificado no JDK 25). Com && não rebentava.">
+  <p class="q">3. <code>code</code> é <code>null</code>. O que acontece em <code>code != null &amp; code.length() &gt; 3</code> (um só <code>&amp;</code>)?</p>
+  <div class="opts">
+    <button>Lança NullPointerException: o &amp; avalia os dois lados</button>
+    <button>Dá false: a guarda da esquerda protege o lado direito</button>
+    <button>Não compila: o &amp; só funciona com números inteiros</button>
+    <button>Dá true: o &amp; devolve true quando um lado é true</button>
+  </div>
+</div>
+<div class="quiz" data-correct="3" data-why="O do-while corre o corpo antes de perguntar. attempts passa a 1, a condição 1 < 0 é false, e sai. Resultado: 1 (verificado no JDK 25). Com while, seria 0.">
+  <p class="q">4. <code>int attempts = 0; do { attempts++; } while (attempts &lt; 0);</code>. Quanto vale <code>attempts</code> no fim?</p>
+  <div class="opts">
+    <button>0, porque a condição é falsa logo à partida</button>
+    <button>Nunca acaba, porque attempts nunca fica negativo</button>
+    <button>Não compila, porque a condição é sempre false</button>
+    <button>1, porque o corpo corre antes da primeira pergunta</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="Num for, o continue salta para o update (i++), depois para a condição, e só então começa a volta seguinte. Foi o que viste com a S2 na animação. Num while, o update não existe à parte: é por isso que o continue pode prender o ciclo.">
+  <p class="q">5. Num <code>for (int i = 0; i &lt; n; i++)</code>, o <code>continue</code> corre. O que acontece a seguir?</p>
+  <div class="opts">
+    <button>O ciclo termina e o programa segue depois do for</button>
+    <button>Corre o i++, testa a condição e começa a volta seguinte</button>
+    <button>Volta ao início do corpo, com o mesmo valor de i</button>
+    <button>Testa a condição com o mesmo i, sem correr o i++</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="O break sem label sai só do ciclo mais interior, o 'innermost enclosing' da JLS §14.15. O ciclo das linhas da encomenda 1 termina; o das encomendas continua com a 2.">
+  <p class="q">6. Um <code>for</code> percorre as encomendas e, dentro dele, outro <code>for</code> percorre as linhas de cada uma. Um <code>break</code> no ciclo das linhas da encomenda 1 corre. E agora?</p>
+  <div class="opts">
+    <button>Os dois ciclos terminam e nenhuma encomenda segue</button>
+    <button>A encomenda 1 recomeça desde a sua primeira linha</button>
+    <button>Só o ciclo das linhas termina; segue a encomenda 2</button>
+    <button>Não compila: um break não pode estar num ciclo interior</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (2 ou 3 frases): o teu <code>PaymentRetry</code> tenta até 3 vezes. Na compra da Rita, a 1.ª tentativa demora demais e o gateway responde
+<em>timeout</em>, por isso o <code>charge</code> devolve <code>false</code>. Mas, do lado do gateway, a cobrança tinha passado. O teu ciclo tenta outra vez e é aceite. O que aconteceu
+à Rita, e o que pedirias à equipa do gateway para que tentar outra vez seja seguro?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://dev.java/learn/language/constructs/basics/controlling-flow/">dev.java: Control Flow Statements</a> (~15 min), o tutorial oficial da Oracle, nas secções
+  do <code>while</code>/<code>do-while</code> e dos <em>branching statements</em> (<code>break</code>, <code>continue</code>). Para os operadores, a página
+  <a href="https://docs.oracle.com/javase/tutorial/java/nutsandbolts/op2.html">Equality, Relational, and Conditional Operators</a> dos Java Tutorials. A fonte de verdade é a JLS
+  (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.23">§15.23–15.24</a> e
+  <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.12">§14.12–14.16</a>), que citei ao longo da lição. Resumo para consulta:
+  <a href="../reference/java-basico.html#logica-e-ciclos">Referência: Java básico → lógica e ciclos</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro: a precedência, o short-circuit, ou porque é que um ciclo teu não para. Quando acabares, diz-me o
+  resultado do aquecimento, do quiz e da classificação, e a resposta à pergunta de Produto. Deixa tudo em <code>exercicios\0020\</code>: eu corro os testes do enunciado, os casos
+  escondidos e os teus testes contra as versões partidas. Esta é a última lição da ponte: a seguir começa a fase 3, Memória e JVM.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0019-git-commit-log-e-diff.html">← Lição 19: Git</a>
+    <a href="../reference/java-basico.html#logica-e-ciclos">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

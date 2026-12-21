@@ -16,6 +16,22 @@ Fontes de confiança do curso, agrupadas pela parte do mapa onde se usam. Cada l
   Fonte oficial da linguagem. Usar para: confirmar regras exatas (cap. 10 arrays, §4.12.5 default values, e as secções citadas abaixo).
 - [The Java Virtual Machine Specification, SE 25, cap. 2 — Oracle](https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html)
   Threads, stacks e frames (§2.5.2, §2.6), heap (§2.5.3). Usar para: Lições 5–6 e fase 3 (memória e JVM).
+- [Princeton IntroCS, 2.3 Recursion — Sedgewick e Wayne](https://introcs.cs.princeton.edu/java/23recursion/)
+  Base case, reduction step, convergência, a ligação à indução matemática e os "Pitfalls of recursion" (sem base case, sem convergência, memória excessiva → `StackOverflowError`). Exemplos matemáticos. Fonte principal da Lição 22.
+- [Three-question method: UAH, "Recursion" (R. Coleman)](https://www.cs.uah.edu/~rcoleman/Common/Basics/Recursion.html) · [slides de Fordham, CISC 2200, "Programming with Recursion", slide 16 (PDF)](https://storm.cis.fordham.edu/~yli/documents/CISC2200Fall21/Recursive_7.pdf)
+  As 3 perguntas clássicas para verificar uma solução recursiva: Base-Case, Smaller-Caller e General-Case Question ("Assuming each recursive call works correctly, does the whole function work correctly?"). Nenhuma das duas páginas diz de que livro vem o método. Usar para: Lições 22 e 23 (as 3 perguntas, com alíneas).
+- [Problem Solving with Algorithms and Data Structures, 4.4 "The Three Laws of Recursion" (Miller e Ranum)](https://www.openbookproject.net/books/pythonds/Recursion/TheThreeLawsofRecursion.html)
+  As mesmas 3 ideias como "leis": ter base case, mudar de estado em direção a ele, chamar-se a si próprio. Exemplos em Python. Usar para: Lição 23, como 2.ª formulação.
+- [Oracle Java Tutorial: "Passing Information to a Method or a Constructor"](https://docs.oracle.com/javase/tutorial/java/javaOO/arguments.html)
+  Primitives e references passam "by value"; o exemplo `moveCircle`. Verificado em 2026-12-21. Fonte principal da Lição 24.
+- [Jon Skeet, "Parameter passing in Java"](https://jonskeet.uk/java/passing.html)
+  "Everything in Java is passed by value", com a análise formal de Dale King. Usar para: a pergunta de entrevista "pass-by-reference?".
+- [JLS §8.4.1 (parâmetros)](https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.1) · [§4.3.1 (references)](https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.3.1) · [§12.6.1 (reachable/unreachable)](https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.6.1)
+  Definições formais da Lição 24; a de §12.6.1 é a base da lição do GC.
+- [Javadoc `StackOverflowError`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/StackOverflowError.html) · [`Error`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Error.html) · [comando `java` (`-Xss`)](https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html)
+  "recurses too deeply"; um `Error` é algo que "a reasonable application should not try to catch"; tamanho da stack por plataforma (Windows: "depends on virtual memory"; medido no JDK 25 deste PC: ~22 000 chamadas de um method simples). Usar para: Lição 22.
+- [README do jackson-core (limites de processamento)](https://github.com/FasterXML/jackson-core/blob/2.16/README.md)
+  Profundidade máxima de escrita: 1000 níveis por omissão, desde a 2.16. Usar para: fase 10 (entities com relações nos dois sentidos em JSON); citado de passagem na Lição 22.
 - [dev.java: Control Flow Statements](https://dev.java/learn/language/constructs/basics/controlling-flow/)
   `if`, `for`, `while`, `switch`. Usar para: Lição 4 e o reforço da ponte (`while`, `do-while`, `break`, `continue`).
 - [JLS §15.23: Conditional-And Operator &&](https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.23) · [§14.12: The while Statement](https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.12)

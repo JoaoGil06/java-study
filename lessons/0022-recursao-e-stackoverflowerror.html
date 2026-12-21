@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 22 · Recursão e StackOverflowError: a árvore de categorias da loja</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 22 · ~35 min · Fase 3: Memória e JVM · 1 de 5</p>
+  <h1>Recursão e StackOverflowError: a árvore de categorias da loja</h1>
+  <p class="subtitle">No fim, escreves um method recursivo que percorre a árvore de categorias da loja e sabes explicar porque é que ele termina. Também reconheces as três causas de
+  um <code>StackOverflowError</code>: falta de base case, uma chamada que não avança, e um ciclo nos dados. E corriges o terceiro caso num código que está em produção.</p>
+</header>
+
+<p class="note inline">Já trabalhaste com recursão? Faz primeiro o <a href="#quiz-final">quiz final</a>. Se acertares tudo à primeira, salta para o <a href="#exercicio">exercício</a>:
+a parte nova é a Parte 3, um <code>StackOverflowError</code> em produção.</p>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>Dados em árvore</strong>, com uma profundidade que não conheces: categorias, comentários com respostas, organigramas, menus, pastas. Um <code>for</code> dentro
+    de um <code>for</code> só chega até à profundidade que escreveste.</li>
+    <li><strong>O <code>StackOverflowError</code> mais famoso do Spring</strong>: uma entity com <code>parent</code> e <code>children</code>, e um <code>toString()</code> (gerado
+    pelo IDE ou pelo <code>@ToString</code> do Lombok) que imprime os dois. Vais vê-lo acontecer nesta lição; na fase 10 volta no JSON das entities.</li>
+    <li><strong>Em entrevista</strong>: "o que é um <code>StackOverflowError</code> e como o provocas?" e "recursão ou ciclo?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="2" data-why="O field quantities do record é final: aponta sempre para o mesmo array. Mas o array em si não é immutable, e o accessor devolve a reference para ele. Por isso order.quantities()[0] = 99 muda o array que está dentro do record (verificado no JDK 25: sai 99 1). É o final ≠ immutable da revisão 1. A defesa é uma defensive copy, na fase 4.">
+  <p class="q">1. <code>record Order(String id, int[] quantities) {}</code>, depois <code>Order order = new Order("A-1", new int[]{2, 1});</code> e
+  <code>order.quantities()[0] = 99;</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: os fields de um record são todos final</button>
+    <button>Lança exception: um record não deixa mudar nada</button>
+    <button>Compila, e o array dentro do record fica com 99</button>
+    <button>Compila, mas muda só uma cópia do array do record</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="Valor ou tipo? Um String não é um BigDecimal: é uma questão de tipo, e o javac recusa: incompatible types: String cannot be converted to BigDecimal (verificado no JDK 25). As outras três compilam e rebentam ao correr, porque dependem de um valor: NumberFormatException, ArrayIndexOutOfBoundsException e NullPointerException.">
+  <p class="q">2. Qual destas linhas é recusada pelo javac, em vez de rebentar só ao correr?</p>
+  <div class="opts">
+    <button><code>int qty = Integer.parseInt("two");</code></button>
+    <button><code>BigDecimal price = "4.50";</code></button>
+    <button><code>int[] q = new int[2]; q[2] = 1;</code></button>
+    <button><code>String code = null; code.length();</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O --staged diz ao restore para mexer só na staging area: ela volta a ficar como no último commit. O ficheiro no disco (o working tree) não é tocado, por isso as tuas mudanças continuam lá, só que sem add. Sem --staged, o restore mexia no ficheiro e aí sim perdias as mudanças (Lição 19).">
+  <p class="q">3. Fizeste <code>git add Cart.java</code> e depois <code>git restore --staged Cart.java</code>. O que acontece às tuas mudanças?</p>
+  <div class="opts">
+    <button>Saem da staging area e continuam no teu ficheiro</button>
+    <button>Voltam ao último commit e perdes as mudanças todas</button>
+    <button>Ficam guardadas num commit novo com a mesma mensagem</button>
+    <button>Continuam na staging area até fazeres o commit</button>
+  </div>
+</div>
+<div class="quiz" data-correct="3" data-why="Com i = 1, a linha é só um espaço: o continue salta o i++ e volta a testar a mesma linha, para sempre. Corri-o com um cronómetro: passados 2 segundos, o i continuava em 1, sem erro nenhum. Um ciclo não gasta stack, porque não há chamadas novas, só voltas. Hoje vais ver o caso em que uma repetição sem fim rebenta em vez de prender: a recursão.">
+  <p class="q">4. <code>rows = {"MUG;1;6.75", " ", "CAP;2;12.00"}</code>. O que faz este código?</p>
+<pre><code class="language-java">int i = 0;
+while (i &lt; rows.length) {
+    if (rows[i].isBlank()) {
+        continue;
+    }
+    i++;
+}</code></pre>
+  <div class="opts">
+    <button>Lança StackOverflowError ao fim de muitas voltas</button>
+    <button>Salta a linha em branco e termina com o i = 3</button>
+    <button>Lança ArrayIndexOutOfBoundsException no fim</button>
+    <button>Fica preso para sempre no i = 1, sem nenhum erro</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>O problema: quantos produtos há em Electronics?</h2>
+<p>
+O menu da loja mostra "Electronics (28)". Esse 28 são os produtos que estão diretamente em Electronics <strong>mais</strong> os de todas as categorias que estão debaixo dela,
+a qualquer profundidade:
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  E["Electronics · 2"] --> C["Computers · 1"]
+  E --> P["Phones · 9"]
+  C --> L["Laptops · 12"]
+  C --> D["Desktops · 4"]
+  classDef leaf fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class L,D,P leaf
+</pre>
+<figcaption>O número é o de produtos diretamente em cada categoria. As categorias a verde não têm subcategorias: são as <strong>folhas</strong> da árvore. Total de Electronics:
+2 + 1 + 12 + 4 + 9 = 28.</figcaption>
+</figure>
+
+<p>Cada categoria é um record com uma lista das suas subcategorias:</p>
+<pre><code class="language-java">import java.util.List;
+
+public record Category(String name, int products, List&lt;Category&gt; children) {
+}
+
+// a leaf: no children
+Category laptops = new Category("Laptops", 12, List.of());
+Category computers =
+        new Category("Computers", 1, List.of(laptops, desktops));</code></pre>
+<p>
+<code>List&lt;Category&gt;</code> é uma lista de categorias. Por agora chegam três coisas: <code>List.of(a, b)</code> cria uma lista com <code>a</code> e <code>b</code> (que não se
+pode alterar), <code>List.of()</code> cria uma vazia, e o for-each percorre-a como a um array. A fase 4 abre-a por dentro.
+</p>
+<p>
+Com ciclos, precisavas de um <code>for</code> para as filhas, outro dentro dele para as netas, outro para as bisnetas… O código fica com tantos <code>for</code> quantos os níveis
+que escreveste. No dia em que o marketing criar "Laptops › Gaming", o total deixa de contar o nível novo e ninguém dá por isso. Precisas de código que funcione para
+<strong>qualquer</strong> profundidade.
+</p>
+
+<h2>Recursão: um method que se chama a si próprio</h2>
+<p>
+<strong>Recursion</strong> (recursão) é um method que, para resolver um problema, se chama a si próprio com um pedaço mais pequeno desse problema. Um method recursivo tem duas
+partes (<a href="https://introcs.cs.princeton.edu/java/23recursion/">Princeton, IntroCS 2.3</a>):
+</p>
+<ul>
+  <li>o <strong>base case</strong> (caso base), que "returns a value without making any subsequent recursive calls": responde sem se chamar outra vez;</li>
+  <li>o <strong>recursive case</strong> (caso recursivo; Princeton chama-lhe <em>reduction step</em>), que se chama com um problema mais pequeno. E a sequência de chamadas
+  "must <em>converge</em> to the base case": cada chamada tem de ficar mais perto do base case.</li>
+</ul>
+<p>O total de uma categoria são os produtos dela mais o total de cada filha. A frase em português já é recursiva: "total" aparece dos dois lados.</p>
+<pre><code class="language-java">public int totalProducts() {
+    int total = products;
+    for (Category child : children) {
+        // the same method, on a smaller tree
+        total += child.totalProducts();
+    }
+    return total;
+}</code></pre>
+<p>
+Onde está o base case? Não há nenhum <code>if</code>. Numa folha, <code>children</code> é uma lista vazia, o <code>for</code> dá 0 voltas e o method devolve logo
+<code>products</code>, sem se chamar. O base case está na <strong>forma dos dados</strong>. E cada chamada desce um nível (de Computers para Laptops), e a árvore acaba nas
+folhas: a recursão converge.
+</p>
+<p>
+Para escrever um method recursivo, não sigas as chamadas todas de cabeça. Responde só a três perguntas. São as clássicas: os cursos de estruturas de dados chamam-lhes
+<strong>three-question method</strong> (método das três perguntas) e usam-nas para verificar uma solução recursiva
+(<a href="https://www.cs.uah.edu/~rcoleman/Common/Basics/Recursion.html">UAH</a>;
+<a href="https://storm.cis.fordham.edu/~yli/documents/CISC2200Fall21/Recursive_7.pdf">Fordham, slide 16</a>):
+</p>
+<ol class="steps">
+  <li><strong>Base case:</strong> há um caso que responde sem se chamar? (aqui: a folha)</li>
+  <li><strong>Smaller caller</strong> (chamada mais pequena): cada chamada fica mais perto desse caso? (aqui: desce um nível)</li>
+  <li><strong>General case</strong> (caso geral): assumindo que cada filha me dá a resposta certa, a minha fica certa?</li>
+</ol>
+<p>
+Na terceira, assume mesmo que <code>child.totalProducts()</code> já devolve o total certo da filha, sem a seguires. É a ideia da indução matemática, a que o Princeton liga a
+recursão: provas o base case e depois provas que, se as chamadas mais pequenas estão certas, a tua também está. Na <a href="0023-reforco-passar-informacao-pela-recursao.html#tres-perguntas">Lição 23</a>
+as mesmas 3 perguntas ganham alíneas, para quando ficas preso.
+</p>
+
+<h2>Ao vivo: um frame por chamada</h2>
+<p>
+Na <a href="0005-methods-e-a-call-stack.html">Lição 5</a> viste que cada chamada empilha um <strong>frame</strong> na call stack. Com recursão é igual: "A new frame is
+created each time a method is invoked" (<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6">JVMS §2.6</a>). É o mesmo method, mas cada chamada
+tem o seu frame, com as suas próprias variáveis. Antes de cada clique, prevê o que vai acontecer à stack:
+</p>
+
+<div class="stack-sim code-wide">
+<pre><code class="language-java">void main() {
+    System.out.println(computers.totalProducts());
+}
+
+int totalProducts() {           // inside record Category
+    int total = products;
+    for (Category child : children) {
+        total += child.totalProducts();
+    }
+    return total;
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "O <code>main</code> pede o total de Computers, que tem duas filhas: Laptops (12) e Desktops (4). Prevê: no momento mais fundo, quantos frames vão estar na stack ao mesmo tempo?",
+    "stack": [ { "name": "main" } ] },
+  { "line": 6, "say": "Frame novo para <code>totalProducts</code>, com <code>this</code> = Computers. O <code>total</code> começa nos produtos de Computers: 1. O <code>main</code> fica à espera na linha 2.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "1"]] } ] },
+  { "line": 7, "say": "Primeira volta do <code>for</code>: <code>child</code> = Laptops.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "1"], ["child", "Laptops"]] } ] },
+  { "line": 8, "say": "O <code>+=</code> ainda não pode somar: falta o total de Laptops. Para o saber, o method chama-se a si próprio. O que acontece à stack?",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "1"], ["child", "Laptops"]] } ] },
+  { "line": 6, "say": "Mais um frame, do <strong>mesmo</strong> method. Este <code>total</code> é outra variável: vive no frame de Laptops e vale 12. O de Computers continua lá em baixo, com 1, à espera na linha 8.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "1"], ["child", "Laptops"]], "at": 8 }, { "name": "totalProducts", "vars": [["this", "Laptops"], ["total", "12"]] } ] },
+  { "line": 7, "say": "Laptops não tem filhas: a lista está vazia e o <code>for</code> dá 0 voltas. É o base case, sem nenhum <code>if</code>.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "1"], ["child", "Laptops"]], "at": 8 }, { "name": "totalProducts", "vars": [["this", "Laptops"], ["total", "12"]] } ] },
+  { "line": 10, "say": "Laptops devolve o seu total. Para onde vai este 12?", "ret": "12",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "1"], ["child", "Laptops"]], "at": 8 }, { "name": "totalProducts", "vars": [["this", "Laptops"], ["total", "12"]] } ] },
+  { "line": 8, "say": "O frame de Laptops sai (pop). O 12 aterra na linha 8, no frame de Computers: <code>total</code> = 1 + 12 = 13.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "13"], ["child", "Laptops"]] } ] },
+  { "line": 7, "say": "Segunda volta: <code>child</code> = Desktops. Prevê o que vem a seguir.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "13"], ["child", "Desktops"]] } ] },
+  { "line": 6, "say": "Frame novo para Desktops, no sítio onde esteve o de Laptops. A stack volta a ter 3 frames, nunca 4: Laptops e Desktops nunca estão lá ao mesmo tempo.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "13"], ["child", "Desktops"]], "at": 8 }, { "name": "totalProducts", "vars": [["this", "Desktops"], ["total", "4"]] } ] },
+  { "line": 10, "say": "Desktops também é folha: 0 voltas, devolve 4.", "ret": "4",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "13"], ["child", "Desktops"]], "at": 8 }, { "name": "totalProducts", "vars": [["this", "Desktops"], ["total", "4"]] } ] },
+  { "line": 8, "say": "Pop. <code>total</code> = 13 + 4 = 17.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "17"], ["child", "Desktops"]] } ] },
+  { "line": 10, "say": "Não há mais filhas: o <code>for</code> termina (o <code>child</code> morre com ele) e Computers devolve 17.", "ret": "17",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalProducts", "vars": [["this", "Computers"], ["total", "17"]] } ] },
+  { "line": 2, "say": "Pop. O 17 chega ao <code>main</code>, que o imprime. Resposta à previsão: no máximo 3 frames (o <code>main</code>, Computers e uma folha). A altura da stack segue a <strong>profundidade</strong> da árvore, não o número de categorias.", "out": "17",
+    "stack": [ { "name": "main" } ] }
+]
+</script>
+</div>
+
+<h2>StackOverflowError: quando a stack enche</h2>
+<p>
+A call stack de cada thread tem um tamanho limitado. A especificação da JVM diz o que acontece quando não chega: "If the computation in a thread requires a larger Java Virtual
+Machine stack than is permitted, the Java Virtual Machine throws a <code>StackOverflowError</code>"
+(<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.2">JVMS §2.5.2</a>). O javadoc resume a causa típica: "Thrown when a stack overflow occurs
+because an application recurses too deeply" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/StackOverflowError.html">javadoc</a>).
+</p>
+<p>
+Quão grande? Depende da plataforma. A opção <code>-Xss</code> muda o tamanho, e o valor por omissão é 1024 KB no Linux e no macOS x64; no Windows, "depends on virtual memory"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/java.html">java, -Xss</a>). Medi no JDK 25, neste Windows, com um method que só se chama a si próprio:
+cerca de <strong>22&nbsp;000 chamadas</strong> antes de rebentar (22&nbsp;245 a 22&nbsp;492, conforme a vez); com <code>-Xss512k</code>, cerca de 9&nbsp;500; com <code>-Xss2m</code>, cerca de
+87&nbsp;000. Num method com mais variáveis, cada frame ocupa mais e cabem menos.
+</p>
+<p>
+Repara no nome: é um <strong>Error</strong>, não uma exception. "An <code>Error</code> is a subclass of <code>Throwable</code> that indicates serious problems that a reasonable
+application should not try to catch" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Error.html">javadoc de Error</a>). Não o apanhes com
+<code>catch</code>: corrige a causa.
+</p>
+
+<h3>Como aparece nos logs</h3>
+<pre><code class="language-java">public class Installments {
+    static int installmentsLeft(int n) {
+        return installmentsLeft(n - 1);    // no base case
+    }
+
+    public static void main(String[] args) {
+        System.out.println(installmentsLeft(12));
+    }
+}</code></pre>
+<pre class="err"><code>Exception in thread "main" java.lang.StackOverflowError
+	at Installments.installmentsLeft(Installments.java:3)
+	at Installments.installmentsLeft(Installments.java:3)
+	at Installments.installmentsLeft(Installments.java:3)
+	... (1021 linhas iguais)</code></pre>
+<p>
+Contei as linhas: são 1025, o cabeçalho mais 1024 frames, todos iguais. A JVM só imprime os 1024 frames de cima (é a opção <code>MaxJavaStackTraceDepth</code>, que vale 1024 por
+omissão; verificado no JDK 25). <strong>O <code>main</code> nem aparece</strong>: está mais de 20&nbsp;000 frames abaixo. Num stack trace destes, não procures o início. Procura a
+linha (ou o grupo de linhas) que se repete: é a chamada que não converge.
+</p>
+
+<h3>As três causas</h3>
+<table>
+  <thead><tr><th>Causa</th><th>Exemplo na loja</th><th>Porque não converge</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Sem base case</strong></td><td><code>installmentsLeft(n)</code> sem um <code>if (n == 0) return 0;</code></td><td>Nada a faz parar. O Princeton chama-lhe
+    "Missing base case": "it will repeatedly call itself and never return".</td></tr>
+    <tr><td><strong>A chamada não avança</strong></td><td><code>total += totalProducts();</code> (esqueceste o <code>child.</code>)</td><td>Chama-se com o mesmo object, que tem as
+    mesmas filhas, para sempre. Traiçoeiro: numa folha o <code>for</code> não corre e devolve o certo (verificado). Um teste só com folhas passa.</td></tr>
+    <tr><td><strong>Ciclo nos dados</strong></td><td>No backoffice, alguém põe Laptops como pai de Electronics.</td><td>O código está certo; os dados é que não acabam.</td></tr>
+  </tbody>
+</table>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  L["Laptops"] -->|parent| C["Computers"]
+  C -->|parent| E["Electronics"]
+  E -->|"parent (erro)"| L
+  linkStyle 2 stroke:#ff5555,stroke-width:2px
+</pre>
+<figcaption>Para montar o breadcrumb de Laptops, sobe-se pelos pais até à raiz. Com o erro nos dados, não há raiz: Laptops, Computers, Electronics, Laptops, …</figcaption>
+</figure>
+
+<h3>O clássico das entities: o <code>toString</code> nos dois sentidos</h3>
+<p>Nas entities JPA (fase 10), uma categoria costuma conhecer o pai e as filhas. Junta um <code>toString()</code> que mostra tudo, como o que o IDE gera:</p>
+<pre><code class="language-java">import java.util.ArrayList;
+import java.util.List;
+
+public class CategoryEntity {
+    private final String name;
+    private CategoryEntity parent;
+    private final List&lt;CategoryEntity&gt; children = new ArrayList&lt;&gt;();
+
+    public CategoryEntity(String name) {
+        this.name = name;
+    }
+
+    public void addChild(CategoryEntity child) {
+        children.add(child);
+        child.parent = this;
+    }
+
+    @Override
+    public String toString() {
+        return "CategoryEntity{name=" + name
+                + ", parent=" + parent
+                + ", children=" + children + "}";
+    }
+}</code></pre>
+<p>Antes do <code>addChild</code>, <code>println(electronics)</code> funciona. Depois, <code>println(laptops)</code> rebenta (verificado no JDK 25):</p>
+<pre class="err wide"><code>Exception in thread "main" java.lang.StackOverflowError
+	...
+	at java.base/java.util.AbstractCollection.toString(AbstractCollection.java:459)
+	at java.base/java.lang.String.valueOf(String.java:4530)
+	at CategoryEntity.toString(CategoryEntity.java:20)
+	at java.base/java.lang.String.valueOf(String.java:4530)
+	at CategoryEntity.toString(CategoryEntity.java:20)
+	at java.base/java.lang.String.valueOf(String.java:4530)
+	at java.base/java.lang.StringBuilder.append(StringBuilder.java:173)
+	at java.base/java.util.AbstractCollection.toString(AbstractCollection.java:459)
+	...</code></pre>
+<p>
+O <code>toString</code> de Laptops imprime o pai (Electronics), cujo <code>toString</code> imprime as filhas, onde está Laptops, cujo <code>toString</code> imprime o pai… Ninguém
+escreveu uma chamada recursiva, mas ela existe: o ciclo está nas references entre objects. Aqui o grupo que se repete tem várias linhas. O <code>@ToString</code> e o
+<code>@EqualsAndHashCode</code> do Lombok fazem o mesmo. O Jackson, ao converter estas entities para JSON, entra no mesmo ciclo: conforme a versão, acaba num
+<code>StackOverflowError</code> ou num erro do próprio Jackson ao passar os 1000 níveis de profundidade, o limite por omissão desde a 2.16
+(<a href="https://github.com/FasterXML/jackson-core/blob/2.16/README.md">README do jackson-core</a>). As soluções (DTOs, ou excluir um dos lados) ficam para a fase 10.
+</p>
+
+<h2>Recursão ou ciclo?</h2>
+<table>
+  <thead><tr><th>Forma dos dados</th><th>Escolha</th><th>Porquê</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Árvore</strong>: ramos, profundidade pequena (as categorias de uma loja raramente passam dos 5 níveis)</td><td>recursão</td><td>O código tem a forma dos dados, e
+    a stack nunca chega perto do limite: 5 níveis são 5 frames.</td></tr>
+    <tr><td><strong>Linha reta</strong>: subir pelos pais até à raiz; uma cadeia de movimentos em que cada um aponta para o anterior</td><td>ciclo (<code>while</code>)</td><td>Não há
+    ramos para combinar, e uma cadeia longa rebenta a stack mesmo com o base case certo. Medi: contar recursivamente 10&nbsp;000 movimentos funciona, 20&nbsp;000 dão
+    <code>StackOverflowError</code>. O Princeton chama-lhe "Excessive memory requirements".</td></tr>
+  </tbody>
+</table>
+<p>
+E repara na diferença de sintomas para o mesmo erro de lógica, a repetição que nunca acaba. Num ciclo, o programa <strong>fica preso</strong>, sem erro, a gastar CPU (o aquecimento
+4). Numa recursão, <strong>rebenta</strong> em milissegundos com <code>StackOverflowError</code>, porque cada chamada gasta um frame. Aumentar o <code>-Xss</code> não resolve uma
+recursão infinita: só a faz rebentar mais tarde.
+</p>
+
+<h2>No caderno: entrar e sair</h2>
+<pre><code class="language-java">static void visit(Category c, int level) {
+    System.out.println(level + " in " + c.name());
+    for (Category child : c.children()) {
+        visit(child, level + 1);
+    }
+    System.out.println(level + " out " + c.name());
+}
+
+// main: visit(computers, 0);
+// Computers has Laptops and Desktops, in this order</code></pre>
+<p>Desenha a call stack (com o <code>level</code> de cada frame) no momento em que aparece <code>1 in Laptops</code>. Depois escreve a saída completa. Por fim: se chamasses
+<code>visit(electronics, 0)</code>, quantos frames haveria, no máximo, ao mesmo tempo (contando o <code>main</code>)?</p>
+<details>
+<summary>Solução (depois de desenhares)</summary>
+<p>Stack no momento de <code>1 in Laptops</code>, de cima para baixo: <code>visit(Laptops, 1)</code> · <code>visit(Computers, 0)</code>, à espera na chamada dentro do
+<code>for</code> · <code>main</code>.</p>
+<pre class="out"><code>0 in Computers
+1 in Laptops
+1 out Laptops
+1 in Desktops
+1 out Desktops
+0 out Computers</code></pre>
+<p>Verificado no JDK 25. O <code>out</code> de uma categoria só sai depois de todas as que estão debaixo dela terem saído: o último frame a entrar é o primeiro a sair. Com
+Electronics, o máximo são <strong>4</strong> frames: <code>main</code>, Electronics, Computers e uma folha (Laptops ou Desktops).</p>
+</details>
+
+<h2>Termina, rebenta ou fica preso?</h2>
+<div class="sort-drop" data-prompt="Arrasta cada caso para o que acontece quando corre. Pergunta-te: cada repetição fica mais perto do fim? E a repetição é uma chamada ou uma volta de um ciclo?">
+  <div class="sd-bucket" data-key="ends">Termina</div>
+  <div class="sd-bucket" data-key="soe"><code>StackOverflowError</code></div>
+  <div class="sd-bucket" data-key="stuck">Fica preso, sem erro</div>
+  <div class="sd-item" data-key="ends" data-why="Cada chamada desce um nível e as folhas são o base case (o for dá 0 voltas). 3 níveis são 3 frames: muito longe do limite.">O <code>totalProducts()</code> da lição, em Electronics</div>
+  <div class="sd-item" data-key="soe" data-why="Sem o child., chama-se a si próprio com o mesmo object, que tem filhas, por isso volta a chamar-se, sem fim (verificado: StackOverflowError).">O mesmo method com <code>total += totalProducts();</code> (sem <code>child.</code>), em Computers</div>
+  <div class="sd-item" data-key="ends" data-why="Laptops não tem filhas: o for dá 0 voltas e a linha com o bug nunca corre. Devolve 12, o valor certo (verificado). É por isso que um teste só com folhas deixa passar este bug.">O mesmo method com <code>total += totalProducts();</code>, mas em Laptops</div>
+  <div class="sd-item" data-key="soe" data-why="O base case existe, mas o valor salta por cima dele: -1, -2, -3… nunca chega a 0. Não converge.">Com <code>if (n == 0) return 0;</code> e <code>return installmentsLeft(n - 1);</code>, chamado com <code>-1</code></div>
+  <div class="sd-item" data-key="soe" data-why="O código recursivo está certo, mas os pais formam um ciclo: cada chamada sobe mais um pai e nunca há raiz. É a Parte 3 do exercício.">O breadcrumb recursivo, depois de Laptops passar a pai de Electronics</div>
+  <div class="sd-item" data-key="stuck" data-why="O mesmo ciclo nos dados, mas a subir com um while: as voltas não gastam stack. Corri-o: passados 2 segundos continuava a dar voltas (mais de 700 milhões), sem erro.">Um <code>while</code> que sobe pelos pais até encontrar a raiz, com o mesmo ciclo nos dados</div>
+  <div class="sd-item" data-key="soe" data-why="O toString de um imprime o outro, que imprime o primeiro… O ciclo está nas references entre objects (verificado no JDK 25). É o @ToString do Lombok em entities nos dois sentidos.">O <code>toString()</code> que mostra <code>parent</code> e <code>children</code>, numa categoria que tem pai</div>
+  <div class="sd-item" data-key="soe" data-why="O base case está certo (m == null), mas são 100&nbsp;000 frames, e no JDK 25 deste Windows rebenta a partir de ~20&nbsp;000. Uma linha reta tão comprida pede um ciclo.">Contar recursivamente uma cadeia de 100&nbsp;000 movimentos, com base case certo</div>
+  <div class="sd-item" data-key="stuck" data-why="É o aquecimento 4: o continue salta o i++ e a mesma linha em branco é testada para sempre. Um ciclo não gasta stack.">O <code>while</code> com <code>continue</code> antes do <code>i++</code>, num ficheiro com uma linha em branco</div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0022-setup">
+  <li><label><input type="checkbox"><span>Movi a <code>exercicios\0021</code> para <code>exercicios-passados\</code> (a adenda continua lá, se a quiseres fazer).</span></label></li>
+  <li><label><input type="checkbox"><span><code>exercicios\0022\main</code>: botão direito → <em>Mark Directory as</em> → <em>Sources Root</em>. <code>exercicios\0022\test</code>: → <em>Test Sources Root</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Se aparecer <code>duplicate class</code>: confirma que <code>exercicios-passados</code> está como <em>Excluded</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 12 vermelhos, 4 verdes. Três dos vermelhos dizem <code>expected: &lt;java.lang.IllegalStateException&gt; but was: &lt;java.lang.StackOverflowError&gt;</code>: é o bug que está em produção. O <code>Main</code> imprime <code>Electronics: 28 products</code> e rebenta com <code>UnsupportedOperationException: TODO: Part 1</code>.</span></label></li>
+</ul>
+
+<h3>No debugger: os frames de uma recursão</h3>
+<p>Na <a href="0017-debugger-parar-inspecionar-avancar.html">Lição 17</a> procuraste uma variável de outro frame e o IntelliJ respondeu <code>Cannot find local variable</code>.
+Agora vais vê-las a todas.</p>
+<ul class="checklist" data-key="0022-debug">
+  <li><label><input type="checkbox"><span>No <code>Category.java</code>, põe um breakpoint na linha <code>int total = products;</code> e corre o <code>Main</code> em modo debug.</span></label></li>
+  <li><label><input type="checkbox"><span>Para em Electronics. Carrega em <em>Resume</em> (F9) duas vezes: Computers, depois Laptops.</span></label></li>
+  <li><label><input type="checkbox"><span>No painel <em>Frames</em> estão três <code>totalProducts</code> e o <code>main</code>. Clica no segundo <code>totalProducts</code>: no <em>Variables</em> aparecem o <code>this</code> = Computers, o <code>total</code> = 1 e o <code>child</code> = Laptops. Clica no terceiro: Electronics, com <code>total</code> = 2.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+
+<h3>Parte 1: a profundidade da árvore (<code>Category.maxDepth</code>)</h3>
+<ul>
+  <li>Devolve quantos níveis tem a árvore a contar desta categoria, ela incluída. Uma categoria sem subcategorias tem <code>1</code>. Na árvore da lição, Computers tem
+  <code>2</code> e Electronics tem <code>3</code>.</li>
+  <li>Conta o ramo mais fundo, seja ele o da primeira filha ou de outra qualquer.</li>
+  <li>Os produtos não contam: uma categoria com 0 produtos é um nível como as outras.</li>
+  <li>Regra do exercício: o method é recursivo.</li>
+</ul>
+
+<h3>Parte 2: o caminho até uma categoria (<code>Category.pathTo</code>)</h3>
+<ul>
+  <li><code>pathTo(String target)</code> devolve o caminho desde esta categoria até à categoria chamada <code>target</code>, com os nomes separados por <code>" &gt; "</code>
+  (espaço, <code>&gt;</code>, espaço): <code>electronics.pathTo("Laptops")</code> → <code>Electronics &gt; Computers &gt; Laptops</code>. Se <code>target</code> for o nome desta
+  categoria, devolve só esse nome.</li>
+  <li>Procura só nesta categoria e debaixo dela: <code>computers.pathTo("Phones")</code> não encontra.</li>
+  <li>O nome tem de ser igual, maiúsculas incluídas: <code>"laptops"</code> não encontra <code>Laptops</code>.</li>
+  <li>Se houver mais do que uma categoria com esse nome, devolve o caminho da primeira que aparece quando se percorre a árvore pela ordem das listas, descendo por cada filha
+  até ao fim antes de passar à seguinte.</li>
+  <li>Não encontrou → <code>IllegalArgumentException</code> com <code>Category not found: X</code>, onde <code>X</code> é o <code>target</code> tal como veio.</li>
+  <li><code>target</code> <code>null</code> → <code>IllegalArgumentException</code> com <code>Category name is required</code>.</li>
+  <li><code>children</code> nunca é <code>null</code> e esta árvore não tem ciclos (não testo).</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>CategoryTest</code>: a árvore <code>A &gt; B &gt; C &gt; D</code> com uma segunda filha <code>E</code> em <code>A</code> (o ramo mais
+fundo é o primeiro) → <code>maxDepth</code> <code>4</code>; Computers → <code>2</code>; uma folha com 0 produtos → <code>1</code>; <code>electronics.pathTo("laptops")</code> →
+<code>Category not found: laptops</code>; <code>computers.pathTo("Laptops")</code> → <code>Computers &gt; Laptops</code>; <code>computers.pathTo("Phones")</code> →
+<code>Category not found: Phones</code>; <code>laptops.pathTo("Desktops")</code> → <code>Category not found: Desktops</code>; <code>electronics.pathTo("Desktops")</code> →
+<code>Electronics &gt; Computers &gt; Desktops</code>; uma árvore com <code>Accessories</code> em <code>Electronics &gt; Computers &gt; Laptops</code> e outra em
+<code>Electronics &gt; Phones</code> → <code>Electronics &gt; Computers &gt; Laptops &gt; Accessories</code>.</p>
+
+<h3>Parte 3: o breadcrumb que rebentou em produção (<code>Breadcrumbs.path</code>)</h3>
+<p>
+O <code>Breadcrumbs.path(rows, id)</code> monta o breadcrumb de cada página de produto a partir das linhas da tabela de categorias (<code>CategoryRow</code>: <code>id</code>,
+<code>name</code>, <code>parentId</code>; <code>parentId</code> <code>0</code> quer dizer "sem pai"). Funciona com dados certos. Na sexta à noite, alguém no backoffice pôs Laptops
+como pai de Electronics, e cada página de um portátil passou a dar erro, com um stack trace de 1024 linhas iguais nos logs. Corrige o <code>path</code> para cumprir isto:
+</p>
+<ul>
+  <li>Com dados certos, faz o mesmo que hoje: os 3 testes verdes continuam verdes, para caminhos de qualquer comprimento, incluindo um que passe por todas as linhas da
+  tabela.</li>
+  <li>Se, ao subir pelos pais a partir de <code>id</code>, nunca se chegar a uma categoria sem pai (os pais formam um ciclo), lança <code>IllegalStateException</code> com
+  <code>Category cycle detected from id N</code>, onde <code>N</code> é o <code>id</code> que foi pedido. Isto inclui uma categoria que é pai de si própria e um ciclo que
+  está acima da categoria pedida. Nunca <code>StackOverflowError</code>.</li>
+  <li>Um <code>id</code> que não existe, ou um <code>parentId</code> que aponta para uma linha que não existe → <code>IllegalArgumentException</code> com
+  <code>Unknown category id: X</code>, onde <code>X</code> é o id em falta (já funciona; tem de continuar). Com o array vazio, o id pedido é o que falta.</li>
+  <li>Não mudes o <code>CategoryRow</code>. Não testo <code>rows</code> <code>null</code> nem ids repetidos.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>BreadcrumbsTest</code>: <code>{(1, "A", 42)}</code> com id 1 → <code>Unknown category id: 42</code>; array vazio com id 1 →
+<code>Unknown category id: 1</code>; uma cadeia certa de 50 categorias (cada uma pai da seguinte), pedida a partir da última → os 50 nomes; uma cadeia certa de 4 linhas que usa
+todas as linhas da tabela, pedida a partir da última → os 4 nomes; um anel de 30 categorias (cada uma pai da seguinte, e a última pai da primeira) pedido a partir do id 17 →
+<code>Category cycle detected from id 17</code>; as linhas em qualquer ordem no array (uma filha antes do pai) → o caminho normal.</p>
+<p><strong>Os teus testes:</strong> no <code>BreadcrumbsTest</code>, junta pelo menos 2 testes teus. Vou corrê-los contra dois <code>Breadcrumbs</code> partidos: um que recusa
+qualquer caminho com mais de 10 níveis, e outro que recusa o caminho certo que passa por todas as linhas da tabela. Cada um tem de pôr pelo menos um teste (teu ou do enunciado)
+a vermelho.</p>
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Electronics: 28 products
+depth: 3
+Electronics &gt; Computers &gt; Laptops
+Electronics &gt; Computers &gt; Laptops
+corrupted: Category cycle detected from id 3</code></pre>
+
+<h3>Desafio: impedir o ciclo antes de gravar (<code>Breadcrumbs.wouldCreateCycle</code>)</h3>
+<p>Defender na leitura não chega: o backoffice devia recusar a mudança. Escreve <code>wouldCreateCycle(CategoryRow[] rows, int id, int newParentId)</code>, que diz se mudar o
+pai da categoria <code>id</code> para <code>newParentId</code> criaria um ciclo:</p>
+<ul>
+  <li>Devolve <code>true</code> se <code>newParentId</code> for o próprio <code>id</code>, ou se <code>newParentId</code> estiver debaixo de <code>id</code> (a qualquer
+  profundidade). Senão, <code>false</code>.</li>
+  <li><code>newParentId</code> <code>0</code> (passar a raiz) → <code>false</code>.</li>
+  <li><code>id</code> que não existe → <code>IllegalArgumentException</code> com <code>Unknown category id: X</code> (X = <code>id</code>), mesmo que o
+  <code>newParentId</code> também não exista. Senão, um <code>newParentId</code> diferente de 0 que não existe → a mesma exception, com X = <code>newParentId</code>.</li>
+  <li>Os dados atuais não têm ciclos (não testo).</li>
+</ul>
+<p>Com as linhas do <code>BreadcrumbsTest</code> (1 Electronics, 2 Computers debaixo de 1, 3 Laptops debaixo de 2, 4 Phones debaixo de 1): <code>(1, 3)</code> →
+<code>true</code>; <code>(2, 3)</code> → <code>true</code>; <code>(1, 4)</code> → <code>true</code>; <code>(2, 2)</code> → <code>true</code>; <code>(3, 4)</code> →
+<code>false</code>; <code>(3, 1)</code> → <code>false</code>; <code>(4, 0)</code> → <code>false</code>; <code>(9, 1)</code>, <code>(9, 8)</code> e <code>(9, 0)</code> →
+<code>Unknown category id: 9</code>; <code>(3, 8)</code> → <code>Unknown category id: 8</code>. O teste <code>(1, 3)</code> já está feito. Escreve pelo menos mais 4. Vou corrê-los
+contra três versões partidas: uma que não deteta mudar uma categoria para debaixo de si própria, uma que rebenta quando o novo pai é <code>0</code>, e uma que devolve
+<code>false</code> quando o novo pai não existe.</p>
+
+<h3>Guardar no Git</h3>
+<ul class="checklist" data-key="0022-git">
+  <li><label><input type="checkbox"><span><code>git add exercicios/0022</code>, <code>git diff --staged --stat</code> (só ficheiros da 0022) e <code>git commit</code> com uma mensagem tua, em inglês e no imperativo. A <code>0021</code> movida e a <code>out</code> ficam para a fase 6.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="1" data-why="Numa folha, children é uma lista vazia: o for dá 0 voltas e o method devolve products sem se chamar. O base case está na forma dos dados. E como cada chamada desce um nível, chega sempre a uma folha.">
+  <p class="q">1. O <code>totalProducts()</code> da lição não tem nenhum <code>if</code>. Como é que ele para?</p>
+  <div class="opts">
+    <button>Não para: sem um if não há base case possível</button>
+    <button>Numa folha, o for dá zero voltas e devolve logo</button>
+    <button>A JVM deteta a recursão e converte-a num ciclo</button>
+    <button>Para quando o total chega ao número de produtos</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="Electronics → Computers → Laptops (ou Desktops): 3 frames de totalProducts, mais o main. Phones só entra depois de o ramo de Computers ter saído todo. A altura da stack segue a profundidade da árvore, não o número de categorias nem de produtos.">
+  <p class="q">2. Em <code>electronics.totalProducts()</code>, com a árvore da lição, quantos frames de <code>totalProducts</code> estão na stack, no máximo, ao mesmo tempo?</p>
+  <div class="opts">
+    <button>1, porque cada chamada acaba antes da seguinte</button>
+    <button>5, um frame por cada categoria da árvore toda</button>
+    <button>3, um por nível do ramo mais fundo da árvore</button>
+    <button>28, um frame por cada produto que entra no total</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="'A new frame is created each time a method is invoked' (JVMS §2.6). O total é uma variável local: cada chamada tem a sua, no seu frame. O de Computers (13) espera lá em baixo enquanto o de Desktops (4) trabalha.">
+  <p class="q">3. Na animação, o <code>total</code> valia 13 num frame e 4 no frame de cima, ao mesmo tempo. Como é possível, se é o mesmo method?</p>
+  <div class="opts">
+    <button>Cada chamada tem um frame com as suas variáveis</button>
+    <button>O total é um field do record e muda a cada filha</button>
+    <button>A JVM guarda o valor anterior e repõe-no no fim</button>
+    <button>É um erro: o mesmo method partilha um só total</button>
+  </div>
+</div>
+<div class="quiz" data-correct="3" data-why="A JVM imprime só os 1024 frames de cima (MaxJavaStackTraceDepth; contei 1025 linhas com o cabeçalho). A linha repetida é a chamada que não converge. O main está cerca de 20&nbsp;000 frames mais abaixo e não chega a aparecer.">
+  <p class="q">4. Nos logs: <code>StackOverflowError</code> e 1024 linhas iguais <code>at Category.totalProducts(Category.java:8)</code>, sem nenhum <code>main</code>. O que
+  concluis?</p>
+  <div class="opts">
+    <button>A JVM apagou o main quando a stack ficou cheia</button>
+    <button>O method foi chamado 1024 vezes por um ciclo for</button>
+    <button>Faltou memória no heap para os objects criados</button>
+    <button>Recursão sem fim; o trace só mostra o topo dela</button>
+  </div>
+</div>
+<div class="quiz" data-correct="1" data-why="StackOverflowError é uma subclass de Error, que 'indicates serious problems that a reasonable application should not try to catch' (javadoc). Não é uma exception, nem checked nem unchecked. Corrige-se a causa: o base case, o argumento que não avança, ou os dados.">
+  <p class="q">5. O que é um <code>StackOverflowError</code>?</p>
+  <div class="opts">
+    <button>Uma unchecked exception, como a IllegalStateException</button>
+    <button>Um Error: corriges a causa em vez de o apanhares</button>
+    <button>Uma checked exception, que tens de declarar no method</button>
+    <button>Um aviso do javac que aparece logo ao compilar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="2" data-why="Com -Xss8m medi cerca de 206&nbsp;000 chamadas antes de rebentar, em vez de 22&nbsp;000. Mas um ciclo nos dados é infinito: qualquer stack enche. O -Xss só ajuda uma recursão finita e funda, e mesmo aí um while costuma ser melhor.">
+  <p class="q">6. O breadcrumb rebenta com <code>StackOverflowError</code> por causa de um ciclo nos dados. Correr a aplicação com <code>-Xss8m</code> (uma stack 8 vezes maior)
+  resolve?</p>
+  <div class="opts">
+    <button>Sim: com mais stack, a recursão chega ao fim</button>
+    <button>Sim, desde que a stack seja maior do que o heap</button>
+    <button>Não: a recursão não acaba, qualquer stack enche</button>
+    <button>Não, porque o -Xss muda só o tamanho do heap</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (2 ou 3 frases): a Rita abre a página do portátil que quer comprar, e o breadcrumb dessa página tem o ciclo nos dados. Com a tua
+correção, o <code>path</code> lança <code>IllegalStateException</code> em vez de rebentar a stack. O que deve a página fazer: dar erro, ou mostrar o produto sem breadcrumb? E
+quem tem de saber que os dados estão estragados?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://introcs.cs.princeton.edu/java/23recursion/">Princeton IntroCS, 2.3 Recursion</a> (Sedgewick e Wayne, ~25 min): lê "Your first recursive program",
+  "Mathematical induction" e "Pitfalls of recursion". Os exemplos são matemáticos, mas as armadilhas são as desta lição. Para a JVM:
+  <a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.2">JVMS §2.5.2</a> (a stack e o <code>StackOverflowError</code>) e
+  <a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6">§2.6</a> (frames). Resumo para consulta:
+  <a href="../reference/java-basico.html#recursao">Referência: Java básico → recursão</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro: porque é que um method recursivo para, como ler um stack trace de 1024 linhas, ou porque é que o teu
+  <code>pathTo</code> devolve o caminho errado. Quando acabares, diz-me o resultado do aquecimento, do quiz e da classificação (quantos cartões falhaste na
+  <strong>1.ª</strong> verificação), o caderno e a resposta à pergunta de Produto. Deixa tudo em <code>exercicios\0022\</code>: eu corro os testes do enunciado, os casos
+  escondidos e os teus testes contra as versões partidas.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0021-class-loading-e-javap.html">← Adenda: class loading e javap</a>
+    <a href="../reference/java-basico.html#recursao">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

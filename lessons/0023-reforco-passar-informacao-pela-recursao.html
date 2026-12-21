@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 23 · Reforço: passar informação pela recursão (as 3 perguntas)</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 23 · ~30 min · Fase 3: Memória e JVM · reforço da Lição 22</p>
+  <h1>Reforço: passar informação pela recursão</h1>
+  <p class="subtitle">No fim, usas as 3 perguntas clássicas da recursão (as da Lição 22) para desenhar um method recursivo, incluindo os parâmetros que lhe tens de
+  acrescentar. Também sabes que informação <strong>desce</strong> como parâmetro e que
+  informação <strong>sobe</strong> como <code>return</code>. Escreves 3 methods recursivos, e em cada um a ajuda é menor: o primeiro tem esqueleto, o segundo só a assinatura e
+  o terceiro nada.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Porque é que esta lição existe</span>
+  <p>No exercício da <a href="0022-recursao-e-stackoverflowerror.html">Lição 22</a> acertaste todas as perguntas em palavras: o ramo mais fundo + 1, "o meu nome + o
+  caminho da filha", o id pedido que tem de viajar até ao fim. Ficaste preso noutro ponto, sempre o mesmo: <strong>passar essa ideia para o código</strong> quando a
+  informação tem de ir de uma chamada para a seguinte. Esta lição trata só disso.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>Qualquer árvore</strong> em que precisas de saber "a que profundidade estou": menus que só mostram N níveis, comentários com respostas indentadas, um
+    organigrama em que cada pessoa herda as permissões da chefia.</li>
+    <li><strong>Subir por <code>parentId</code></strong> numa tabela: breadcrumbs, a categoria raiz de um produto, a validação de ciclos antes de gravar.</li>
+    <li><strong>Em entrevista</strong>: "escreve um method que diga a profundidade de um nó" ou "conta os nós abaixo do nível k". A pergunta que te vão fazer a seguir é
+    "porque é que precisaste de um helper method?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Um method static não faz override: esconde o do pai (hiding). A escolha é feita pelo javac, com o tipo declarado da variável (Payment), e não com o object criado. Verificado no JDK 25: imprime EUR, e com -Xlint o javac avisa 'static method should be qualified by type name, Payment'. É a regra da Lição 15: a JVM só escolhe em runtime os methods de instância.">
+  <p class="q">1. O que imprime este código?</p>
+<pre><code class="language-java">class Payment { static String currency() { return "EUR"; } }
+class CardPayment extends Payment { static String currency() { return "USD"; } }
+
+Payment p = new CardPayment();
+System.out.println(p.currency());</code></pre>
+  <div class="opts">
+    <button>EUR, porque o static segue o tipo declarado</button>
+    <button>USD, porque o object criado é um CardPayment</button>
+    <button>Não compila, porque um static exige a classe</button>
+    <button>Lança exception, porque p não tem esse method</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Cada chamada tem o seu frame. O frame de baixo do de Laptops é a chamada de Computers, que está parada na linha do child.totalProducts(), à espera. Ao clicares nele, o Variables mostra as variáveis dela: this = Computers, total = 1, child = Laptops. Na Lição 17 viste o 'Cannot find local variable' porque procuravas a variável no frame errado.">
+  <p class="q">2. Paraste num breakpoint do <code>totalProducts()</code> de Laptops. No painel <em>Frames</em>, clicas no <code>totalProducts</code> que está logo abaixo. O que
+  mostra o <em>Variables</em>?</p>
+  <div class="opts">
+    <button>As variáveis da chamada de Computers, à espera</button>
+    <button>As variáveis de Laptops: o method é igual</button>
+    <button>Cannot find local variable: os frames estão fechados</button>
+    <button>Só os fields static, porque não há object</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O --staged compara a staging area com o último commit. A primeira mudança entrou na staging area com o add; a segunda só existe no ficheiro (working tree) e aparece no git diff sem --staged. Lição 19.">
+  <p class="q">3. Mudaste o <code>Category.java</code>, fizeste <code>git add</code> e depois voltaste a mudá-lo. O que mostra o <code>git diff --staged</code>?</p>
+  <div class="opts">
+    <button>Só a primeira mudança, a que está staged</button>
+    <button>Só a segunda mudança, ainda sem o add</button>
+    <button>As duas mudanças, juntas, contra o último commit</button>
+    <button>Nada, porque o diff só compara dois commits</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Foi o teu maxDepth da Lição 22. Cada nível chama o ramo da filha duas vezes, e cada uma dessas chamadas faz o mesmo no nível de baixo: o trabalho duplica a cada nível. Medi-o: profundidade 28 levava cerca de 1 segundo; depois de guardares a resposta numa variável, menos de 1 ms. A JVM não guarda respostas por ti.">
+  <p class="q">4. O resultado deste código está certo. Qual é o problema?</p>
+<pre><code class="language-java">for (Category child : children) {
+    if (child.maxDepth() &gt; depth) {
+        depth = child.maxDepth();
+    }
+}</code></pre>
+  <div class="opts">
+    <button>O ramo é percorrido duas vezes por nível</button>
+    <button>Rebenta com StackOverflowError numa árvore de três níveis</button>
+    <button>A segunda chamada devolve sempre um valor diferente</button>
+    <button>Nenhum: a JVM guarda a primeira resposta sozinha</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="tres-perguntas">As 3 perguntas</h2>
+<p>
+Na <a href="0022-recursao-e-stackoverflowerror.html">Lição 22</a> viste 3 perguntas para escrever um method recursivo. São as clássicas: os cursos de estruturas de
+dados chamam-lhes <strong>three-question method</strong> (método das três perguntas) e usam-nas para verificar se uma solução recursiva está certa
+(<a href="https://www.cs.uah.edu/~rcoleman/Common/Basics/Recursion.html">UAH, "Recursion"</a>;
+<a href="https://storm.cis.fordham.edu/~yli/documents/CISC2200Fall21/Recursive_7.pdf">Fordham, CISC 2200, slide 16</a>). As
+<a href="https://www.openbookproject.net/books/pythonds/Recursion/TheThreeLawsofRecursion.html">"three laws of recursion"</a> de Miller e Ranum dizem o mesmo por
+outras palavras. Aqui estão pela ordem em que escreves o código:
+</p>
+<table>
+  <thead><tr><th>Pergunta</th><th>O que te dá no código</th></tr></thead>
+  <tbody>
+    <tr><td><strong>1 · Base case</strong> (caso base): que caso sei responder sem me chamar outra vez?</td>
+      <td>o <code>if</code> que devolve logo (uma folha, a raiz, "sou eu o alvo"); numa árvore, às vezes só a folha (o <code>for</code> dá 0 voltas)</td></tr>
+    <tr><td><strong>2 · Smaller caller</strong> (chamada mais pequena): a quem me chamo, com o quê, e porque é que fica mais perto do base case?</td>
+      <td>a chamada recursiva e os argumentos dela</td></tr>
+    <tr><td><strong>3 · General case</strong> (caso geral): se a chamada me der a resposta certa, como chego à minha?</td>
+      <td>o que fazes com a resposta: o corpo do <code>for</code> ou o que vem depois da chamada</td></tr>
+  </tbody>
+</table>
+<p>
+Os pormenores (o que tens de passar para baixo, como se diz "não está aqui", como se combinam as respostas) não são perguntas novas: saem da 2 e da 3 quando lhes
+respondes a sério. Na tabela de baixo vês onde apareceram no exercício da Lição 22.
+</p>
+<p>
+Antes de escreveres uma linha, <strong>desenha</strong> a árvore ou a cadeia e a conversa entre chamadas: quem pergunta a quem, e o que cada um responde. Foi isso que
+te desbloqueou na Lição 22. Depois de escreveres o código, faz uma <strong>tabela de trace</strong> com uma coluna por parâmetro e confirma um caso normal e um caso
+limite.
+</p>
+
+<p>Aplicadas ao exercício da Lição 22:</p>
+<table>
+  <thead><tr><th>Pergunta</th><th><code>maxDepth</code></th><th><code>pathTo</code></th><th><code>Breadcrumbs.path</code></th></tr></thead>
+  <tbody>
+    <tr><td>1 · base case</td><td>folha → 1</td><td>sou eu o alvo → o meu nome</td><td>sem pai → o meu nome</td></tr>
+    <tr><td>2 · smaller caller</td><td>cada filha: "quantos andares tens?"</td><td>cada filha: "qual é o caminho desde ti?"</td>
+      <td>o pai: "qual é o teu caminho?", passando-lhe <strong>o id pedido e os passos</strong> → <code>(rows, id, id, 0)</code>; os passos dão o limite (<code>rows.length</code>) que trava um ciclo</td></tr>
+    <tr><td>3 · general case</td><td><strong>a maior</strong> + 1</td><td><strong>a primeira</strong> encontrada, com o meu nome à frente; nenhuma → <code>null</code>, que o <code>pathTo</code> público transforma em exception</td><td>o caminho dele + <code>" &gt; "</code> + o meu nome</td></tr>
+  </tbody>
+</table>
+
+<h2>Duas direções: desce como parâmetro, sobe como return</h2>
+<p>
+Numa recursão, a informação só tem dois caminhos. O que a chamada de cima sabe e a de baixo precisa <strong>desce</strong> como argumento. O que a de baixo descobre
+<strong>sobe</strong> como valor de <code>return</code>. Não há um terceiro caminho: as variáveis locais de um frame são só dele
+(<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6.1">JVMS §2.6.1</a>: os parâmetros chegam ao frame novo como variáveis locais dele).
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  A["path · id 3 · steps 0"] -->|"desce: id 2, steps 1"| B["path · id 2 · steps 1"]
+  B -->|"desce: id 1, steps 2"| C["path · id 1 · steps 2"]
+  C -.->|"sobe: Electronics"| B
+  B -.->|"sobe: Electronics > Computers"| A
+  classDef base fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class C base
+</pre>
+<figcaption><code>Breadcrumbs.path(rows, 3)</code> com os dados certos. As setas cheias são argumentos (o <code>requestedId</code>, sempre 3, também desce, mas não cabe no
+desenho). As tracejadas são valores de <code>return</code>. A verde está o base case: Electronics não tem pai.</figcaption>
+</figure>
+
+<p>
+O padrão de código para passar informação para baixo (pergunta 2) tem duas partes: um method <strong>público</strong>, com a assinatura que quem chama conhece e as regras do enunciado, e um method
+<strong>privado</strong>, recursivo, com os parâmetros a mais. Os dois podem ter o mesmo nome, porque os parâmetros são diferentes: é o <strong>overloading</strong>
+(sobrecarga) da <a href="0015-overloading-vs-overriding.html">Lição 15</a>. Ao privado também se chama <strong>helper method</strong> (method auxiliar).
+</p>
+<pre><code class="language-java">// public: what callers see; starts the recursion
+public static String path(CategoryRow[] rows, int id) {
+    return path(rows, id, id, 0);  // current id, requested id, steps
+}
+
+// private: the recursion; extra parameters carry what earlier calls know
+private static String path(CategoryRow[] rows, int id,
+                           int requestedId, int steps) {
+    if (steps &gt; rows.length) {
+        throw new IllegalStateException(
+                "Category cycle detected from id " + requestedId);
+    }
+    CategoryRow row = find(rows, id);
+    if (row.parentId() == 0) {
+        return row.name();
+    }
+    return path(rows, row.parentId(), requestedId, steps + 1)
+            + " &gt; " + row.name();
+}</code></pre>
+
+<h2>Ao vivo: cada frame com os seus parâmetros</h2>
+<p>
+Os dados têm um ciclo acima da categoria pedida: Home (1) tem pai 2, Garden (2) tem pai 1 e Tools (3) tem pai 1. Repara em três colunas: o <code>id</code> muda a cada
+chamada, o <code>requestedId</code> nunca muda e o <code>steps</code> sobe 1 de cada vez. Antes de cada clique, prevê os valores do frame novo.
+</p>
+
+<div class="stack-sim code-wide">
+<pre><code class="language-java">void main() {
+    System.out.println(path(rows, 3));
+}
+
+static String path(CategoryRow[] rows, int id) {
+    return path(rows, id, id, 0);
+}
+
+static String path(CategoryRow[] rows, int id,
+                   int requestedId, int steps) {
+    if (steps &gt; rows.length) {     // rows.length = 3
+        throw new IllegalStateException(
+                "Category cycle detected from id " + requestedId);
+    }
+    CategoryRow row = find(rows, id);
+    if (row.parentId() == 0) {
+        return row.name();
+    }
+    return path(rows, row.parentId(), requestedId, steps + 1)
+            + " &gt; " + row.name();
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "O <code>main</code> pede o caminho da categoria 3 (Tools). Prevê: com <code>steps &gt; 3</code>, em que valor de <code>steps</code> é lançada a exception?",
+    "stack": [ { "name": "main" } ] },
+  { "line": 6, "say": "O <code>path</code> público só arranca a recursão. Passa o <code>id</code> duas vezes (no início, o atual e o pedido são o mesmo) e <code>steps</code> = 0.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]] } ] },
+  { "line": 11, "say": "Frame novo do <code>path</code> privado, com 3 parâmetros que são só dele. <code>0 &gt; 3</code>? Não.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]], "at": 6 }, { "name": "path", "vars": [["id", "3"], ["requestedId", "3"], ["steps", "0"]] } ] },
+  { "line": 19, "say": "Tools tem pai 1. Os argumentos da chamada são calculados <strong>neste</strong> frame: <code>row.parentId()</code> = 1, o <code>requestedId</code> tal como está (3) e <code>steps + 1</code> = 1. Prevê o frame novo.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]], "at": 6 }, { "name": "path", "vars": [["id", "3"], ["requestedId", "3"], ["steps", "0"], ["row", "Tools, pai 1"]] } ] },
+  { "line": 11, "say": "Olha para o frame de baixo: o <code>steps</code> dele <strong>continua 0</strong>. O <code>steps + 1</code> calculou um valor novo para o frame de cima, sem mexer no de baixo. Cada frame tem a sua cópia.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]], "at": 6 }, { "name": "path", "vars": [["id", "3"], ["requestedId", "3"], ["steps", "0"], ["row", "Tools, pai 1"]], "at": 19 }, { "name": "path", "vars": [["id", "1"], ["requestedId", "3"], ["steps", "1"]] } ] },
+  { "line": 19, "say": "Home tem pai 2: chamada com <code>id</code> 2, <code>requestedId</code> 3, <code>steps</code> 2.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]], "at": 6 }, { "name": "path", "vars": [["id", "3"], ["requestedId", "3"], ["steps", "0"], ["row", "Tools, pai 1"]], "at": 19 }, { "name": "path", "vars": [["id", "1"], ["requestedId", "3"], ["steps", "1"], ["row", "Home, pai 2"]] } ] },
+  { "line": 19, "say": "<code>2 &gt; 3</code>? Não. Garden tem pai 1: voltamos ao Home. É aqui que o ciclo começa a dar voltas.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]], "at": 6 }, { "name": "path", "vars": [["id", "3"], ["requestedId", "3"], ["steps", "0"]], "at": 19 }, { "name": "path", "vars": [["id", "1"], ["requestedId", "3"], ["steps", "1"]], "at": 19 }, { "name": "path", "vars": [["id", "2"], ["requestedId", "3"], ["steps", "2"], ["row", "Garden, pai 1"]] } ] },
+  { "line": 11, "say": "<code>3 &gt; 3</code>? Ainda não. Este teste corre <strong>antes</strong> do <code>find</code>: com <code>steps</code> = 3, ainda deixamos o <code>find</code> procurar, porque se o pai não existisse a mensagem certa seria <code>Unknown category id</code>. Foi isto que partiu quando mudaste para <code>&gt;=</code>.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]], "at": 6 }, { "name": "path", "vars": [["id", "3"], ["requestedId", "3"], ["steps", "0"]], "at": 19 }, { "name": "path", "vars": [["id", "1"], ["requestedId", "3"], ["steps", "1"]], "at": 19 }, { "name": "path", "vars": [["id", "2"], ["requestedId", "3"], ["steps", "2"]], "at": 19 }, { "name": "path", "vars": [["id", "1"], ["requestedId", "3"], ["steps", "3"]] } ] },
+  { "line": 12, "say": "Home tem pai 2: frame novo com <code>steps</code> = 4. <code>4 &gt; 3</code>? <strong>Sim.</strong> Uma tabela de 3 linhas não tem nenhum caminho certo tão comprido. A mensagem usa o <code>requestedId</code>, que desceu sem mudar desde o primeiro frame: 3.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "path (public)", "vars": [["id", "3"]], "at": 6 }, { "name": "path", "vars": [["id", "3"], ["requestedId", "3"], ["steps", "0"]], "at": 19 }, { "name": "path", "vars": [["id", "1"], ["requestedId", "3"], ["steps", "1"]], "at": 19 }, { "name": "path", "vars": [["id", "2"], ["requestedId", "3"], ["steps", "2"]], "at": 19 }, { "name": "path", "vars": [["id", "1"], ["requestedId", "3"], ["steps", "3"]], "at": 19 }, { "name": "path", "vars": [["id", "2"], ["requestedId", "3"], ["steps", "4"]] } ] },
+  { "line": 2, "say": "Nenhum frame apanha a exception: saem todos, um a um, até fora do <code>main</code>. Foram 6 frames de <code>path</code>, longe dos ~20&nbsp;000 que enchem a stack. Nunca há <code>StackOverflowError</code>.",
+    "out": "Exception in thread \"main\" java.lang.IllegalStateException: Category cycle detected from id 3",
+    "stack": [] }
+]
+</script>
+</div>
+
+<h2>Desce ou sobe?</h2>
+<div class="sort-drop" data-prompt="Para cada informação, pergunta-te: quem a sabe primeiro, a chamada de cima ou a de baixo? Se é a de cima, desce como parâmetro. Se é a de baixo, sobe como return.">
+  <div class="sd-bucket" data-key="down">Desce: parâmetro</div>
+  <div class="sd-bucket" data-key="up">Sobe: <code>return</code></div>
+  <div class="sd-item" data-key="down" data-why="Só a chamada de cima sabe a que nível está: a filha está um nível abaixo dela. A filha sozinha não tem forma de o saber, porque uma Category não conhece a mãe.">O nível a que esta categoria está, contando a partir de onde a pesquisa começou</div>
+  <div class="sd-item" data-key="down" data-why="Quem pediu foi o primeiro frame. Os de cima só o conhecem se ele lhes for passado, sem mudar, de chamada em chamada.">O id que foi pedido, para a mensagem do ciclo</div>
+  <div class="sd-item" data-key="down" data-why="Cada chamada recebe o número da anterior e passa-lhe + 1. É o steps da animação.">Quantos passos a subida pelos pais já deu</div>
+  <div class="sd-item" data-key="down" data-why="Quem chama decide quantos níveis o menu mostra. Esse valor não muda, mas cada chamada precisa dele: desce tal como está, como o requestedId.">Quantos níveis o menu mostra</div>
+  <div class="sd-item" data-key="up" data-why="Só se sabe depois de a filha olhar para o ramo dela. É o maxDepth: a mãe fica com a maior resposta e junta 1.">Quantos andares tem o ramo de uma filha</div>
+  <div class="sd-item" data-key="up" data-why="É o findPath da Lição 22: a filha devolve o caminho desde ela, ou null, e a mãe junta o nome dela à frente.">O caminho desde a filha até ao alvo, ou "não está aqui"</div>
+  <div class="sd-item" data-key="up" data-why="Os produtos estão lá em baixo. A filha soma os do ramo dela e devolve o total à mãe: é o totalProducts.">Quantos produtos há no ramo de uma filha</div>
+  <div class="sd-item" data-key="up" data-why="Na subida pelos pais, o caminho é construído a partir da raiz: o pai devolve o caminho até ele e a filha junta-lhe o separador e o nome dela.">O caminho desde a raiz até ao pai</div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0023-setup">
+  <li><label><input type="checkbox"><span>No <code>exercicios\0022\main\Breadcrumbs.java</code>, volta a pôr <code>steps &gt; rows.length</code> (o <code>&gt;=</code> parte os ids que não existem). Depois move
+  a pasta <code>exercicios\0022</code> para <code>exercicios-passados\</code>. Se o Windows disser que a pasta está em uso, fecha antes o projeto no IntelliJ.</span></label></li>
+  <li><label><input type="checkbox"><span><code>exercicios\0023\main</code>: botão direito → <em>Mark Directory as</em> → <em>Sources Root</em>. <code>exercicios\0023\test</code>: → <em>Test Sources Root</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 14 vermelhos, todos com <code>UnsupportedOperationException: TODO</code>. O <code>Main</code> rebenta em <code>TODO: Exercise A</code>.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>
+<strong>Em cada exercício, trabalha por esta ordem:</strong> (1) responde às 3 perguntas no <code>exercicios\0023\RESPOSTAS.md</code>, uma ou duas frases por pergunta; (2) faz
+lá a tabela de trace do caso indicado; (3) só então escreve o código; (4) corre os testes. Se ficares preso, a pergunta onde paraste diz-me exatamente onde está a dúvida:
+manda-ma.
+</p>
+<p>
+Nos três exercícios, a árvore e as linhas são as do <code>Main</code> e dos testes: Electronics (nível 1) → Computers e Phones (nível 2) → Laptops e Desktops, debaixo de
+Computers (nível 3). Regra dos três: <strong>o method é recursivo</strong>, sem <code>while</code> nem <code>for</code> a fazer o papel da recursão (o <code>for</code> pelas
+filhas continua a ser o que era na Lição 22).
+</p>
+
+<h3>Exercício A, com esqueleto: <code>Category.levelOf(String target)</code></h3>
+<ul>
+  <li>Devolve o nível a que está a categoria chamada <code>target</code>, contando <strong>esta</strong> categoria como nível <code>1</code>:
+  <code>electronics.levelOf("Electronics")</code> → <code>1</code>, <code>("Computers")</code> → <code>2</code>, <code>("Laptops")</code> → <code>3</code>,
+  <code>("Phones")</code> → <code>2</code>. A contagem começa sempre na categoria onde chamaste: <code>computers.levelOf("Laptops")</code> → <code>2</code>.</li>
+  <li>Procura só nesta categoria e debaixo dela. O nome tem de ser igual, com as mesmas maiúsculas.</li>
+  <li>Se houver duas categorias com esse nome, devolve o nível da <strong>primeira</strong> que aparece quando se percorre a árvore pela ordem das listas, descendo por cada
+  filha até ao fim antes de passar à seguinte (a mesma regra do <code>pathTo</code>). Não é a menos funda.</li>
+  <li>Não encontrou → <code>IllegalArgumentException</code> com <code>Category not found: X</code>, onde <code>X</code> é o <code>target</code> tal como veio (também para
+  <code>""</code>). <code>target</code> <code>null</code> → <code>IllegalArgumentException</code> com <code>Category name is required</code>.</li>
+  <li><strong>Usa o esqueleto</strong> que está em comentário no <code>Category.java</code>: troca o <code>throw</code> por ele e preenche os espaços A a F. O nível
+  <strong>desce</strong> como parâmetro e <code>0</code> quer dizer "não está aqui".</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>CategoryTest</code>: <code>electronics.levelOf("Desktops")</code> → <code>3</code>; <code>computers.levelOf("Laptops")</code> →
+<code>2</code>; <code>computers.levelOf("Phones")</code> → <code>Category not found: Phones</code>; <code>laptops.levelOf("Laptops")</code> → <code>1</code>;
+<code>laptops.levelOf("Desktops")</code> → <code>Category not found: Desktops</code>; <code>electronics.levelOf("")</code> → <code>Category not found: </code> (nada
+depois do espaço); uma árvore com <code>Accessories</code> em <code>Electronics &gt; Computers &gt; Laptops</code> e outra em <code>Electronics &gt; Phones</code> →
+<code>4</code>; uma cadeia de 6 categorias (cada uma filha da anterior), pedida a última → <code>6</code>; a árvore <code>A &gt; B &gt; C &gt; D</code> com uma segunda
+filha <code>E</code> em <code>A</code>, pedida <code>E</code> → <code>2</code>.</p>
+
+<h3>Exercício B, só com a assinatura: <code>Category.hiddenInMenu(int menuLevels)</code></h3>
+<p>No telemóvel, o menu da loja só mostra os primeiros níveis da árvore. Este method diz quantas categorias ficam de fora.</p>
+<ul>
+  <li>Devolve quantas categorias, contando esta e todas as que estão debaixo dela, estão a um nível <strong>maior</strong> do que <code>menuLevels</code> (esta categoria
+  é o nível <code>1</code>): <code>electronics.hiddenInMenu(2)</code> → <code>2</code> (Laptops e Desktops); <code>(3)</code> → <code>0</code>; <code>(1)</code> →
+  <code>4</code> (todas menos Electronics); <code>(100)</code> → <code>0</code>.</li>
+  <li>Os produtos não contam: uma categoria com 0 produtos conta como as outras.</li>
+  <li><code>menuLevels</code> menor do que 1 (<code>0</code>, <code>-1</code>…) → <code>IllegalArgumentException</code> com <code>Menu levels must be at least 1</code>.</li>
+  <li><strong>Usa este method privado</strong>, que é a única coisa dada: <code>private int hiddenInMenu(int menuLevels, int level)</code>. O que ele devolve e como o
+  público o chama decides tu.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>CategoryTest</code>: <code>hiddenInMenu(-1)</code> → a exception; <code>laptops.hiddenInMenu(0)</code> → a exception;
+<code>laptops.hiddenInMenu(1)</code> → <code>0</code>; <code>computers.hiddenInMenu(1)</code> → <code>2</code>; <code>electronics.hiddenInMenu(100)</code> →
+<code>0</code>; uma cadeia de 5 categorias com <code>menuLevels</code> 2 → <code>3</code>; a árvore <code>A &gt; B &gt; C &gt; D</code> + <code>E</code> em <code>A</code>,
+com 2 → <code>2</code> (C e D) e com 1 → <code>4</code>.</p>
+
+<h3>Exercício C, sem nada: <code>Breadcrumbs.levelOf(CategoryRow[] rows, int id)</code></h3>
+<p>Agora a árvore vem da tabela de categorias, e só se pode subir pelo <code>parentId</code>.</p>
+<ul>
+  <li>Devolve o nível da categoria <code>id</code>, contando a raiz (a categoria sem pai, <code>parentId</code> <code>0</code>) como nível <code>1</code>. Com as linhas do
+  <code>BreadcrumbsTest</code>: id 1 → <code>1</code>; id 2 → <code>2</code>; id 3 → <code>3</code>; id 4 → <code>2</code>.</li>
+  <li>Um <code>id</code> que não existe, ou um <code>parentId</code> que aponta para uma linha que não existe → <code>IllegalArgumentException</code> com
+  <code>Unknown category id: X</code>, onde <code>X</code> é o id em falta. Com o array vazio, o id que falta é o pedido.</li>
+  <li>Se, ao subir pelos pais, nunca se chegar à raiz (os pais formam um ciclo) → <code>IllegalStateException</code> com
+  <code>Category cycle detected from id N</code>, onde <code>N</code> é o <code>id</code> pedido. Isto inclui uma categoria que é pai de si própria e um ciclo acima da
+  categoria pedida. Nunca <code>StackOverflowError</code>.</li>
+  <li>As linhas podem estar por qualquer ordem no array. Não testo <code>rows</code> <code>null</code> nem ids repetidos. Não mudes o <code>CategoryRow</code> nem o
+  <code>find</code>.</li>
+  <li>O <code>levelOf</code> público mantém a assinatura. Tudo o resto é escolha tua, e não podes chamar o <code>path</code> da Lição 22 (não está nesta pasta).</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>BreadcrumbsTest</code>: id 2 e id 4 → <code>2</code>; array vazio com id 1 → <code>Unknown category id: 1</code>; uma só linha
+<code>(7, "Books", 0)</code> com id 7 → <code>1</code>; <code>{(1, "A", 0), (2, "B", 9), (3, "C", 2)}</code> com id 3 → <code>Unknown category id: 9</code>;
+<code>{(1, "Electronics", 0), (5, "Sale", 5)}</code> com id 5 → <code>...from id 5</code>; <code>{(1, "Home", 2), (2, "Garden", 1), (3, "Tools", 1)}</code> com id 3 →
+<code>...from id 3</code>; uma cadeia certa de 50 linhas, pedida a última → <code>50</code>; uma cadeia certa de 4 linhas, pedida a última → <code>4</code>; um anel de 30
+(cada uma pai da seguinte e a última pai da primeira), pedido o id 17 → <code>...from id 17</code>; as linhas por ordem inversa (filha antes do pai) → o nível normal.</p>
+
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Laptops is at level 3
+Hidden in a 2-level menu: 2
+Row 3 is at level 3
+corrupted: Category cycle detected from id 3</code></pre>
+
+<h3>Guardar no Git</h3>
+<ul class="checklist" data-key="0023-git">
+  <li><label><input type="checkbox"><span><code>git add exercicios/0023</code>, <code>git diff --staged --stat</code> (só ficheiros da 0023, incluindo o <code>RESPOSTAS.md</code>) e
+  <code>git commit</code> com uma mensagem tua, em inglês e no imperativo.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Pergunta 2: com o quê me chamo. Quem chama o levelOf público não sabe nada sobre níveis: só dá o nome. É o público que arranca o privado com o valor inicial (1, porque esta categoria é o nível 1). Daí para baixo, cada chamada passa level + 1 à filha.">
+  <p class="q">1. Em <code>levelOf(target, level)</code>, quem decide o valor do <code>level</code> na primeira chamada?</p>
+  <div class="opts">
+    <button>O method público, quando arranca o method privado</button>
+    <button>A filha, quando devolve a resposta à mãe</button>
+    <button>A JVM, que inicia os int a zero</button>
+    <button>O próprio method privado, na primeira linha dele</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O steps + 1 é calculado no frame de baixo e o resultado vai para o parâmetro steps do frame novo, que é outra variável. O steps de baixo continua igual: viste-o na animação (0 em baixo, 1 em cima). Na próxima lição vais ver que é sempre assim em Java: os argumentos passam por cópia (pass-by-value).">
+  <p class="q">2. Um frame tem <code>steps</code> = 2 e chama <code>path(rows, row.parentId(), requestedId, steps + 1)</code>. Quanto vale o <code>steps</code> <strong>desse</strong>
+  frame enquanto espera?</p>
+  <div class="opts">
+    <button>2: o frame novo recebe uma cópia, 3</button>
+    <button>3: os dois frames partilham o mesmo steps</button>
+    <button>0: o frame novo faz recomeçar a contagem</button>
+    <button>3, mas só quando a chamada nova termina</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Pergunta 3: como chego à minha resposta se a filha não tem nenhuma. Dentro da recursão, 'não está neste ramo' é uma resposta normal: a mãe vai perguntar à filha seguinte. Por isso o privado devolve um valor especial (null no pathTo, 0 no levelOf). A exception só faz sentido no fim, no público, se ninguém encontrou. Se a filha lançasse logo a exception, a mãe nunca chegava às outras filhas, a não ser com try/catch em cada chamada.">
+  <p class="q">3. Numa pesquisa recursiva, uma filha pode não ter a resposta. Qual é a forma desta lição de lidar com isso?</p>
+  <div class="opts">
+    <button>Valor especial no privado; exception só no público</button>
+    <button>Lança a exception logo na filha que falhou</button>
+    <button>Imprime uma mensagem e devolve o próprio nome</button>
+    <button>Apanha o StackOverflowError e devolve zero à mãe</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Pergunta 3: cada filha responde quantas há no ramo dela, e queres todas, por isso somas. Depois juntas a ti própria, se também tiveres 0 produtos. É a mesma forma do totalProducts e do hiddenInMenu.">
+  <p class="q">4. Queres contar as categorias com 0 produtos, em Electronics e debaixo dela. Como combinas as respostas das filhas?</p>
+  <div class="opts">
+    <button>Somas todas e juntas 1 se tiveres zero</button>
+    <button>Ficas com a maior e juntas-lhe mais 1</button>
+    <button>Ficas com a primeira resposta diferente de zero</button>
+    <button>Contas as filhas e ignoras as respostas delas</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases): no telemóvel o menu mostra 2 níveis, e o <code>hiddenInMenu(2)</code> da loja dá 40. O que é que a Rita não
+consegue fazer, e o que mudavas?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://introcs.cs.princeton.edu/java/23recursion/">Princeton IntroCS, 2.3 Recursion</a> (Sedgewick e Wayne): relê a secção "Mathematical induction". A
+  ideia de "confiar que a chamada na filha já está certa" é a pergunta 3 (general case): é ela que te deixa responder sem fazeres o trace da árvore toda de cabeça. Sobre
+  os parâmetros como variáveis locais de cada frame: <a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6.1">JVMS §2.6.1</a>. Resumo para
+  consulta, com as 3 perguntas: <a href="../reference/java-basico.html#recursao-perguntas">Referência: Java básico → as 3 perguntas da recursão</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro, e diz-me em qual das 3 perguntas ficaste preso, se ficares. Quando acabares, diz-me o resultado
+  do aquecimento, do quiz e da classificação (quantos cartões falhaste na <strong>1.ª</strong> verificação), e a resposta à pergunta de Produto. Deixa tudo em
+  <code>exercicios\0023\</code>, incluindo o <code>RESPOSTAS.md</code>: eu leio as tuas respostas às 3 perguntas e corro os testes e os casos escondidos.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0022-recursao-e-stackoverflowerror.html">← Lição 22: recursão</a>
+    <a href="../reference/java-basico.html#recursao">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

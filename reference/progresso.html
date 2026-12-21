@@ -148,18 +148,17 @@ estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam n
     { n: "2→3", id: "ponte", st: "A", name: "Ponte: ferramentas mínimas", lessons: [
       { n: 17, t: "Debugger: parar, inspecionar, avançar (e o dynamic dispatch ao vivo)", s: "done", f: "0017-debugger-parar-inspecionar-avancar.html" },
       { n: 18, t: "JUnit: os testes do enunciado num clique", s: "done", f: "0018-junit-os-testes-do-enunciado-num-clique.html" },
-      { n: 19, t: "Git: commit, log e diff (guardar cada passo)", s: "current", f: "0019-git-commit-log-e-diff.html" },
-      P("Reforço da fase 1: &&, || e short-circuit; while, break e continue")
+      { n: 19, t: "Git: commit, log e diff (guardar cada passo)", s: "done", f: "0019-git-commit-log-e-diff.html" },
+      { n: 20, t: "Reforço da fase 1: &&, || e short-circuit; while, do-while, break e continue", s: "done", f: "0020-short-circuit-e-loops.html" }
     ]},
     { n: 3, st: "A", name: "Memória e JVM", lessons: [
-      P("Da fonte ao bytecode: class loading e javap"),
-      P("Pass-by-value: o que é copiado numa chamada, references incluídas"),
-      P("Wrapper classes e autoboxing: o == que mente acima de 127"),
-      P("Recursão e StackOverflowError: a árvore de categorias da loja"),
-      P("Object lifecycle: quando um object deixa de ser alcançável"),
-      P("Garbage collector: o que faz e quando"),
+      { n: 21, t: "Da fonte ao bytecode: class loading e javap (opcional)", s: "ready", k: "addendum", f: "0021-class-loading-e-javap.html" },
+      { n: 22, t: "Recursão e StackOverflowError: a árvore de categorias da loja", s: "done", f: "0022-recursao-e-stackoverflowerror.html" },
+      { n: 23, t: "Reforço: passar informação pela recursão (as 3 perguntas)", s: "current", f: "0023-reforco-passar-informacao-pela-recursao.html" },
+      { n: 24, t: "Pass-by-value e object lifecycle: o que uma chamada copia e quando um object deixa de ser alcançável", s: "ready", f: "0024-pass-by-value-e-object-lifecycle.html" },
+      P("Garbage collector: o que faz, quando, e o memory leak que ele não apanha"),
+      P("Wrapper classes e autoboxing: o == que mente acima de 127 e o null que rebenta"),
       P("equals e hashCode: o contrato"),
-      P("JIT: porque é que o Java \"aquece\""),
       P("Teste da fase 3", "test")
     ]},
     { n: 4, st: "A", name: "Coleções e algoritmos", lessons: [
@@ -526,6 +525,7 @@ estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam n
       P("GC tuning"),
       P("Profiling em produção com JFR e JDK Mission Control"),
       P("Structured concurrency"),
+      P("JIT: porque é que o Java \"aquece\" (tiered compilation e warm-up)"),
       P("Arranque rápido: GraalVM native image vs AOT cache (Project Leyden)"),
       P("Teste da fase 30", "test")
     ]},

@@ -126,6 +126,27 @@ for (int i = 1; i &lt;= count; i++) {   // init; condition; update
   <li><code>BigDecimal.ZERO</code> imprime <code>0</code>; para <code>0.00</code> usa <code>new BigDecimal("0.00")</code> (scale 2).</li>
 </ul>
 
+<h3 id="logica-e-ciclos">Lógica e ciclos (Lição 20)</h3>
+<pre><code class="language-java">return code != null &amp;&amp; !code.isBlank();          // guard first: never NPE
+return !islands &amp;&amp; (vip || over50);              // mixed && and ||: parentheses
+
+while (i &lt; rows.length) { ... }                  // may run 0 times
+do { attempt++; ok = gateway.charge(a); }         // runs at least once
+while (!ok &amp;&amp; attempt &lt; max);</code></pre>
+<table>
+  <thead><tr><th>Regra</th><th>Detalhe</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Short-circuit</strong> (curto-circuito)</td><td><code>false &amp;&amp; x</code> e <code>true || x</code>: o <code>x</code> não corre (JLS §15.23–15.24). A guarda vem à esquerda.</td></tr>
+    <tr><td><code>&amp;</code> e <code>|</code> com boolean</td><td>Avaliam sempre os dois lados (§15.22.2): a guarda não protege. Em condições, usa <code>&amp;&amp;</code> e <code>||</code>.</td></tr>
+    <tr><td><strong>Precedence</strong></td><td><code>!</code> &gt; <code>&amp;&amp;</code> &gt; <code>||</code>. <code>a || b &amp;&amp; c</code> = <code>a || (b &amp;&amp; c)</code>. Misturaste? Parênteses.</td></tr>
+    <tr><td>De Morgan</td><td><code>!(a &amp;&amp; b)</code> = <code>!a || !b</code>; <code>!(a || b)</code> = <code>!a &amp;&amp; !b</code>.</td></tr>
+    <tr><td><code>while</code> vs <code>do-while</code></td><td>Pergunta antes (0+ voltas) vs pergunta depois (1+ voltas). Variáveis da condição do <code>do-while</code> declaram-se antes do <code>do</code>.</td></tr>
+    <tr><td><code>continue</code></td><td>Acaba esta volta. Num <code>for</code> corre o update; num <code>while</code>, se saltar o <code>i++</code>, o ciclo nunca acaba.</td></tr>
+    <tr><td><code>break</code></td><td>Sai do ciclo mais interior (<em>innermost</em>), sem update nem condição.</td></tr>
+    <tr><td>Que ciclo?</td><td>Todos, sem posição → for-each. Precisas da posição → <code>for</code>. Voltas desconhecidas, podem ser 0 → <code>while</code>. Pelo menos 1 → <code>do-while</code>.</td></tr>
+  </tbody>
+</table>
+
 <h2 id="methods">Methods (métodos)</h2>
 <pre><code class="language-java">BigDecimal shippingFor(BigDecimal total) {   // return type · name · parameters
     if (total.compareTo(new BigDecimal("100")) &gt; 0) {
@@ -450,6 +471,93 @@ public class GiftCard {                // public: any package
   <li><strong>Static nested class</strong>: <code>new Order.Line(...)</code>, sem object de fora. <strong>Inner class</strong> (sem <code>static</code>): <code>order.new Note(...)</code>, com um field escondido <code>this$0</code> que mantém o <code>Order</code> vivo. Prefere static (<em>Effective Java</em>, Item 24). A nested class e a de fora veem o <code>private</code> uma da outra.</li>
   <li><strong>Module</strong>: junta packages (<code>module-info.java</code>: <code>requires</code>, <code>exports</code>). Uma class <code>public</code> num package não exportado fica invisível fora do module. Sem <code>module-info</code>, o código está no unnamed module. <code>java --list-modules</code>.</li>
 </ul>
+
+<h2 id="class-loading">Class loading e javap (fase 3, adenda opcional)</h2>
+<p>Lição: <a href="../lessons/0021-class-loading-e-javap.html">21</a>. Fontes: JLS cap. 12, JVMS cap. 5.</p>
+<pre><code class="language-java">javap -c -cp out Main              // bytecode de cada method
+java "-Xlog:class+load" -cp out Main // cada class no momento em que é carregada</code></pre>
+<table>
+  <thead><tr><th>Ideia</th><th>Detalhe</th></tr></thead>
+  <tbody>
+    <tr><td>3 passos da JVM</td><td><strong>loading</strong> (ler o <code>.class</code>) → <strong>linking</strong> (verificar; fields static com <code>0</code>/<code>null</code>) → <strong>initialization</strong> (<code>&lt;clinit&gt;</code>: atribuições static e blocos <code>static {}</code>, por ordem, uma vez)</td></tr>
+    <tr><td>Gatilhos da initialization (JLS §12.4.1)</td><td><code>new T</code>; static method de T; atribuir um field static de T; ler um field static de T <strong>que não seja constant variable</strong>. Superclass primeiro. Field static lido pela subclass só inicializa quem o declara.</td></tr>
+    <tr><td><strong>Constant variable</strong></td><td><code>final</code> + primitivo ou <code>String</code> + expressão constante (§4.12.4). O javac copia o valor para quem a usa (<code>ldc</code>): mudar e recompilar só a class dona não muda os outros.</td></tr>
+    <tr><td>Bytecode</td><td><code>ldc</code> constante · <code>getstatic</code> field static · <code>new</code> + <code>invokespecial &lt;init&gt;</code> · <code>invokestatic</code> (javac escolheu) · <code>invokevirtual</code> (JVM escolhe pelo object)</td></tr>
+    <tr><td>Class loaders</td><td>Bootstrap (<code>java.lang</code>; aparece como <code>null</code>) ← Platform (<code>java.sql</code>) ← Application (o classpath). Delegam primeiro no pai.</td></tr>
+    <tr><td><code>ClassNotFoundException</code></td><td>Class pedida por um texto (<code>Class.forName</code>) que não existe.</td></tr>
+    <tr><td><code>NoClassDefFoundError</code></td><td>Existia ao compilar, falta em runtime (JAR em falta). Ou: <code>Could not initialize class X</code> → a initialization já falhou antes: procura o 1.º erro.</td></tr>
+    <tr><td><code>ExceptionInInitializerError</code></td><td>Exception dentro do <code>&lt;clinit&gt;</code>. A causa está no <code>Caused by</code>.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="recursao">Recursão e StackOverflowError (fase 3)</h2>
+<p>Lição: <a href="../lessons/0022-recursao-e-stackoverflowerror.html">22</a>. Fontes: <a href="https://introcs.cs.princeton.edu/java/23recursion/">Princeton IntroCS 2.3</a>,
+<a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.5.2">JVMS §2.5.2</a> e <a href="https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-2.html#jvms-2.6">§2.6</a>.</p>
+<pre><code class="language-java">public int totalProducts() {
+    int total = products;                 // what this node adds
+    for (Category child : children) {     // leaf: 0 rounds = the base case
+        total += child.totalProducts();   // recursive case: a smaller tree
+    }
+    return total;
+}</code></pre>
+<table>
+  <thead><tr><th>Ideia</th><th>Detalhe</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Base case</strong></td><td>Responde sem se chamar outra vez. Numa árvore pode estar na forma dos dados: a folha tem a lista vazia e o <code>for</code> dá 0 voltas.</td></tr>
+    <tr><td><strong>Recursive case</strong></td><td>Chama-se com um problema mais pequeno; as chamadas têm de <em>convergir</em> para o base case. Ao escrever: assume que a chamada na filha já está certa.</td></tr>
+    <tr><td>Frames</td><td>Cada chamada tem o seu frame e as suas variáveis locais (o mesmo <code>total</code>, valores diferentes). Altura máxima da stack = profundidade da árvore, não o número de nós.</td></tr>
+    <tr><td><code>StackOverflowError</code></td><td>A stack da thread encheu. Tamanho: <code>-Xss</code> (1024 KB no Linux x64; no Windows depende da memória virtual: ~22&nbsp;000 chamadas de um method simples no JDK 25). É um <strong>Error</strong>: não se apanha, corrige-se.</td></tr>
+    <tr><td>No stack trace</td><td>Só os 1024 frames de cima (o <code>main</code> não aparece). Procura a linha, ou o grupo de linhas, que se repete.</td></tr>
+    <tr><td>3 causas</td><td>Sem base case · a chamada não avança (<code>totalProducts()</code> em vez de <code>child.totalProducts()</code>; numa folha passa!) · ciclo nos dados (pai de si próprio; <code>toString</code>/<code>@ToString</code>/JSON de entities com <code>parent</code> e <code>children</code>).</td></tr>
+    <tr><td>Recursão ou ciclo?</td><td>Árvore pouco funda → recursão. Linha reta longa (subir pelos pais, uma cadeia de movimentos) → <code>while</code>: 20&nbsp;000 chamadas já rebentam. Repetição sem fim: num ciclo prende (sem erro); numa recursão rebenta. Mais <code>-Xss</code> não cura uma recursão infinita.</td></tr>
+  </tbody>
+</table>
+
+<h3 id="recursao-perguntas">As 3 perguntas da recursão (as clássicas)</h3>
+<p>Lições: <a href="../lessons/0022-recursao-e-stackoverflowerror.html">22</a> e <a href="../lessons/0023-reforco-passar-informacao-pela-recursao.html#tres-perguntas">23</a>.
+Fontes: three-question method (<a href="https://www.cs.uah.edu/~rcoleman/Common/Basics/Recursion.html">UAH</a>,
+<a href="https://storm.cis.fordham.edu/~yli/documents/CISC2200Fall21/Recursive_7.pdf">Fordham, slide 16</a>) e as
+<a href="https://www.openbookproject.net/books/pythonds/Recursion/TheThreeLawsofRecursion.html">three laws of recursion</a> (Miller e Ranum). Antes: desenha a conversa
+entre chamadas. Depois: tabela de trace com uma coluna por parâmetro.</p>
+<table>
+  <thead><tr><th>Pergunta</th><th>Dá-te</th><th>O que costuma sair dela</th></tr></thead>
+  <tbody>
+    <tr><td><strong>1 · Base case</strong>: que caso sei responder sem me chamar outra vez?</td><td>o <code>if</code> que devolve logo (ou a folha: o <code>for</code> dá 0 voltas)</td><td>folha, raiz, "sou eu o alvo"</td></tr>
+    <tr><td><strong>2 · Smaller caller</strong>: a quem me chamo, com o quê, e porque fica mais perto do base case?</td><td>a chamada recursiva e os argumentos</td><td>o que só as chamadas anteriores sabem vai como parâmetro (privado + público que o arranca); se os dados podem ter ciclo, um limite</td></tr>
+    <tr><td><strong>3 · General case</strong>: se a chamada me der a resposta certa, como chego à minha?</td><td>o corpo do <code>for</code> / o que vem depois da chamada</td><td>combinar: soma · a maior · a primeira · juntar à frente; "não está aqui" → <code>null</code>/<code>0</code> no privado, exception no público</td></tr>
+  </tbody>
+</table>
+<p><strong>Desce como parâmetro</strong> o que a chamada de cima sabe (nível, id pedido, passos, um limite); <strong>sobe como <code>return</code></strong> o que a de baixo
+descobre (total, profundidade, caminho). Cada frame tem a sua cópia dos parâmetros: <code>steps + 1</code> não muda o <code>steps</code> de quem chamou.</p>
+<pre><code class="language-java">public static String path(CategoryRow[] rows, int id) {    // public: start values
+    return path(rows, id, id, 0);                           // 2: current, requested, steps
+}
+private static String path(CategoryRow[] rows, int id,     // private: the recursion
+                           int requestedId, int steps) {   // (overloading)
+    if (steps &gt; rows.length) {                              // 2: a cycle never ends
+        throw new IllegalStateException("Category cycle detected from id " + requestedId);
+    }
+    CategoryRow row = find(rows, id);                       // unknown id: find throws
+    if (row.parentId() == 0) return row.name();             // 1: base case, the root
+    return path(rows, row.parentId(), requestedId, steps + 1) + " &gt; " + row.name();
+}</code></pre>
+
+<h2 id="pass-by-value">Pass-by-value e object lifecycle (fase 3)</h2>
+<p>Lição: <a href="../lessons/0024-pass-by-value-e-object-lifecycle.html">24</a>. Fontes: <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/arguments.html">Oracle, "Passing Information to a Method"</a>,
+<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.1">JLS §8.4.1</a>, <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.3.1">§4.3.1</a> e
+<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-12.html#jls-12.6.1">§12.6.1</a>.</p>
+<p><strong>Java é sempre pass-by-value.</strong> Os argumentos são copiados para os parâmetros, no frame novo. Com um object, o valor copiado é a <strong>reference</strong>: o method e quem chamou apontam para o mesmo object.</p>
+<table>
+  <thead><tr><th>Dentro do method</th><th>Exemplo</th><th>Quem chamou vê?</th></tr></thead>
+  <tbody>
+    <tr><td>Mudar um primitive</td><td><code>quantity++</code></td><td>Não (é uma cópia)</td></tr>
+    <tr><td>Mudar o object pela reference</td><td><code>cart.clear()</code>, <code>prices[0] = x</code></td><td><strong>Sim</strong> (o mesmo object)</td></tr>
+    <tr><td>Reatribuir o parâmetro</td><td><code>cart = new Cart()</code></td><td>Não (muda a cópia da reference). Um parâmetro <code>final</code> nem compila: <code>final parameter cart may not be assigned</code></td></tr>
+    <tr><td>Immutable (<code>BigDecimal</code>, <code>String</code>, record)</td><td><code>total = total.add(x)</code></td><td>Não: para dar um valor novo, <strong>devolve-o</strong></td></tr>
+  </tbody>
+</table>
+<p>Armadilhas: <code>total.add(x);</code> sem guardar o resultado (não faz nada) · um method "de leitura" que muda o array/lista que recebeu (devolve um novo) · o mesmo object nos dois parâmetros (<code>merge(cart, cart)</code>: compara com <code>==</code>, identidade).</p>
+<p><strong>Object lifecycle.</strong> Nasce com <code>new</code>; é <strong>reachable</strong> enquanto houver um caminho de references a partir de uma variável local/parâmetro de um frame vivo ou de um field <code>static</code>; quando o último caminho desaparece (frame terminou, variável reatribuída ou <code>null</code>) fica <strong>unreachable</strong> e o GC pode recuperar a memória, quando quiser. Não morre "quando o method acaba": se foi devolvido ou guardado num field, continua vivo. Um field <code>static</code> segura objects até ao fim do programa.</p>
 
 <h2>Ler um compilation error (erro de compilação)</h2>
 <pre class="err"><code>Order.java:3: error: incompatible types: String cannot be converted to int
