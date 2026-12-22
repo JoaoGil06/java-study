@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 27 · Wrapper classes e autoboxing: o == que mente acima de 127 e o null que rebenta</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 27 · ~25 min · Fase 3: Memória e JVM · 4/5</p>
+  <h1>Wrapper classes e autoboxing</h1>
+  <p class="subtitle">No fim, sabes quando o Java transforma um <code>int</code> num <code>Integer</code> sem tu pedires, porque é que <code>==</code> entre dois
+  <code>Long</code> dá <code>true</code> com o id 42 e <code>false</code> com o id 1042, e de onde vem a <code>NullPointerException</code> de uma linha que não tem
+  nenhum <code>.</code>. Corriges três bugs reais da loja, um de cada.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>Ids de entities</strong> (fase 10): no JPA, o id é quase sempre <code>Long</code>. <code>order.getCustomerId() == currentUser.getId()</code> passa em
+    todos os testes, que usam ids pequenos, e falha em produção para o cliente 1042. A Rita deixa de conseguir ver as encomendas dela.</li>
+    <li><strong><code>Map&lt;String, Integer&gt;</code></strong> (stock, carrinhos, contadores): <code>int q = stock.get(sku)</code> rebenta com um SKU que ainda não
+    está no <code>Map</code>.</li>
+    <li><strong>Colunas que podem ser <code>NULL</code></strong> na base de dados, mapeadas para <code>Integer</code>: um desconto opcional, um limite de alerta.</li>
+    <li><strong>Em entrevista</strong>: "<code>Integer a = 128, b = 128;</code> o que dá <code>a == b</code>?" é das perguntas de Java mais repetidas.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Qual overload corre é decidido pelo javac, com o tipo declarado do argumento (Lição 15). x está declarado como Object, por isso o javac escolhe send(Object), mesmo que em runtime o object seja uma String. A JVM só escolhe em runtime entre overrides, não entre overloads.">
+  <p class="q">1. O que imprime <code>send(x)</code>?</p>
+<pre><code class="language-java">static void send(Object o) { System.out.println("object"); }
+static void send(String s) { System.out.println("string"); }
+
+Object x = "Rita";
+send(x);</code></pre>
+  <div class="opts">
+    <button>object: o javac usa o tipo declarado</button>
+    <button>string: a JVM vê o object real</button>
+    <button>Não compila: a chamada é ambígua demais</button>
+    <button>Lança ClassCastException ao passar o x</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Todos os números da conta são int, por isso a multiplicação é feita em int: 2 592 000 000 passa o máximo de um int (2 147 483 647) e dá a volta para -1702967296 (overflow silencioso, Lição 8). Só depois o resultado, já errado, é convertido para long. Verificado no JDK 25. Para corrigir, basta um 30L no início.">
+  <p class="q">2. Quanto vale <code>ms</code>?</p>
+<pre><code class="language-java">long ms = 30 * 24 * 60 * 60 * 1000;   // 30 days</code></pre>
+  <div class="opts">
+    <button>-1702967296: a conta é feita em int</button>
+    <button>2592000000: o long chega para o resultado</button>
+    <button>Lança ArithmeticException porque a conta passa o limite</button>
+    <button>Não compila: o resultado não cabe no int</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O commit grava o que está na staging area. A tua alteração só está no ficheiro (working tree), por isso o Git diz 'no changes added to commit' e não cria nenhum commit. É preciso git add antes (Lição 19).">
+  <p class="q">3. Mudaste o <code>Stock.java</code>, que já está no Git, e fizeste <code>git commit -m "Fix stock"</code> sem <code>git add</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não grava nada: a mudança não está staged</button>
+    <button>Grava a mudança, porque o ficheiro já é tracked</button>
+    <button>Grava um commit vazio só com a mensagem</button>
+    <button>Apaga a mudança, porque não estava na staging</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O method recebe uma cópia da reference (Lição 24). cart = new Cart() muda só a cópia, que passa a apontar para um carrinho novo; o carrinho da Rita não é tocado e continua com os 2 artigos. Para o esvaziar, o method tinha de mexer no object: cart.clear().">
+  <p class="q">4. O carrinho da Rita tem 2 artigos. Chamas <code>reset(ritaCart)</code>. Quantos artigos tem depois?</p>
+<pre><code class="language-java">static void reset(Cart cart) { cart = new Cart(); }</code></pre>
+  <div class="opts">
+    <button>2: só a cópia da reference mudou</button>
+    <button>0: o carrinho foi trocado por outro</button>
+    <button>0: o GC apagou o carrinho antigo</button>
+    <button>Não compila: um parâmetro não se muda</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>Primitives e wrappers</h2>
+<p>
+Cada um dos 8 tipos primitive tem uma class "embrulho": a <strong>wrapper class</strong> (classe invólucro). Um <code>int</code> guarda o número; um
+<code>Integer</code> é um object no heap com esse número lá dentro.
+</p>
+<table>
+  <thead><tr><th>Primitive</th><th>Wrapper</th><th>Primitive</th><th>Wrapper</th></tr></thead>
+  <tbody>
+    <tr><td><code>int</code></td><td><code>Integer</code></td><td><code>double</code></td><td><code>Double</code></td></tr>
+    <tr><td><code>long</code></td><td><code>Long</code></td><td><code>float</code></td><td><code>Float</code></td></tr>
+    <tr><td><code>short</code></td><td><code>Short</code></td><td><code>char</code></td><td><code>Character</code></td></tr>
+    <tr><td><code>byte</code></td><td><code>Byte</code></td><td><code>boolean</code></td><td><code>Boolean</code></td></tr>
+  </tbody>
+</table>
+<p>Porque é que existem? Por duas razões, e vais encontrar as duas todos os dias:</p>
+<ol>
+  <li><strong>As coleções só guardam objects.</strong> <code>List&lt;int&gt;</code> não compila (o javac diz <code>unexpected type</code>); escreve-se
+  <code>List&lt;Integer&gt;</code>. O mesmo para <code>Map&lt;String, Integer&gt;</code>.</li>
+  <li><strong>Um wrapper pode ser <code>null</code></strong>, ou seja, "não há valor". Uma coluna <code>NULL</code> na base de dados, um id que ainda não existe porque
+  a encomenda não foi gravada, um limite que ninguém configurou. Um <code>int</code> não tem como dizer "não há": tem sempre um número, e por omissão é 0.</li>
+</ol>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  subgraph Stack
+    Q["int quantity = 3"]
+    B["Integer boxed"]
+  end
+  subgraph Heap
+    O["Integer · value 3"]
+  end
+  B -->|reference| O
+</pre>
+<figcaption>O <code>int</code> tem o valor dentro da variável. O <code>Integer</code> tem uma reference para um object no heap, tal como um <code>Cart</code> ou uma
+<code>String</code>. É por isso que o <code>==</code> se comporta de forma diferente nos dois.</figcaption>
+</figure>
+
+<h2>Autoboxing e unboxing: o javac converte por ti</h2>
+<p>
+"<em>Autoboxing is the automatic conversion that the Java compiler makes between the primitive types and their corresponding object wrapper classes [...] If the
+conversion goes the other way, this is called unboxing.</em>" (<a href="https://docs.oracle.com/javase/tutorial/java/data/autoboxing.html">Oracle, "Autoboxing and
+Unboxing"</a>). <strong>Autoboxing</strong> (embrulho automático) é passar de <code>int</code> para <code>Integer</code>; <strong>unboxing</strong> (desembrulhar) é o
+caminho inverso. Quem escreve a conversão é o javac, mas ela não aparece no teu código:
+</p>
+<pre><code class="language-java">Integer boxed = 3;              // the compiler writes: Integer.valueOf(3)
+int quantity = boxed;           // the compiler writes: boxed.intValue()
+List&lt;Integer&gt; ids = new ArrayList&lt;&gt;();
+ids.add(42);                    // Integer.valueOf(42)
+int first = ids.get(0);         // ids.get(0).intValue()</code></pre>
+<p>Guarda esta tradução, porque os dois bugs desta lição saem dela. Se o <code>boxed</code> for <code>null</code>, o <code>boxed.intValue()</code> que o javac escreveu
+dá <code>NullPointerException</code>. E <code>Integer.valueOf</code> nem sempre cria um object novo.</p>
+
+<h2>O <code>==</code> que mente acima de 127</h2>
+<p>
+Entre dois wrappers, o <code>==</code> faz o que faz entre quaisquer objects: compara <strong>references</strong>, ou seja, se são o mesmo object. Não compara os
+números. O que confunde é que, para números pequenos, os dois costumam mesmo ser o mesmo object. O <code>valueOf</code> guarda uma cache:
+"<em>This method will always cache values in the range -128 to 127, inclusive, and may cache other values outside of this range.</em>"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html#valueOf(long)">Javadoc do <code>Long.valueOf</code></a>; o
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Integer.html#valueOf(int)"><code>Integer</code></a> diz o mesmo, e a
+<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.7">JLS §5.1.7</a> exige-o para o autoboxing de constantes).
+</p>
+
+<h3>Ao vivo</h3>
+<p>Os ids chegam como texto (de um pedido HTTP, de uma sessão) e são convertidos com <code>Long.valueOf</code>. Antes de cada clique, prevê para onde aponta a variável
+nova.</p>
+<div class="stack-sim" data-heap-title="Heap: objects Long">
+<pre><code class="language-java">void main() {
+    Long a = Long.valueOf("42");
+    Long b = Long.valueOf("42");
+    Long c = Long.valueOf("1042");
+    Long d = Long.valueOf("1042");
+    System.out.println(a == b);
+    System.out.println(c == d);
+    System.out.println(c.equals(d));
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "A cache já existe antes do <code>main</code>: um <code>Long</code> para cada número de -128 a 127. Prevê: no fim, quantos objects <code>Long</code> com 1042 vão existir?",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]], "note": "e mais 255, de -128 a 127" } ] },
+  { "line": 3, "say": "42 está entre -128 e 127: o <code>valueOf</code> não cria nada e devolve o object da cache.",
+    "stack": [ { "name": "main", "vars": [["a", "→ #42"]] } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]], "note": "e mais 255, de -128 a 127" } ] },
+  { "line": 4, "say": "Outra vez 42: devolve o <strong>mesmo</strong> object. Agora <code>a</code> e <code>b</code> apontam para o #42.",
+    "stack": [ { "name": "main", "vars": [["a", "→ #42"], ["b", "→ #42"]] } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]], "note": "e mais 255, de -128 a 127" } ] },
+  { "line": 5, "say": "1042 está fora da cache: <code>new Long</code> por dentro, object #1.",
+    "stack": [ { "name": "main", "vars": [["a", "→ #42"], ["b", "→ #42"], ["c", "→ #1"]] } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]] }, { "id": "#1", "type": "Long", "fields": [["value", "1042"]], "mark": [0] } ] },
+  { "line": 6, "say": "Outra vez 1042, outro object: o #2. O número é o mesmo, mas os objects são dois.",
+    "stack": [ { "name": "main", "vars": [["a", "→ #42"], ["b", "→ #42"], ["c", "→ #1"], ["d", "→ #2"]] } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]] }, { "id": "#1", "type": "Long", "fields": [["value", "1042"]] }, { "id": "#2", "type": "Long", "fields": [["value", "1042"]], "mark": [0] } ] },
+  { "line": 7, "say": "<code>a == b</code>: as duas references apontam para o #42. <code>true</code>, por acaso da cache e não porque os números sejam iguais.",
+    "stack": [ { "name": "main", "vars": [["a", "→ #42"], ["b", "→ #42"], ["c", "→ #1"], ["d", "→ #2"]] } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]] }, { "id": "#1", "type": "Long", "fields": [["value", "1042"]] }, { "id": "#2", "type": "Long", "fields": [["value", "1042"]] } ],
+    "out": "true" },
+  { "line": 8, "say": "<code>c == d</code>: #1 e #2 são objects diferentes. <code>false</code>, com o mesmo número dentro. É o bug da Rita.",
+    "stack": [ { "name": "main", "vars": [["a", "→ #42"], ["b", "→ #42"], ["c", "→ #1"], ["d", "→ #2"]] } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]] }, { "id": "#1", "type": "Long", "fields": [["value", "1042"]] }, { "id": "#2", "type": "Long", "fields": [["value", "1042"]] } ],
+    "out": "false" },
+  { "line": 9, "say": "<code>equals</code> compara o que está dentro: 1042 e 1042. <code>true</code>. Verificado no JDK 25: com 127 o <code>==</code> dá <code>true</code>, com 128 dá <code>false</code>.",
+    "stack": [ { "name": "main", "vars": [["a", "→ #42"], ["b", "→ #42"], ["c", "→ #1"], ["d", "→ #2"]] } ],
+    "heap": [ { "id": "#42", "type": "Long (cache)", "fields": [["value", "42"]] }, { "id": "#1", "type": "Long", "fields": [["value", "1042"]] }, { "id": "#2", "type": "Long", "fields": [["value", "1042"]] } ],
+    "out": "true" }
+]
+</script>
+</div>
+
+<p>Daí a regra, e os casos que lhe fogem:</p>
+<table>
+  <thead><tr><th>Comparação</th><th>O que acontece</th><th>Usa</th></tr></thead>
+  <tbody>
+    <tr><td>Dois wrappers: <code>Long == Long</code></td><td>compara references; "funciona" de -128 a 127, falha a partir daí</td><td><code>a.equals(b)</code></td></tr>
+    <tr><td>Um deles pode ser <code>null</code></td><td><code>a.equals(b)</code> com <code>a</code> null dá NPE</td><td><code>Objects.equals(a, b)</code>: <code>true</code> se ambos null</td></tr>
+    <tr><td>Wrapper com primitive: <code>Long == long</code></td><td>o javac faz unboxing e compara números: certo, mas NPE se o <code>Long</code> for null</td><td>aceitável se nunca for null</td></tr>
+    <tr><td>Tipos diferentes: <code>Long.valueOf(42).equals(42)</code></td><td><code>false</code>: o <code>42</code> vira <code>Integer</code>, e um <code>Long</code> nunca é igual a um <code>Integer</code></td><td>o mesmo tipo dos dois lados: <code>42L</code></td></tr>
+  </tbody>
+</table>
+<p>Os constructors <code>new Integer(5)</code> e <code>new Long(5)</code> estão <em>deprecated for removal</em> desde o Java 16
+(<a href="https://openjdk.org/jeps/390">JEP 390</a>). Se os vires em código antigo, trocam-se por <code>valueOf</code>, e a regra do <code>equals</code> mantém-se.</p>
+
+<h2>O <code>null</code> que rebenta numa linha sem <code>.</code></h2>
+<p>
+"<em>If r is null, unboxing conversion throws a NullPointerException</em>" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.8">JLS
+§5.1.8</a>). A linha <code>int quantity = quantities.get(sku);</code> não tem nenhum <code>.intValue()</code> à vista, mas o javac pôs lá um. Se o SKU não está no
+<code>Map</code>, o <code>get</code> devolve <code>null</code>. Desde o Java 14, a mensagem diz exatamente o que aconteceu
+(<a href="https://openjdk.org/jeps/358">JEP 358, Helpful NullPointerExceptions</a>; verificado no JDK 25):
+</p>
+<pre class="out"><code>java.lang.NullPointerException: Cannot invoke "java.lang.Integer.intValue()" because the return value of "java.util.Map.get(Object)" is null</code></pre>
+<p>Quando vires <code>intValue()</code>, <code>longValue()</code> ou <code>booleanValue()</code> numa NPE de uma linha onde não os escreveste, é unboxing. Os três
+sítios onde aparece:</p>
+<ul>
+  <li><strong><code>Map.get</code></strong> de uma chave que não existe, guardado num primitive.</li>
+  <li><strong>Um field <code>Integer</code>/<code>Long</code></strong> que veio <code>null</code> da base de dados, usado numa conta ou num <code>if (x &gt; 0)</code>.</li>
+  <li><strong>O ternário</strong> com um wrapper e um primitive: <code>int d = vip ? discount : 0;</code> com <code>discount</code> null rebenta, mesmo quando o <code>0</code>
+  parecia a saída de segurança.</li>
+</ul>
+<p>A correção não é "pôr um <code>if</code> para calar a NPE": é decidir o que o <code>null</code> <strong>quer dizer no negócio</strong>. Um SKU que não está no stock
+tem 0 unidades. Um limite de alerta que ninguém configurou não quer dizer "o limite é 0", quer dizer "não há alerta". São respostas diferentes.</p>
+
+<h2>A armadilha da <code>List&lt;Integer&gt;</code>: <code>remove(3)</code></h2>
+<p>
+A <code>List</code> tem dois <code>remove</code>: <code>remove(int index)</code>, que tira uma <strong>posição</strong>, e <code>remove(Object o)</code>, que tira um
+<strong>valor</strong>. Com uma <code>List&lt;Integer&gt;</code>, <code>ids.remove(3)</code> encaixa nos dois. O javac escolhe (é overloading, decidido em compile
+time, como na <a href="0015-overloading-vs-overriding.html">Lição 15</a>), e escolhe primeiro <strong>sem</strong> boxing: "<em>The first phase performs overload
+resolution without permitting boxing or unboxing conversion</em>" (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.2">JLS
+§15.12.2</a>). O <code>remove(int)</code> serve sem boxing, por isso ganha.
+</p>
+<pre><code class="language-java">List&lt;Integer&gt; ids = new ArrayList&lt;&gt;(List.of(10, 3, 7));
+// IndexOutOfBoundsException: Index 3 out of bounds for length 3
+ids.remove(3);
+// [10, 7]: removes the value 3
+ids.remove(Integer.valueOf(3));</code></pre>
+<p>O pior caso é quando não rebenta: com <code>[10, 3, 7, 1]</code>, <code>remove(1)</code> tira o <code>3</code> (posição 1) e não o produto 1, sem erro nenhum.</p>
+
+<h2>No caderno: o que imprime?</h2>
+<pre><code class="language-java">Integer x = 127, y = 127;
+Integer p = 128, q = 128;
+Long id = 5L;
+System.out.println(x == y);
+System.out.println(p == q);
+System.out.println(p.equals(q));
+System.out.println(id.equals(5));
+System.out.println(Objects.equals(null, null));</code></pre>
+<p>Escreve as 5 linhas e, para cada uma, a razão numa palavra (cache, references, valor, tipo, null).</p>
+<details>
+  <summary>Solução</summary>
+  <p><code>true</code> (cache: 127 está dentro) · <code>false</code> (references: 128 fica fora da cache, dois objects) · <code>true</code> (valor) · <code>false</code>
+  (tipo: o <code>5</code> vira <code>Integer</code>, e um <code>Long</code> nunca é igual a um <code>Integer</code>) · <code>true</code> (null: o
+  <code>Objects.equals</code> trata dois null como iguais). Verificado no JDK 25.</p>
+</details>
+
+<h2>Primitive, wrapper ou nenhum?</h2>
+<div class="sort-drop" data-prompt="Que tipo dás a cada field ou variável da loja? Pergunta: pode não haver valor? Vai para uma coleção? É dinheiro?">
+  <div class="sd-bucket" data-key="prim">Primitive (<code>int</code>, <code>long</code>, <code>boolean</code>)</div>
+  <div class="sd-bucket" data-key="wrap">Wrapper (<code>Integer</code>, <code>Long</code>)</div>
+  <div class="sd-bucket" data-key="bd">Nenhum: <code>BigDecimal</code></div>
+  <div class="sd-item" data-key="prim" data-why="Uma linha de encomenda tem sempre uma quantidade, e o constructor garante que é pelo menos 1. Não há 'sem valor', por isso um int chega, e um null nunca te pode rebentar uma conta.">A quantidade de uma linha de encomenda</div>
+  <div class="sd-item" data-key="prim" data-why="Variável local de um ciclo: existe sempre, muda muitas vezes. Com Integer, cada i++ fazia unboxing e boxing outra vez, sem ganho nenhum.">O contador de um ciclo <code>for</code></div>
+  <div class="sd-item" data-key="wrap" data-why="Antes de gravar, a entity ainda não tem id: null quer dizer 'ainda não foi gravada'. Por isso o JPA usa Long. E compara-se com equals.">O id de uma entity antes de ser gravada</div>
+  <div class="sd-item" data-key="wrap" data-why="A coluna pode ser NULL: 'sem desconto configurado' é diferente de 'desconto de 0 %'. Só um wrapper consegue guardar as duas respostas.">O desconto opcional de um cliente, de uma coluna que aceita <code>NULL</code></div>
+  <div class="sd-item" data-key="wrap" data-why="As coleções só guardam objects: List&lt;int&gt; nem compila. Os valores entram e saem com autoboxing.">Os ids dos produtos numa <code>List</code></div>
+  <div class="sd-item" data-key="prim" data-why="Sim ou não, e sempre um dos dois. Boolean (com três estados: true, false, null) só se 'ainda não respondeu' for uma resposta de negócio.">Se a encomenda já foi paga</div>
+  <div class="sd-item" data-key="bd" data-why="Dinheiro nunca é double/Double (Lição 2). Nem int de cêntimos, quando há IVA e arredondamentos. BigDecimal, que já é um object e pode ser null se fizer falta.">O preço unitário de um produto</div>
+  <div class="sd-item" data-key="bd" data-why="O total de uma fatura é dinheiro, com arredondamento à unidade do cêntimo: BigDecimal, como na Lição 2. Nem Double nem Long resolvem o problema das casas decimais.">O total de uma fatura com IVA</div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0027-setup">
+  <li><label><input type="checkbox"><span>Fiz uma arrumação: os exercícios de reforço (0023 e 0026) estão em <code>exercicios\reforcos\</code>, e a <code>0025</code> passou para
+  <code>exercicios-passados\</code>. Se ficou uma pasta <code>exercicios\0025</code> vazia, apaga-a depois de fechares o IntelliJ (o Windows dizia que estava em uso).</span></label></li>
+  <li><label><input type="checkbox"><span>Já marquei as pastas no <code>exercicios.iml</code>. Confirma no IntelliJ: <code>exercicios\0027\main</code> azul (<em>Sources Root</em>) e
+  <code>exercicios\0027\test</code> verde (<em>Test Sources Root</em>). Se não estiverem, botão direito → <em>Mark Directory as</em>. As classes estão no package
+  <code>shop</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 11 vermelhos e 5 verdes. O <code>Main</code> imprime
+  <code>Rita sees her order: false</code> (o primeiro bug, já à vista) e rebenta com a NPE do <code>Map.get</code>.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>Três bugs, um de cada secção. Em cada parte, responde primeiro à pergunta de previsão. Os outros methods já estão certos: não os mudes. Nunca testo
+<code>order</code>, <code>sku</code> ou um argumento <code>null</code>, exceto onde o enunciado o diz.</p>
+
+<h3>Parte A: <code>OrderAccess.canView</code> (um bug)</h3>
+<div class="quiz" data-correct="0" data-why="Os testes com ids pequenos passam por acaso: 42 está na cache, os dois Long são o mesmo object e o == dá true. Com 1042 são dois objects e o == dá false. É o pior tipo de bug: verde em desenvolvimento, vermelho para os clientes com ids grandes, que são os mais recentes.">
+  <p class="q">A. O <code>canView</code> atual usa <code>==</code>. Um teste com o cliente 42 passa. Porquê?</p>
+  <div class="opts">
+    <button>42 está na cache: é o mesmo object</button>
+    <button>O == entre dois Long compara sempre números</button>
+    <button>O javac troca o == por equals sozinho</button>
+    <button>Os ids pequenos são guardados como int primitive</button>
+  </div>
+</div>
+<ul>
+  <li>Devolve <code>true</code> se a encomenda é do cliente com sessão iniciada (o <code>customerId</code> da encomenda é igual ao <code>loggedInCustomerId</code>), para
+  qualquer id: <code>(cliente 1042, sessão 1042)</code> → <code>true</code>; <code>(42, 42)</code> → <code>true</code>; <code>(1042, 42)</code> →
+  <code>false</code>.</li>
+  <li>Ninguém com sessão iniciada (<code>loggedInCustomerId</code> null) → <code>false</code>.</li>
+  <li>Encomenda de convidado (<code>customerId</code> null) → <code>false</code> para qualquer sessão, <strong>incluindo</strong> quando também não há sessão: dois null
+  não querem dizer "é o dono".</li>
+  <li>Não lança exception em nenhum destes casos.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>OrderAccessTest</code>: 127 com 127 → <code>true</code>; 128 com 128 → <code>true</code>; -129 com -129 →
+<code>true</code>; 128 com 129 → <code>false</code>; encomenda de convidado com sessão 42 → <code>false</code>; encomenda do 42 sem sessão → <code>false</code>;
+9 000 000 000 com 9 000 000 000 → <code>true</code>. Nos testes, o id da sessão é sempre criado com <code>Long.valueOf("…")</code>, tal como chega de um pedido.</p>
+
+<h3>Parte B: <code>Stock</code> (um bug e um method em branco)</h3>
+<div class="quiz" data-correct="0" data-why="No Main, o receive('MUG', 3) chama available('MUG') para saber quanto já há. O MUG ainda não está no Map, o get devolve null e o unboxing para int rebenta. O receive está certo: o bug está no available, de onde vem a NPE. Por isso a stack trace mostra as duas linhas.">
+  <p class="q">B. O <code>Main</code> rebenta no <code>stock.receive("MUG", 3)</code>, mas o <code>receive</code> está certo. Porquê?</p>
+  <div class="opts">
+    <button>Chama o available, que faz unboxing de null</button>
+    <button>O put de um int num Map rebenta sempre</button>
+    <button>Um Map não aceita guardar o valor 3</button>
+    <button>A quantidade 3 é menor do que o mínimo</button>
+  </div>
+</div>
+<ul>
+  <li><code>available(sku)</code>: quantas unidades há desse SKU. Um SKU que nunca recebeu nada → <code>0</code>, sem exception. Os SKU são case-sensitive:
+  <code>MUG</code> e <code>mug</code> são diferentes.</li>
+  <li><code>receive(sku, quantity)</code> já está certo: soma ao que lá está; <code>quantity</code> menor do que 1 → <code>IllegalArgumentException</code> com
+  <code>Quantity must be at least 1</code>, e o stock não muda.</li>
+  <li><code>isLow(sku, threshold)</code>, a escrever: <code>true</code> se as unidades disponíveis são <strong>menos</strong> do que <code>threshold</code>. Com 3 MUG:
+  limite 5 → <code>true</code>; limite 3 → <code>false</code> (igual não é menos). Um SKU desconhecido conta como 0: limite 1 → <code>true</code>.</li>
+  <li><code>threshold</code> null quer dizer "este produto não tem alerta configurado" → <code>false</code>, sempre, sem exception.</li>
+  <li><code>threshold</code> 0 ou negativo é aceite: como as unidades nunca são negativas, dá <code>false</code>.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>StockTest</code>: 3 MUG e <code>available("mug")</code> → <code>0</code>; 3 MUG e 7 CAP → <code>available("CAP")</code>
+<code>7</code>; 100 000 + 100 000 MUG → <code>200000</code>; <code>receive("MUG", -1)</code> → a exception; 3 MUG e depois <code>receive("MUG", 0)</code> rejeitado →
+continua <code>3</code>; SKU desconhecido com limite 0, com -1 e com null → <code>false</code>; 3 MUG com limite 4 → <code>true</code>; 1000 MUG com limite
+<code>Integer.valueOf(1000)</code> → <code>false</code>; 999 com 1000 → <code>true</code>.</p>
+
+<h3>Parte C: <code>Wishlist.removeProduct</code> (um bug)</h3>
+<div class="quiz" data-correct="0" data-why="productId é um int, e a List tem remove(int index) e remove(Object o). O javac escolhe primeiro sem boxing, por isso fica o remove(int): tira a posição 1, que é o 3. Não há erro nenhum, só o produto errado a desaparecer da lista da Rita.">
+  <p class="q">C. Com a lista <code>[10, 3, 7, 1]</code>, o que faz o <code>removeProduct(1)</code> atual?</p>
+  <div class="opts">
+    <button>Tira o 3, que está na posição 1</button>
+    <button>Tira o 1, que é o produto pedido</button>
+    <button>Lança IndexOutOfBoundsException por causa do 1</button>
+    <button>Não faz nada, porque o 1 está no fim</button>
+  </div>
+</div>
+<ul>
+  <li><code>removeProduct(productId)</code>: tira da lista o produto com esse <strong>id</strong>; os outros ficam pela mesma ordem. <code>[10, 3, 7]</code> sem o 3 →
+  <code>[10, 7]</code>; <code>[10, 3, 7, 1]</code> sem o 1 → <code>[10, 3, 7]</code>.</li>
+  <li>Um id que não está na lista (incluindo numa lista vazia) não muda nada e não lança exception.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>WishlistTest</code>: tirar o último (<code>[10, 3, 7]</code> sem o 7 → <code>[10, 3]</code>) e o primeiro (sem o 10 →
+<code>[3, 7]</code>); <code>[10, 3]</code> sem o 0 → <code>[10, 3]</code>; lista vazia sem o 3 → <code>[]</code>; <code>[1042, 2000]</code> sem o 2000 →
+<code>[1042]</code>; <code>[3, 7]</code> sem o 3 duas vezes → <code>[7]</code>; <code>[3, 7]</code> sem o 3 e depois <code>add(3)</code> → <code>[7, 3]</code>.</p>
+
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Rita sees her order: true
+Another customer sees Rita's order: false
+Visitor sees Rita's order: false
+Mugs: 3
+Caps: 0
+Mugs low (alert at 5): true
+Mugs low (no alert): false
+Wishlist: [10, 7]</code></pre>
+
+<h3>Guardar no Git</h3>
+<ul class="checklist" data-key="0027-git">
+  <li><label><input type="checkbox"><span><code>git add exercicios</code> (apanha a 0027, a pasta <code>reforcos</code> e as mudanças de pasta), <code>git diff --staged --stat</code> para
+  confirmares o que vai, e <code>git commit</code> com uma mensagem tua.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Dois Long com 1042 são dois objects (fora da cache de -128 a 127), e o == compara references. O equals compara o valor. Com Objects.equals também ficava certo e ainda aguentava nulls.">
+  <p class="q">1. <code>Long a = Long.valueOf("1042"), b = Long.valueOf("1042");</code> Que linha dá <code>true</code>?</p>
+  <div class="opts">
+    <button>a.equals(b), porque compara o valor</button>
+    <button>a == b, porque o número é igual</button>
+    <button>As duas, porque ambos guardam 1042</button>
+    <button>Nenhuma, porque são objects diferentes</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Não há nenhum . na linha, mas o javac escreveu discount.intValue() para fazer o unboxing para int. Com discount null, é aí que rebenta (JLS §5.1.8). O 0 do outro lado não ajuda: o vip é true, por isso o ramo escolhido é o do discount.">
+  <p class="q">2. <code>Integer discount = null; boolean vip = true;</code> O que faz <code>int d = vip ? discount : 0;</code>?</p>
+  <div class="opts">
+    <button>NullPointerException: o javac faz unboxing do discount</button>
+    <button>Dá 0, porque o ternário usa o valor seguro</button>
+    <button>Dá null, porque um int pode guardar null</button>
+    <button>Não compila, porque os dois ramos são diferentes</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O remove(int) aplica-se sem boxing e o javac escolhe-o na primeira fase (JLS §15.12.2): o 2 é uma posição. Para tirar o valor 2, passa um Integer: remove(Integer.valueOf(2)). É compile time, como todos os overloads.">
+  <p class="q">3. Numa <code>List&lt;Integer&gt;</code>, quem decide se <code>remove(2)</code> tira a posição 2 ou o valor 2?</p>
+  <div class="opts">
+    <button>O javac: escolhe o remove(int) sem boxing</button>
+    <button>A JVM: vê em runtime o que existe</button>
+    <button>A List: procura primeiro o valor 2</button>
+    <button>Ninguém: a chamada não compila, é ambígua</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): o bug da Parte A esteve um mês em produção. Os clientes com id acima de 127 viam "Esta encomenda não é
+tua" nas encomendas deles. Como é que a equipa devia ter dado por isto mais cedo?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/javase/tutorial/java/data/autoboxing.html">Oracle Java Tutorial, "Autoboxing and Unboxing"</a>: uma página curta, com os casos
+  em que o javac converte por ti. Depois, as duas regras exatas na JLS: <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.7">§5.1.7
+  (boxing e a cache)</a> e <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.8">§5.1.8 (unboxing de null)</a>. Resumo para consulta:
+  <a href="../reference/java-basico.html#wrappers">Referência: Java básico → wrappers e autoboxing</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, das 3 perguntas de previsão (A–C), da
+  classificação (quantos cartões falhaste na <strong>1.ª</strong> verificação) e do quiz final. Eu corro os testes e os casos escondidos na
+  <code>exercicios\0027\</code>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0025-garbage-collector-e-memory-leaks.html">← Lição 25: GC e memory leaks</a>
+    <a href="../reference/java-basico.html#wrappers">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

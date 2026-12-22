@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 25 · Garbage collector e memory leaks</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 25 · ~30 min · Fase 3: Memória e JVM</p>
+  <h1>Garbage collector e memory leaks</h1>
+  <p class="subtitle">No fim, sabes dizer o que o garbage collector pode recuperar e o que nunca vai recuperar. Lês uma linha do log do GC e dizes se a memória está
+  saudável ou a fugir. Fazes uma loja ficar sem memória de propósito, encontras a linha culpada e corriges a gestão das sessões e uma lista de "vistos
+  recentemente" que crescia sem limite.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>"A memória sobe devagar durante dias, e reiniciar resolve."</strong> É o sintoma clássico de um memory leak. Reiniciar não resolve: só volta a pôr o
+    contador a zero, e uns dias depois o problema regressa.</li>
+    <li><strong>Em produção:</strong> <code>java.lang.OutOfMemoryError: Java heap space</code>. Num container, o processo é morto e reinicia (fase 21). O pedido da
+    Rita que estava a meio perde-se.</li>
+    <li><strong>No Spring (fase 8):</strong> um bean é criado uma vez e vive enquanto a aplicação estiver no ar, tal como um field <code>static</code>. Um
+    <code>Map</code> guardado num bean e que nunca é limpo é um leak.</li>
+    <li><strong>Em entrevista:</strong> "Se o Java tem garbage collector, pode ter memory leaks?" Pode, e no fim desta lição sabes explicar porquê numa frase.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Reatribuir o parâmetro só muda a cópia da reference, que fica no frame do method. A variável de quem chamou continua a apontar para o mesmo carrinho, com tudo o que tinha. Lição 24.">
+  <p class="q">1. <code>static void reset(Cart cart) { cart = null; }</code>. Depois de <code>reset(rita)</code>, o que tem a variável <code>rita</code>?</p>
+  <div class="opts">
+    <button>O mesmo carrinho, com os mesmos itens</button>
+    <button>null, porque o method a apagou</button>
+    <button>O mesmo carrinho, mas agora vazio</button>
+    <button>Não compila: parâmetros não aceitam null</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="HALF_EVEN, no empate exato, arredonda para o vizinho par: 2.345 fica 2.34 (o 4 é par). HALF_UP dava 2.35. Lição 3.">
+  <p class="q">2. Quanto dá <code>new BigDecimal("2.345").setScale(2, RoundingMode.HALF_EVEN)</code>?</p>
+  <div class="opts">
+    <button>2.34</button>
+    <button>2.35</button>
+    <button>2.3</button>
+    <button>2.345</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O private só deixa usar o field dentro da própria classe. Uma atribuição vinda de outra classe é recusada pelo javac (total has private access in Order), antes de o programa correr. Lição 16.">
+  <p class="q">3. A classe <code>Order</code> tem <code>private BigDecimal total</code>. No <code>Checkout</code> escreves <code>order.total = BigDecimal.ZERO;</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Não compila: total tem acesso private</button>
+    <button>Compila e muda o total da encomenda</button>
+    <button>Compila e lança IllegalAccessError a correr</button>
+    <button>Compila e muda só uma cópia local</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O --stat da staging area mostra só os ficheiros que vão entrar no próximo commit, com quantas linhas mudaram. É a verificação a fazer antes do commit, para não levar ficheiros que não querias. Lição 19.">
+  <p class="q">4. Para que serve <code>git diff --staged --stat</code> antes de um commit?</p>
+  <div class="opts">
+    <button>Lista os ficheiros que o commit vai levar</button>
+    <button>Lista os ficheiros mudados e ainda sem add</button>
+    <button>Mostra os commits que ainda não fizeste push</button>
+    <button>Desfaz o último add e mostra as diferenças</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="o-que-faz">1. O que o garbage collector faz</h2>
+<p>
+Na <a href="0024-pass-by-value-e-object-lifecycle.html#lifecycle">Lição 24</a> viste que um object é <strong>reachable</strong> (alcançável) enquanto houver um
+caminho de references até ele, e <strong>unreachable</strong> quando esse caminho desaparece. O <strong>garbage collector</strong> (GC, recolha de lixo) é a parte
+da JVM que recupera a memória dos objects unreachable. A Oracle define o lixo assim: "An object is considered garbage and its memory can be reused by the VM when it
+can no longer be reached from any reference of any other live object in the running program"
+(<a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-collector-implementation.html">HotSpot GC Tuning Guide, "Garbage Collector Implementation"</a>).
+</p>
+<p>
+O GC não procura o lixo. Procura o que está <strong>vivo</strong>: parte dos <strong>GC roots</strong> (raízes), que são os sítios por onde o programa chega a
+qualquer object. Para ti, são dois: as variáveis dos frames que estão na stack e os fields <code>static</code>. A partir das raízes, o GC segue as references e marca
+tudo o que encontra. O que não ficou marcado é lixo.
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  R1["frame main · sessions"] --> S["CartSessions"]
+  R2["static CATALOG"] --> P["Product"]
+  S --> C1["Cart s-1"]
+  S --> C2["Cart s-2"]
+  X["Cart preview"] --> Y["BigDecimal"]
+  classDef root fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  classDef dead fill:#1e1f29,stroke:#6272a4,color:#6272a4,stroke-dasharray:4 3
+  class R1,R2 root
+  class X,Y dead
+</pre>
+<figcaption>As raízes (a roxo) são uma variável de um frame e um field static. Tudo o que se alcança a partir delas está vivo. O <code>Cart preview</code> e o
+<code>BigDecimal</code> dele não têm caminho a partir de nenhuma raiz: são lixo, mesmo que um aponte para o outro.</figcaption>
+</figure>
+
+<p>
+Repara no último caso: dois objects que apontam um para o outro, sem nenhuma raiz que chegue a eles, são lixo na mesma. Uma categoria pai e uma filha que se
+conhecem (<a href="0022-recursao-e-stackoverflowerror.html">Lição 22</a>) não se seguram uma à outra. Corri 20 000 pares destes com só 64 MB de heap, no JDK 25, e
+não houve problema nenhum.
+</p>
+
+<h2 id="quando">2. Quando é que ele corre</h2>
+<p>
+Não é quando o method acaba nem quando escreves <code>= null</code>. Quem decide é a JVM, e o critério é a memória. A observação em que tudo assenta é a
+<strong>weak generational hypothesis</strong> (hipótese geracional fraca): "most objects survive for only a short period of time". Pensa nos
+<code>BigDecimal</code> intermédios de um cálculo de IVA, ou no carrinho de uma visita que acabou. Por isso o heap está dividido em duas zonas, uma para objects
+novos e outra para os que já sobreviveram:
+</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  N["new"] --> Y["Young generation"]
+  Y -->|"a maioria morre aqui"| G["memória recuperada"]
+  Y -->|"sobrevive"| O["Old generation"]
+  O -->|"major, mais rara"| G
+</pre>
+<figcaption>As gerações do heap. "When the young generation fills up, it causes a minor collection in which only the young generation is collected" (mesma
+página da Oracle).</figcaption>
+</figure>
+
+<ul>
+  <li>Quando a young generation enche, há uma <strong>minor collection</strong> (recolha menor): é rápida, porque quase tudo o que lá está já é lixo.</li>
+  <li>Quando a old generation enche, há uma <strong>major collection</strong> (recolha maior), que percorre o heap inteiro e demora mais.</li>
+  <li>O GC por omissão é o <strong>G1</strong>, em qualquer máquina com 2 ou mais processadores e pelo menos 1792 MB de memória. Por omissão, o heap máximo é 1/4 da
+  memória física (<a href="https://docs.oracle.com/en/java/javase/25/gctuning/ergonomics.html">"Ergonomics"</a>). O <code>-Xmx</code> muda esse máximo: vais usar
+  <code>-Xmx64m</code> para a loja ficar sem memória depressa.</li>
+  <li><code>System.gc()</code> é só um pedido: a JVM pode ignorá-lo (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/System.html#gc()">Javadoc</a>).
+  Em código de produção não o uses.</li>
+</ul>
+
+<h3>Ao vivo: o que o GC recupera e o que não recupera</h3>
+<p>O <code>close</code> desta versão esvazia o carrinho com <code>clear()</code>. Antes do passo do GC, prevê quais dos carrinhos sobrevivem.</p>
+<div class="stack-sim" data-heap-title="Heap">
+<pre><code class="language-java">void main() {
+    CartSessions sessions = new CartSessions();
+    sessions.open("s-1").addItem(new BigDecimal("19.90"));
+    sessions.open("s-2");
+    sessions.close("s-1");   // clear()
+    Cart preview = new Cart();
+    preview = null;
+    // ... the young generation fills up: the GC runs
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "O <code>sessions</code> do frame do <code>main</code> é uma raiz. Para simplificar, o <code>Map</code> das sessões aparece como um field do #1.",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "{ }"]], "mark": [0] } ] },
+  { "line": 3, "say": "Sessão s-1: carrinho #2 com um artigo. O <code>Map</code> guarda a reference.",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "s-1 → #2"]], "mark": [0] },
+             { "id": "#2", "type": "Cart", "fields": [["items", "1"], ["total", "19.90"]], "mark": [0, 1] } ] },
+  { "line": 4, "say": "Sessão s-2: carrinho #3, vazio.",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "s-1 → #2, s-2 → #3"]], "mark": [0] },
+             { "id": "#2", "type": "Cart", "fields": [["items", "1"], ["total", "19.90"]] },
+             { "id": "#3", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "mark": [0, 1] } ] },
+  { "line": 5, "say": "A sessão s-1 acabou. O <code>clear()</code> mudou o object #2 (Lição 24), mas a entrada <code>s-1 → #2</code> continua no <code>Map</code>. Prevê: o #2 é lixo?",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "s-1 → #2, s-2 → #3"]] },
+             { "id": "#2", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "mark": [0, 1] },
+             { "id": "#3", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]] } ] },
+  { "line": 6, "say": "Um carrinho para pré-visualizar, o #4, com uma variável local a apontar para ele.",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"], ["preview", "→ #4"]] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "s-1 → #2, s-2 → #3"]] },
+             { "id": "#2", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]] },
+             { "id": "#3", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]] },
+             { "id": "#4", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "mark": [0, 1] } ] },
+  { "line": 7, "say": "O <code>preview = null</code> apagou o único caminho até ao #4: ficou unreachable. Ainda ocupa memória, porque o GC ainda não correu. Prevê: quais dos #1 a #4 sobrevivem ao GC?",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"], ["preview", "null"]], "mark": [1] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "s-1 → #2, s-2 → #3"]] },
+             { "id": "#2", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]] },
+             { "id": "#3", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]] },
+             { "id": "#4", "type": "Cart", "note": "ninguém aponta para mim" } ] },
+  { "line": 8, "say": "O GC parte da raiz <code>sessions</code>: chega ao #1 e, pelo <code>Map</code>, ao #2 e ao #3. Os três ficam marcados como vivos. O #4 não foi marcado: a memória dele é recuperada.",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"], ["preview", "null"]] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "s-1 → #2, s-2 → #3"]], "note": "vivo (raiz sessions)" },
+             { "id": "#2", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "note": "vivo (pelo Map)" },
+             { "id": "#3", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "note": "vivo (pelo Map)" },
+             { "id": "#4", "type": "Cart", "note": "recuperado", "gone": true } ] },
+  { "line": 8, "say": "O #2 é de uma sessão que já acabou, ninguém o vai voltar a usar, e mesmo assim o GC não lhe toca: está alcançável. Com 1 visita é um carrinho. Com 1 milhão de visitas é a memória toda. Isto é um <strong>memory leak</strong>.",
+    "stack": [ { "name": "main", "vars": [["sessions", "→ #1"], ["preview", "null"]] } ],
+    "heap": [ { "id": "#1", "type": "CartSessions", "fields": [["carts", "s-1 → #2, s-2 → #3"]], "mark": [0] },
+             { "id": "#2", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]], "note": "inútil, mas alcançável" },
+             { "id": "#3", "type": "Cart", "fields": [["items", "0"], ["total", "0.00"]] } ] }
+]
+</script>
+</div>
+
+<h2 id="leak">3. Memory leak em Java: alcançável, mas inútil</h2>
+<p>
+Em C, um memory leak é memória que ninguém liberta. Em Java, o GC liberta tudo o que é unreachable. Por isso, aqui, um leak é outra coisa: <strong>objects que o
+programa já não vai usar, mas que continuam alcançáveis</strong>. O GC não sabe o que vais usar: só sabe o que consegues alcançar. A Oracle descreve-o assim: "the
+application is unintentionally holding references to objects, which prevents the objects from being garbage collected. This is the Java language equivalent of a
+memory leak" (<a href="https://docs.oracle.com/en/java/javase/25/troubleshoot/troubleshooting-memory-leaks.html">Troubleshooting Guide, "Troubleshoot Memory Leaks"</a>).
+</p>
+<p>
+Quando já não há memória para o próximo <code>new</code>, a JVM lança <code>OutOfMemoryError</code>. Tal como o <code>StackOverflowError</code> da
+<a href="0022-recursao-e-stackoverflowerror.html">Lição 22</a>, é um <code>Error</code> e não uma exception. A mesma página avisa que um OOM "does not necessarily
+imply a memory leak": às vezes o heap é só pequeno demais para o trabalho. Num leak, mais memória só adia o erro. Num heap pequeno demais, mais memória resolve.
+</p>
+<table>
+  <thead><tr><th>Onde costuma estar, no backend</th><th>Exemplo na loja</th><th>Correção</th></tr></thead>
+  <tbody>
+    <tr><td>Uma coleção que só cresce, num <code>static</code> ou num object que vive para sempre (um bean)</td><td>Sessões que nunca saem do <code>Map</code></td>
+      <td>Remover quando a coisa acaba</td></tr>
+    <tr><td>Uma cache sem limite</td><td>Preços em cache por produto e por dia, para sempre</td><td>Limitar o tamanho ou expirar com o tempo</td></tr>
+    <tr><td>Uma lista "por cliente" sem limite</td><td>Vistos recentemente, com tudo o que a Rita já viu</td><td>Guardar só os últimos N</td></tr>
+  </tbody>
+</table>
+
+<h2 id="log">4. Ver o GC a trabalhar: <code>-Xlog:gc</code></h2>
+<p>
+A opção <code>-Xlog:gc</code> imprime uma linha por cada recolha. Estas duas linhas vêm de duas versões do mesmo programa, corridas neste JDK 25 com
+<code>-Xmx64m</code>. Cortei o início de cada linha, que é o tempo desde o arranque e a etiqueta, como <code>[0.050s][info][gc]</code>:
+</p>
+<pre class="out"><code>GC(0) Pause Young (Normal) (G1 Evacuation Pause) 35M->1M(64M) 1.131ms
+GC(3) Pause Young (Normal) (G1 Evacuation Pause) 47M->47M(64M) 1.066ms</code></pre>
+<table>
+  <thead><tr><th>Pedaço</th><th>O que diz</th></tr></thead>
+  <tbody>
+    <tr><td><code>Pause Young</code></td><td>uma minor collection. <code>Pause Full</code> é uma recolha do heap inteiro: se aparecem várias seguidas, a JVM está a lutar por memória</td></tr>
+    <tr><td><code>35M->1M</code></td><td>heap ocupado antes e <strong>depois</strong> da recolha. O número depois da seta é o que estava vivo</td></tr>
+    <tr><td><code>(64M)</code></td><td>tamanho do heap nesse momento</td></tr>
+    <tr><td><code>1.131ms</code></td><td>quanto tempo o programa esteve parado</td></tr>
+  </tbody>
+</table>
+<p>
+A primeira linha é saudável: de 35 MB sobrou 1 MB, porque quase tudo era lixo (a weak generational hypothesis a funcionar). Na segunda, de 47 MB sobraram 47 MB.
+O sinal de um leak é o <strong>número depois da seta a subir de recolha para recolha</strong>, até ao <code>OutOfMemoryError</code>. Em produção, a opção
+<code>-XX:+HeapDumpOnOutOfMemoryError</code> grava o heap num ficheiro no momento do erro, para veres que objects o encheram (fase 21).
+</p>
+
+<h2>Leak, ou não?</h2>
+<div class="sort-drop" data-prompt="A loja está em produção há semanas. Em cada caso, o que acontece à memória?">
+  <div class="sd-bucket" data-key="leak">Memory leak: fica alcançável sem uso</div>
+  <div class="sd-bucket" data-key="ok">Não é leak: o GC recupera</div>
+  <div class="sd-bucket" data-key="small">OOM sem leak: o heap não chega</div>
+  <div class="sd-item" data-key="leak" data-why="O clear() esvazia o carrinho, mas o Map continua a apontar para ele. Cada sessão que acaba deixa um carrinho alcançável para sempre.">No logout, o carrinho da sessão leva <code>clear()</code> e fica no <code>Map</code> das sessões.</div>
+  <div class="sd-item" data-key="ok" data-why="A variável local desaparece com o frame. O carrinho fica unreachable e morre jovem, na young generation. Milhões de chamadas são milhões de objects de vida curta, e o GC trata deles.">Um method chamado 1 milhão de vezes por dia cria um <code>Cart</code> numa variável local.</div>
+  <div class="sd-item" data-key="leak" data-why="Uma cache sem limite indexada pelo dia nunca para de crescer: todos os dias entram chaves novas e nenhuma sai.">Uma cache de preços num <code>static Map</code>, com uma entrada por produto e por dia, nunca limpa.</div>
+  <div class="sd-item" data-key="ok" data-why="Para o GC, interessa se há caminho a partir de uma raiz. Dois objects que só apontam um para o outro são lixo.">Categoria pai e filha apontam uma para a outra, e já nenhuma variável aponta para elas.</div>
+  <div class="sd-item" data-key="small" data-why="Não há nada esquecido: o programa precisa mesmo de 2 GB ao mesmo tempo. A correção é ler o ficheiro aos bocados (ou dar mais heap), não procurar um leak.">Lê um CSV de 2 GB inteiro para memória, com <code>-Xmx1g</code>.</div>
+  <div class="sd-item" data-key="leak" data-why="Cada pedido acrescenta um object a uma lista estática e ninguém o tira. É o mesmo padrão das sessões, só que com listeners.">A cada pedido, regista um listener numa <code>static List</code> e nunca o remove.</div>
+  <div class="sd-item" data-key="ok" data-why="Está limitado a 10 por cliente, e a sessão onde vive é removida no logout. Há um teto, e tudo sai quando a sessão acaba.">Os "vistos recentemente" guardam só os últimos 10, numa sessão que é removida no logout.</div>
+</div>
+
+<h2>Laboratório: a loja sem memória (terminal, 5 min)</h2>
+<ul class="checklist" data-key="0025-lab">
+  <li><label><input type="checkbox"><span>No PowerShell, <code>cd exercicios\0025\lab</code>. Lê o <code>LeakDemo.java</code>: cada visita abre uma sessão, compra um artigo e acaba.
+  Cada <code>HeavyCart</code> guarda ~300 KB de fotos.</span></label></li>
+  <li><label><input type="checkbox"><span><code>java -Xmx64m -Xlog:gc LeakDemo.java fixed</code> (a versão com <code>remove</code>). Vê o número depois da seta: volta sempre a ~1–4 MB, e
+  o programa chega ao <code>done</code>.</span></label></li>
+  <li><label><input type="checkbox"><span><code>java -Xmx64m -Xlog:gc LeakDemo.java</code> (a versão com <code>clear()</code>). Vê o número depois da seta a subir, o
+  <code>carts kept</code> a acompanhar as visitas, as <code>Pause Full</code> em série e o <code>OutOfMemoryError</code> perto das 180 visitas. A última linha
+  pode ser <code>Exception in thread "main" java.lang.OutOfMemoryError: Java heap space</code> ou <code>OutOfMemoryError thrown from the
+  UncaughtExceptionHandler</code>. A segunda quer dizer que nem havia memória para imprimir o stack trace.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre outra vez sem <code>fixed</code>, mas com <code>-Xmx256m</code>. O erro chega na mesma, só mais tarde: com um leak, mais
+  heap só adia.</span></label></li>
+</ul>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0025-setup">
+  <li><label><input type="checkbox"><span>Já movi a <code>exercicios\0024</code> para <code>exercicios-passados\</code>. A <code>0023</code> fica onde está, para lá voltares.</span></label></li>
+  <li><label><input type="checkbox"><span>Novidade: as classes desta vez estão no package <code>shop</code> (<a href="0016-packages-e-access-modifiers.html">Lição 16</a>), por isso o
+  <code>Cart</code> e o <code>Main</code> não chocam com os da <code>0023</code>. <code>exercicios\0025\main</code> → <em>Mark Directory as</em> →
+  <em>Sources Root</em>; <code>exercicios\0025\test</code> → <em>Test Sources Root</em>. A pasta <code>lab</code> não se marca.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 9 vermelhos e 3 verdes. O <code>Main</code> imprime 3 linhas e rebenta em
+  <code>TODO: Part B</code>.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>
+Ferramentas emprestadas da fase 4, que é onde vais ver as coleções por dentro. Por agora, chegam estes methods:
+</p>
+<table>
+  <thead><tr><th>Tipo</th><th>Methods que podes usar</th></tr></thead>
+  <tbody>
+    <tr><td><code>Map&lt;String, Cart&gt;</code> (chave → valor)</td><td><code>put(key, value)</code>, <code>get(key)</code> (dá <code>null</code> se a chave não existe),
+      <code>remove(key)</code>, <code>containsKey(key)</code>, <code>size()</code></td></tr>
+    <tr><td><code>List&lt;String&gt;</code> (por ordem, a contar de 0)</td><td><code>new ArrayList&lt;&gt;()</code>, <code>add(x)</code> (no fim), <code>add(0, x)</code> (no
+      início), <code>get(i)</code>, <code>remove(x)</code> (tira esse valor, se lá estiver), <code>remove(i)</code> (tira a posição i, se <code>i</code> for um
+      <code>int</code>), <code>contains(x)</code>, <code>size()</code>, <code>List.copyOf(list)</code> (cópia que não se pode mudar)</td></tr>
+  </tbody>
+</table>
+
+<h3>Parte A: <code>CartSessions</code> (um bug)</h3>
+<p>Antes de mexeres no código, responde:</p>
+<div class="quiz" data-correct="0" data-why="O clear() muda o object (Lição 24), mas a entrada continua no Map, e o Map é alcançável a partir do object CartSessions, que vive enquanto a loja estiver no ar. Nenhum dos 1000 carrinhos fica unreachable. O tamanho do Map é 1000, e é isso que o teste mostra.">
+  <p class="q">A. O <code>close</code> atual faz <code>clear()</code> ao carrinho. Depois de 1000 visitas abertas e fechadas, quantos desses carrinhos o GC pode recuperar?</p>
+  <div class="opts">
+    <button>Nenhum: o Map ainda aponta para todos</button>
+    <button>Todos: um carrinho vazio já é lixo</button>
+    <button>Metade: só os que nunca tiveram artigos</button>
+    <button>Todos, mas só depois de um System.gc()</button>
+  </div>
+</div>
+<ul>
+  <li><code>open(id)</code>: devolve o carrinho dessa sessão. A primeira vez, cria um vazio. Duas chamadas com o mesmo id devolvem o <strong>mesmo</strong> object. Já
+  está certo.</li>
+  <li><code>close(id)</code>: a sessão acabou. Depois disto, a loja deixa de guardar essa sessão: o <code>activeCount()</code> desce 1, e um <code>open</code> com o
+  mesmo id devolve um carrinho <strong>novo</strong> (outro object) e vazio. As outras sessões não mudam. Fechar uma sessão que não existe (ou que já foi fechada)
+  não faz nada e não lança exception.</li>
+  <li>id <code>null</code> ou em branco, no <code>open</code> ou no <code>close</code> → <code>IllegalArgumentException</code> com <code>Session id is
+  required</code> (já está feito).</li>
+  <li><code>activeCount()</code>: quantas sessões a loja está a guardar. 1000 visitas abertas e fechadas → <code>0</code>.</li>
+</ul>
+
+<h3>Parte B: <code>RecentlyViewed</code> (em branco)</h3>
+<p>Antes de escreveres, responde:</p>
+<div class="quiz" data-correct="0" data-why="Os testes só veem o codes() e o size(), por isso passavam. Mas a lista interna guardava cada produto que a Rita alguma vez viu, para sempre: memória a crescer sem teto, exatamente o leak da tabela. O limite tem de estar no que guardas, não só no que mostras.">
+  <p class="q">B. E se o <code>RecentlyViewed</code> guardasse todos os códigos e o <code>codes()</code> devolvesse só os 5 primeiros?</p>
+  <div class="opts">
+    <button>Os testes passavam, e a memória crescia sem fim</button>
+    <button>Os testes falhavam, porque o size() dava errado</button>
+    <button>Funcionava: o GC apagava os que não se mostram</button>
+    <button>Não compilava, porque uma List tem tamanho fixo</button>
+  </div>
+</div>
+<p>A faixa "vistos recentemente" da página de produto, para uma cliente. Os códigos comparam-se exatamente: <code>mug</code> e <code>MUG</code> são produtos
+diferentes, e não há <code>strip</code>.</p>
+<ul>
+  <li><code>new RecentlyViewed(capacity)</code>: quantos códigos guarda, no máximo. <code>capacity</code> menor do que 1 → <code>IllegalArgumentException</code>
+  com <code>Capacity must be at least 1</code>.</li>
+  <li><code>view(code)</code>: a cliente viu este produto, que passa a ser o mais recente. Se já lá estava, muda de posição para a frente, sem ficar repetido. Se
+  passar da capacidade, sai o mais antigo. <code>null</code>, vazio ou em branco → <code>IllegalArgumentException</code> com <code>Product code is required</code>,
+  e a lista não muda.</li>
+  <li><code>codes()</code>: do mais recente para o mais antigo. É uma fotografia: <code>view</code>s feitos depois não mudam uma lista já devolvida, e mudar a lista
+  devolvida (se o deixar) não muda o histórico.</li>
+  <li><code>size()</code>: quantos códigos guarda agora.</li>
+  <li>Com capacidade 3: <code>A, B, C</code> → <code>[C, B, A]</code>; mais <code>D</code> → <code>[D, C, B]</code>; mais <code>B</code> → <code>[B, D, C]</code>;
+  mais <code>B</code> → <code>[B, D, C]</code>. Com capacidade 1: <code>A, B</code> → <code>[B]</code>. Sem nenhum <code>view</code> → <code>[]</code> e
+  <code>0</code>. 1 milhão de códigos diferentes, com capacidade 5 → <code>size()</code> dá <code>5</code>.</li>
+</ul>
+
+<p>
+Casos que vou verificar, além dos 12 testes: todos os valores escritos acima; na Parte A, os nulls e brancos no <code>open</code> e no <code>close</code>, fechar
+duas vezes, fechar com a loja vazia, e uma sessão que não muda quando fecham outra; na Parte B, capacidade negativa, os três tipos de código inválido (e a lista
+intacta depois), o mesmo código três vezes seguidas, maiúsculas vs minúsculas, a fotografia, e uma lista com capacidade 1000.
+</p>
+
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Open: 2
+After Rita's logout: 1
+Rita again: 0 items, 0.00
+Recently viewed: [MUG, SOCKS, CAP]</code></pre>
+
+<h3>Guardar no Git</h3>
+<ul class="checklist" data-key="0025-git">
+  <li><label><input type="checkbox"><span><code>git add exercicios/0025 exercicios/0024 exercicios-passados/0024</code> (a mudança de pasta conta como apagar mais criar),
+  <code>git diff --staged --stat</code>: só a 0025 e a mudança da 0024. Depois, <code>git commit</code>.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Pode. O GC só recupera o que é unreachable. Um leak em Java são objects que o programa já não vai usar mas que continuam alcançáveis, por exemplo, num Map que nunca é limpo.">
+  <p class="q">1. Em entrevista: "o Java tem GC; pode ter memory leaks?" Qual é a melhor resposta?</p>
+  <div class="opts">
+    <button>Pode: objects inúteis mas ainda alcançáveis ficam</button>
+    <button>Não: o GC apaga tudo o que já não usas</button>
+    <button>Só se chamares System.gc() demasiadas vezes seguidas</button>
+    <button>Só em código nativo, nunca no código Java puro</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Antes da seta, o heap ocupado antes da recolha; depois da seta, o que ficou vivo; entre parênteses, o tamanho do heap. 35M->1M quer dizer que quase tudo era lixo de vida curta: saudável.">
+  <p class="q">2. Numa linha do log aparece <code>Pause Young ... 35M->1M(64M)</code>. O que quer dizer?</p>
+  <div class="opts">
+    <button>Antes 35 MB, ficou 1 MB vivo, heap 64 MB</button>
+    <button>Libertou 1 MB de 35 MB, e faltam 64 MB</button>
+    <button>Recolheu 35 objects, ficou 1, limite de 64</button>
+    <button>Demorou 35 ms, parou 1 ms, em 64 ms total</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O que importa é o que sobra depois de cada recolha. Se esse número sobe sempre, há objects a acumular que o GC não pode tirar: um leak. Pausas frequentes, sozinhas, podem ser só muito lixo de vida curta.">
+  <p class="q">3. No log, qual é o sinal de um memory leak?</p>
+  <div class="opts">
+    <button>O número depois da seta sobe sempre</button>
+    <button>Aparecem muitas linhas Pause Young por segundo</button>
+    <button>O número antes da seta é muito alto</button>
+    <button>A primeira linha diz que está a usar G1</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Unreachable quer dizer que o GC pode recuperar, não que já recuperou. Quem decide quando é a JVM, normalmente quando a young generation enche. O = null só apaga um caminho.">
+  <p class="q">4. Escreves <code>preview = null;</code> e era a única reference para o carrinho. Quando é que a memória dele é recuperada?</p>
+  <div class="opts">
+    <button>Numa recolha futura, quando a JVM decidir</button>
+    <button>Logo nessa linha, quando escreves o null</button>
+    <button>Quando o method onde estás terminar</button>
+    <button>Nunca, sem uma chamada a System.gc()</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases): os carrinhos de convidados nunca fazem logout, porque a pessoa simplesmente fecha o separador. Quanto tempo
+os guardavas em memória? E o que fazias com os que expiram, sabendo que o marketing quer enviar emails de "deixaste isto no carrinho"?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-collector-implementation.html">Oracle, HotSpot GC Tuning Guide, "Garbage Collector
+  Implementation"</a>: é curta, e a figura das gerações vale a pena. Depois, os dois primeiros parágrafos de
+  <a href="https://docs.oracle.com/en/java/javase/25/troubleshoot/troubleshooting-memory-leaks.html">"Troubleshoot Memory Leaks"</a>, sobre o "Java heap space".
+  Resumo para consulta: <a href="../reference/java-basico.html#gc">Referência: Java básico → garbage collector e memory leaks</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, das duas perguntas antes das partes
+  A e B, do quiz final e da classificação (quantos cartões falhaste na <strong>1.ª</strong> verificação), o que viste no laboratório e a resposta à pergunta de
+  Produto. Eu corro os testes e os casos escondidos.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0024-pass-by-value-e-object-lifecycle.html">← Lição 24: pass-by-value</a>
+    <a href="../reference/java-basico.html#gc">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

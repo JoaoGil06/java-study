@@ -267,17 +267,17 @@ void main() {
 </details>
 
 <h2>Quem chamou vê a mudança?</h2>
-<div class="sort-drop" data-prompt="Cada linha está dentro de um method e mexe num parâmetro. Quem chamou o method vê a mudança no object que passou?">
+<div class="sort-drop" data-prompt="Cada cartão é um method inteiro: a assinatura diz quais são os parâmetros. Quem chamou o method vê a mudança no que passou?">
   <div class="sd-bucket" data-key="yes">Sim, quem chamou vê</div>
   <div class="sd-bucket" data-key="no">Não, fica só no method</div>
-  <div class="sd-item" data-key="yes" data-why="Muda o object através da reference. As duas references (a de quem chamou e a cópia) levam ao mesmo carrinho."><code>cart.clear();</code></div>
-  <div class="sd-item" data-key="no" data-why="Reatribui o parâmetro: a cópia da reference passa a apontar para um carrinho novo. A variável de quem chamou continua no antigo."><code>cart = new Cart();</code></div>
-  <div class="sd-item" data-key="yes" data-why="Muda uma posição do array, que é um object no heap. Quem chamou tem a reference para o mesmo array e vê o valor novo. Foi assim que o withVat estragou os preços."><code>prices[0] = BigDecimal.ZERO;</code></div>
-  <div class="sd-item" data-key="no" data-why="Reatribui o parâmetro para um array novo. O array de quem chamou não mudou."><code>prices = new BigDecimal[3];</code></div>
-  <div class="sd-item" data-key="no" data-why="O BigDecimal é immutable: o add cria um object novo, e a reatribuição só muda a cópia da reference. Para dar o valor novo a quem chamou, devolve-o."><code>total = total.add(SHIPPING);</code></div>
-  <div class="sd-item" data-key="no" data-why="Um int é copiado tal como está. O ++ muda a cópia do frame do method."><code>quantity++;</code></div>
-  <div class="sd-item" data-key="no" data-why="A String é immutable: o toUpperCase devolve uma String nova, e a reatribuição só muda a cópia."><code>code = code.toUpperCase();</code></div>
-  <div class="sd-item" data-key="yes" data-why="O redeem muda o saldo do object GiftCard (Lição 10). Quem chamou tem a reference para o mesmo cartão."><code>card.redeem(amount);</code></div>
+  <div class="sd-item" data-key="yes" data-why="Muda o object através da reference. As duas references (a de quem chamou e a cópia) levam ao mesmo carrinho."><code>void m(Cart cart) { cart.clear(); }</code></div>
+  <div class="sd-item" data-key="no" data-why="Reatribui o parâmetro: a cópia da reference passa a apontar para um carrinho novo. A variável de quem chamou continua no antigo."><code>void m(Cart cart) { cart = new Cart(); }</code></div>
+  <div class="sd-item" data-key="yes" data-why="Muda uma posição do array, que é um object no heap. Quem chamou tem a reference para o mesmo array e vê o valor novo. Foi assim que o withVat estragou os preços."><code>void m(BigDecimal[] prices) { prices[0] = BigDecimal.ZERO; }</code></div>
+  <div class="sd-item" data-key="no" data-why="Reatribui o parâmetro para um array novo. O array de quem chamou não mudou."><code>void m(BigDecimal[] prices) { prices = new BigDecimal[3]; }</code></div>
+  <div class="sd-item" data-key="no" data-why="O BigDecimal é immutable: o add cria um object novo, e a reatribuição só muda a cópia da reference. Para dar o valor novo a quem chamou, devolve-o."><code>void m(BigDecimal total) { total = total.add(SHIPPING); }</code></div>
+  <div class="sd-item" data-key="no" data-why="Um int é copiado tal como está. O ++ muda a cópia do frame do method."><code>void m(int quantity) { quantity++; }</code></div>
+  <div class="sd-item" data-key="no" data-why="A String é immutable: o toUpperCase devolve uma String nova, e a reatribuição só muda a cópia."><code>void m(String code) { code = code.toUpperCase(); }</code></div>
+  <div class="sd-item" data-key="yes" data-why="O redeem muda o saldo do object GiftCard (Lição 10). Quem chamou tem a reference para o mesmo cartão."><code>void m(GiftCard card, BigDecimal amount) { card.redeem(amount); }</code></div>
 </div>
 
 <h2>Montar no IntelliJ</h2>

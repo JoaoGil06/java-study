@@ -24,6 +24,28 @@ Uma execução independente dentro do programa, com a sua própria call stack. O
 **Heap**:
 Zona de memória onde vivem os objects e os arrays criados com `new`. Uma variável local, na call stack, guarda só a reference para lá.
 
+**Garbage collector** (GC, recolha de lixo) e **GC roots** (raízes):
+A parte da JVM que recupera a memória dos objects unreachable. Parte das raízes (variáveis dos frames na stack, fields `static`) e marca tudo o que alcança; o resto é lixo. Corre quando a JVM decide, não quando o method acaba.
+_Evitar_: "o GC apaga o object quando o method termina" ou "no `= null`"
+
+**Young generation** e **old generation** (gerações):
+As duas zonas do heap. Os objects novos nascem na young; a maioria morre lá (weak generational hypothesis) e é recolhida numa **minor collection**, rápida. Os que sobrevivem passam para a old, recolhida numa **major collection**, que percorre o heap inteiro.
+
+**Memory leak** (fuga de memória), em Java:
+Objects que o programa já não vai usar mas que continuam alcançáveis (num `Map` nunca limpo, numa cache sem limite), por isso o GC não os pode recuperar. Termina em `OutOfMemoryError: Java heap space`.
+_Evitar_: "Java não tem memory leaks porque tem GC"
+
+**Wrapper class** (classe invólucro), **autoboxing** e **unboxing**:
+O object que embrulha um primitive (`Integer` para `int`, `Long` para `long`…), para entrar em coleções e para poder ser `null`. O javac converte sozinho: autoboxing escreve `Integer.valueOf(x)`, unboxing escreve `x.intValue()` (NPE se `x` for null). Entre dois wrappers, o `==` compara references (só "funciona" de -128 a 127, pela cache): usa `equals`.
+_Evitar_: `==` entre `Long`/`Integer`
+
+**Identity** (identidade) vs **equality** (igualdade):
+Identity: é o mesmo object (`==`, e o `equals` herdado de `Object`). Equality: "é o mesmo" pela regra do negócio (o mesmo cliente pelo email), definida ao reescrever `equals(Object)` com `@Override`. Um `equals` só é igual a objects do seu tipo.
+_Evitar_: `equals(Customer)` (é um overload, não reescreve nada)
+
+**Hash code**, **bucket** (gaveta) e **collision** (colisão):
+O número que o `hashCode()` devolve; um `HashSet`/`HashMap` usa-o para escolher o bucket, e só depois chama o `equals` dentro dele. Contrato: objects iguais ⇒ o mesmo hash code; diferentes podem coincidir (collision, permitida). Reescreves o `equals`, reescreves o `hashCode`, com os mesmos fields e nada que mude.
+
 **Overflow** (transbordo):
 Resultado de uma conta com inteiros que passa o limite do tipo e dá a volta, em silêncio: `Integer.MAX_VALUE + 1` é `Integer.MIN_VALUE`. `Math.addExact` lança `ArithmeticException` em vez disso.
 _Evitar_: "o overflow lança exception" (é silencioso)
@@ -205,6 +227,44 @@ Class declarada dentro de outra. A static nested (`Order.Line`, e todos os recor
 
 **Module** (módulo):
 Grupo de packages com nome, declarado em `module-info.java`: diz de que modules precisa (`requires`) e que packages abre (`exports`). Uma class `public` num package não exportado fica invisível fora do module. Sem `module-info`, o código está no unnamed module.
+
+## Coleções e algoritmos
+
+**Big-O** e **order of growth** (ordem de crescimento):
+Como cresce o trabalho de uma operação quando o número de elementos (n) cresce. O(1): não depende de n (`get(i)`). O(n): cresce como n (`contains`). O(n²): n × n (um `contains` dentro de um ciclo de n voltas).
+_Evitar_: medir só com dados de teste pequenos
+
+**Capacity** (capacidade) de um `ArrayList`:
+O tamanho do array interno, sempre ≥ `size()`. Quando enche, o `ArrayList` cria um array 1,5× maior e copia tudo. Os índices válidos vão até `size() - 1`, não até à capacity.
+
+**Amortized constant time** (tempo constante amortizado):
+Uma operação que às vezes é cara mas, em média, custa uma constante: o `add` do `ArrayList` copia tudo de vez em quando, mas n adds custam O(n) no total.
+
+**Generics**: **type parameter** e **type argument**:
+Uma class ou interface escrita para um tipo qualquer: `class Parcel<T>` declara o type parameter `T`; `Parcel<OrderLine>` passa o type argument `OrderLine`. O javac verifica os tipos e dispensa os casts. `<>` (diamond) copia o tipo da esquerda.
+
+**Raw type** (tipo cru):
+Uma class genérica usada sem `<…>` (`List skus`). Aceita tudo, com um simples aviso, e o erro só aparece em runtime como `ClassCastException`. Existe para o código anterior ao Java 5.
+_Evitar_: raw types em código novo
+
+**Type erasure** (apagamento de tipos):
+Depois de verificar, o javac apaga os type arguments (passam a `Object`) e insere os casts. Em runtime, `List<String>` e `List<Integer>` são a mesma class. Por isso não há `new T()` nem `List<int>`.
+
+**`var`** (local variable type inference):
+O javac deduz o tipo de uma variável local a partir do valor. O tipo fica fixo em compile time: não é tipagem dinâmica.
+_Evitar_: `var x = new ArrayList<>()` (dá `ArrayList<Object>`)
+
+**Set** (conjunto):
+Coleção sem elementos repetidos e sem posições. O `add` devolve `false` se o elemento já lá estava. Pergunta a que responde: "já existe?".
+
+**Map** (mapa): **key** (chave) e **value** (valor):
+Pares key → value; cada key aparece no máximo uma vez. O `put` numa key existente substitui o value. O `get` de uma key em falta devolve `null`.
+
+**Entry** (entrada):
+Um par key + value de um `Map`. Percorrem-se com `entrySet()`.
+
+**`HashMap`** vs **`LinkedHashMap`** vs **`TreeMap`**:
+Sem ordem garantida vs ordem de entrada vs ordenado pela key. O mesmo para `HashSet`, `LinkedHashSet` e `TreeSet`.
 
 ## Erros
 

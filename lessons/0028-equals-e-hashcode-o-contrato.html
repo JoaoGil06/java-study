@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 28 · equals e hashCode: o contrato que o HashSet e o HashMap assumem</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 28 · ~25 min · Fase 3: Memória e JVM · 5/5</p>
+  <h1><code>equals</code> e <code>hashCode</code>: o contrato</h1>
+  <p class="subtitle">No fim, sabes dizer ao Java quando dois objects são "o mesmo cliente", e porque é que um <code>HashSet</code> guarda a Rita duas vezes
+  quando reescreves o <code>equals</code> e te esqueces do <code>hashCode</code>. Corriges um <code>Customer</code> e escreves um record <code>Coupon</code> que já
+  não se engana com <code>10</code> e <code>10.00</code>.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong><code>HashSet</code> e <code>HashMap</code></strong>: a lista de emails da newsletter manda dois emails à Rita; um <code>Map&lt;Customer, …&gt;</code>
+    "perde" um cliente que lá está.</li>
+    <li><strong><code>List.contains</code>, <code>indexOf</code> e <code>remove(Object)</code></strong>: todos usam o <code>equals</code>. Sem ele, "a Rita é VIP?" dá
+    <code>false</code> com a Rita na lista.</li>
+    <li><strong>Testes</strong>: o <code>assertEquals(esperado, obtido)</code> do JUnit chama o <code>equals</code>. Com uma class tua sem <code>equals</code>, falha
+    sempre, mesmo com os dados iguais.</li>
+    <li><strong>Entities do JPA</strong> (fase 10): que <code>equals</code> dar a uma entity é uma discussão clássica. Hoje ficas com a base para a perceber.</li>
+    <li><strong>Em entrevista</strong>: "porque é que, quando reescreves o <code>equals</code>, tens de reescrever o <code>hashCode</code>?" Aparece em quase todas as
+    entrevistas de Java júnior.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O cast está fora dos parênteses: primeiro faz-se a conta toda em int, que dá overflow e chega a -1702967296, e só depois esse resultado, já errado, é convertido para long. O tipo de uma conta vem dos números que entram nela, não do que fazes com o resultado (Lição 8). Para dar certo, o long tem de entrar logo no início: 30L * 24 * 60 * 60 * 1000. Verificado no JDK 25.">
+  <p class="q">1. Quanto vale <code>ms</code>?</p>
+<pre><code class="language-java">long ms = (long) (30 * 24 * 60 * 60 * 1000);   // 30 days</code></pre>
+  <div class="opts">
+    <button>-1702967296: o cast chega depois da conta</button>
+    <button>2592000000: o cast faz a conta em long</button>
+    <button>Lança ArithmeticException antes de chegar ao cast</button>
+    <button>Não compila: um cast não leva parênteses assim</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O applyVip recebe uma cópia da reference e aponta essa cópia para um Customer novo: a Rita do main não é tocada (Lição 24). O renameVip mexe no object para onde a cópia aponta, que é a Rita: esse muda-a. Por isso, só um VIP.">
+  <p class="q">2. A Rita chama-se <code>"Rita"</code>. Corres <code>applyVip(rita)</code> e depois <code>renameVip(rita)</code>. Como se chama no fim?</p>
+<pre><code class="language-java">static void applyVip(Customer c) {
+    c = new Customer(c.email(), "VIP " + c.name());
+}
+static void renameVip(Customer c) {
+    c.rename("VIP " + c.name());
+}</code></pre>
+  <div class="opts">
+    <button>"VIP Rita": só o renameVip mexe no object</button>
+    <button>"VIP VIP Rita": os dois mudam o object</button>
+    <button>"Rita": nenhum dos dois mexe no object</button>
+    <button>"VIP Rita": só o applyVip mexe no object</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="É overloading: quem escolhe é o javac, em compile time (Lição 15). Na primeira fase (JLS §15.12.2) não há boxing, mas há widening (alargamento) de int para long. O apply(long) serve logo aí, por isso ganha, e o apply(Integer) nem chega a ser considerado. É a mesma regra do remove(int) da Lição 27. Verificado no JDK 25.">
+  <p class="q">3. O que imprime <code>apply(5)</code>?</p>
+<pre><code class="language-java">static void apply(long x)    { System.out.println("long"); }
+static void apply(Integer x) { System.out.println("Integer"); }</code></pre>
+  <div class="opts">
+    <button>long: o javac prefere alargar a embrulhar</button>
+    <button>Integer: o 5 é embrulhado num object</button>
+    <button>Não compila: os dois servem para o 5</button>
+    <button>Decide a JVM em runtime pelo valor 5</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O 1042 do argumento é um int e é embrulhado num Integer. O equals do Long só devolve true para outro Long: um Integer nunca é igual a um Long, mesmo com o mesmo número (Lição 27). Hoje vais ver porquê: é a regra 'mesmo tipo' de qualquer equals bem escrito.">
+  <p class="q">4. O que dá <code>Long.valueOf(1042).equals(1042)</code>?</p>
+  <div class="opts">
+    <button>false: o 1042 vira Integer, não Long</button>
+    <button>true: o equals compara os dois números</button>
+    <button>false: 1042 está fora da cache dos Long</button>
+    <button>Não compila: os tipos dos dois são diferentes</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. O <code>equals</code> que já tens: o de <code>Object</code></h2>
+<p>
+Todas as classes herdam de <code>Object</code> (Lição 14), e com ele vem um <code>equals</code>. O Javadoc diz exatamente o que esse faz: "<em>for any non-null
+reference values x and y, this method returns true if and only if x and y refer to the same object (x == y has the value true)</em>"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#equals(java.lang.Object)">Javadoc do <code>Object.equals</code></a>).
+Ou seja, o <code>equals</code> que herdas é o <code>==</code>: compara <strong>identity</strong> (identidade), se é o mesmo object.
+</p>
+<pre><code class="language-java">Customer a = new Customer("rita@shop.pt", "Rita");
+Customer b = new Customer("rita@shop.pt", "Rita");
+a.equals(b);                 // false: two objects, and Object.equals is ==
+List.of(a).contains(b);      // false: contains calls equals</code></pre>
+<p>
+Muitas vezes queres outra coisa, a <strong>equality</strong> (igualdade): "é o mesmo cliente", mesmo que sejam dois objects. Isso é uma regra de
+negócio, e só tu a sabes. Na loja, um cliente é identificado pelo email, e as maiúsculas não contam. O nome pode mudar e não entra na regra.
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  subgraph Stack
+    A["a"]
+    B["b"]
+  end
+  subgraph Heap
+    O1["Customer #1 · rita@shop.pt"]
+    O2["Customer #2 · Rita@Shop.pt"]
+  end
+  A --> O1
+  B --> O2
+</pre>
+<figcaption>Dois objects, por isso <code>a == b</code> é <code>false</code> e nunca muda. Se <code>a.equals(b)</code> dá <code>true</code> ou não, decides tu, ao
+reescrever o <code>equals</code>.</figcaption>
+</figure>
+<p>Os records são a exceção que já conheces (Lição 9): o compiler gera-lhes um <code>equals</code> que compara todos os components. As classes escritas à mão
+não têm nada disso. Ficam com o de <code>Object</code> até tu escreveres outro.</p>
+
+<h2>2. Escrever o <code>equals</code>, e a armadilha da assinatura</h2>
+<p>A forma habitual no Java moderno usa o type pattern do <code>instanceof</code> (Lição 13):</p>
+<pre><code class="language-java">@Override
+public boolean equals(Object o) {
+    // instanceof is false for null and for other types
+    return o instanceof Customer other
+            &amp;&amp; email.equalsIgnoreCase(other.email);
+}</code></pre>
+<p>Repara em três coisas:</p>
+<ul>
+  <li><strong>O parâmetro é <code>Object</code></strong>, porque é esse o method que estás a reescrever. O <code>List.contains</code>, o <code>HashSet</code> e o
+  <code>assertEquals</code> só conhecem o <code>equals(Object)</code>.</li>
+  <li><strong>O <code>instanceof</code> resolve dois casos de uma vez</strong>: <code>null instanceof Customer</code> é <code>false</code>, e uma <code>String</code>
+  com o mesmo email também.</li>
+  <li><strong>O <code>@Override</code> é a tua rede de segurança.</strong> Se escreves <code>equals(Customer other)</code>, não reescreveste nada: criaste um
+  <strong>overload</strong> (Lição 15), um segundo method com o mesmo nome. Esse só é chamado quando o javac vê, em compile time, um argumento do tipo
+  <code>Customer</code>. O <code>contains</code> recebe um <code>Object</code> e chama o de <code>Object</code>. Com o <code>@Override</code> em cima, o javac recusa
+  logo:</li>
+</ul>
+<pre class="err"><code>Customer.java:4: error: method does not override or implement a method from a supertype
+    @Override
+    ^</code></pre>
+
+<h3>As 5 regras do contrato</h3>
+<p>O Javadoc pede que o teu <code>equals</code> seja uma "<em>equivalence relation</em>" (relação de equivalência). Em português, com a loja:</p>
+<table>
+  <thead><tr><th>Regra</th><th>O que pede</th><th>Na loja</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Reflexive</strong> (reflexiva)</td><td><code>x.equals(x)</code> é <code>true</code></td><td>a Rita é a Rita</td></tr>
+    <tr><td><strong>Symmetric</strong> (simétrica)</td><td><code>x.equals(y)</code> ⇔ <code>y.equals(x)</code></td><td>se a Rita é igual à <code>Rita@Shop.pt</code>, o contrário também</td></tr>
+    <tr><td><strong>Transitive</strong> (transitiva)</td><td><code>x = y</code> e <code>y = z</code> ⇒ <code>x = z</code></td><td>três maneiras de escrever o email, um só cliente</td></tr>
+    <tr><td><strong>Consistent</strong> (consistente)</td><td>a mesma resposta enquanto nada do que o <code>equals</code> usa mudar</td><td>sem relógio, sem aleatório, sem ir à base de dados</td></tr>
+    <tr><td><strong>Null</strong></td><td><code>x.equals(null)</code> é <code>false</code>, sem exception</td><td>o <code>instanceof</code> já o garante</td></tr>
+  </tbody>
+</table>
+<p>
+A que se parte mais vezes é a simetria. A tentação é "ser simpático" e deixar o <code>Customer</code> ser igual a uma <code>String</code> com o email. Mas a
+<code>String</code> não sabe nada do teu <code>Customer</code>: <code>customer.equals("rita@shop.pt")</code> dá <code>true</code> e
+<code>"rita@shop.pt".equals(customer)</code> dá <code>false</code>. Numa <code>List</code> com esse customer, <code>contains("rita@shop.pt")</code> dá
+<code>false</code>, porque a <code>List</code> chama o <code>equals</code> do argumento (verificado no JDK 25). É o exemplo do Item 10 do <em>Effective
+Java</em>. Daí a regra: <strong>um <code>equals</code> só é igual a objects do seu tipo.</strong> É a mesma razão do <code>Long.equals(1042)</code> do aquecimento.
+</p>
+
+<h2>3. O <code>hashCode</code>: em que gaveta procurar</h2>
+<p>
+Um <code>HashSet</code> não compara o que procuras com todos os elementos, um a um. Se o fizesse, seria tão lento como uma <code>List</code>. Arruma os elementos em
+<strong>buckets</strong> ("gavetas"), e a gaveta de cada object sai de um número: o <strong>hash code</strong>. Para procurar, faz duas coisas, por esta ordem:
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  Q["contains(x)"] --> H["x.hashCode()"]
+  H --> G["gaveta"]
+  G --> E["equals na gaveta"]
+</pre>
+<figcaption>O <code>equals</code> só é chamado para os objects da gaveta escolhida. Se o hash code manda procurar na gaveta errada, o <code>equals</code> nem chega a
+correr. Como se escolhe a gaveta a partir do número, e porque é que isto é rápido, fica para a fase 4 (o <code>HashMap</code> por dentro).</figcaption>
+</figure>
+<p>Daí o contrato do <code>hashCode</code>
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#hashCode()">Javadoc do <code>Object.hashCode</code></a>):</p>
+<ul>
+  <li>"<em>If two objects are equal according to the equals method, then calling the hashCode method on each of the two objects must produce the same integer
+  result.</em>" <strong>Iguais ⇒ o mesmo número.</strong> Esta é obrigatória.</li>
+  <li>"<em>It is not required that if two objects are unequal [...] must produce distinct integer results.</em>" Diferentes podem calhar no mesmo número (uma
+  <strong>collision</strong>, colisão: <code>"Aa"</code> e <code>"BB"</code> têm os dois 2112). É permitido, só fica mais lento.</li>
+  <li>O número tem de se manter enquanto "<em>no information used in equals comparisons on the object is modified</em>".</li>
+</ul>
+<p>O <code>hashCode</code> herdado de <code>Object</code> é um número por object. Por isso, se reescreves o <code>equals</code> e deixas o <code>hashCode</code>,
+dois clientes "iguais" têm números diferentes e vão parar a gavetas diferentes.</p>
+
+<h3>Ao vivo</h3>
+<p>Aqui o <code>Customer</code> tem o <code>equals</code> da secção 2, mas <strong>não</strong> tem <code>hashCode</code>. O <code>HashSet</code> está simplificado
+para 4 gavetas, e os hash codes são exemplos. Antes de cada clique, prevê o passo seguinte.</p>
+<div class="stack-sim" data-heap-title="Heap">
+<pre><code class="language-java">void main() {
+    Set&lt;Customer&gt; newsletter = new HashSet&lt;&gt;();
+    Customer rita = new Customer("rita@shop.pt", "Rita");
+    newsletter.add(rita);
+    Customer again = new Customer("rita@shop.pt", "Rita");
+    System.out.println(newsletter.contains(again));
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "Um <code>HashSet</code> vazio, com as gavetas todas vazias. Prevê: no fim, o <code>contains</code> vai chamar o <code>equals</code>?",
+    "stack": [ { "name": "main", "vars": [["newsletter", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "HashSet", "fields": [["gaveta 0", "—"], ["gaveta 1", "—"], ["gaveta 2", "—"], ["gaveta 3", "—"]] } ] },
+  { "line": 3, "say": "A Rita é criada: object #2.",
+    "stack": [ { "name": "main", "vars": [["newsletter", "→ #1"], ["rita", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "HashSet", "fields": [["gaveta 0", "—"], ["gaveta 1", "—"], ["gaveta 2", "—"], ["gaveta 3", "—"]] },
+              { "id": "#2", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "mark": [0, 1] } ] },
+  { "line": 4, "say": "O <code>add</code> chama <code>rita.hashCode()</code>. É o de <code>Object</code>, um número deste object: por exemplo, 1163157884, que dá a gaveta 0. A Rita fica lá.",
+    "stack": [ { "name": "main", "vars": [["newsletter", "→ #1"], ["rita", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "HashSet", "fields": [["gaveta 0", "→ #2"], ["gaveta 1", "—"], ["gaveta 2", "—"], ["gaveta 3", "—"]], "mark": [0] },
+              { "id": "#2", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "note": "hashCode 1163157884" } ] },
+  { "line": 5, "say": "Um segundo object com os mesmos dados: #3. Pelo nosso <code>equals</code>, é a mesma cliente.",
+    "stack": [ { "name": "main", "vars": [["newsletter", "→ #1"], ["rita", "→ #2"], ["again", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "HashSet", "fields": [["gaveta 0", "→ #2"], ["gaveta 1", "—"], ["gaveta 2", "—"], ["gaveta 3", "—"]] },
+              { "id": "#2", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "note": "hashCode 1163157884" },
+              { "id": "#3", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "mark": [0, 1] } ] },
+  { "line": 6, "say": "O <code>contains</code> chama <code>again.hashCode()</code>. Outro object, outro número do <code>Object</code>: 1956725890, que dá a gaveta 2. A gaveta 2 está vazia.",
+    "stack": [ { "name": "main", "vars": [["newsletter", "→ #1"], ["rita", "→ #2"], ["again", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "HashSet", "fields": [["gaveta 0", "→ #2"], ["gaveta 1", "—"], ["gaveta 2", "—"], ["gaveta 3", "—"]], "mark": [2] },
+              { "id": "#2", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "note": "hashCode 1163157884" },
+              { "id": "#3", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "note": "hashCode 1956725890" } ] },
+  { "line": 6, "say": "Gaveta vazia, nada a comparar: <code>false</code>. O <code>equals</code> que escreveste <strong>nunca foi chamado</strong>. Com um <code>add(again)</code>, a Rita ficava duas vezes no set. Verificado no JDK 25: 0 em 1000 tentativas deram <code>true</code>.",
+    "stack": [ { "name": "main", "vars": [["newsletter", "→ #1"], ["rita", "→ #2"], ["again", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "HashSet", "fields": [["gaveta 0", "→ #2"], ["gaveta 1", "—"], ["gaveta 2", "—"], ["gaveta 3", "—"]] },
+              { "id": "#2", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "note": "hashCode 1163157884" },
+              { "id": "#3", "type": "Customer", "fields": [["email", "rita@shop.pt"], ["name", "Rita"]], "note": "hashCode 1956725890" } ],
+    "out": "false" }
+]
+</script>
+</div>
+<p>A correção é um <code>hashCode</code> feito <strong>com os mesmos dados que o <code>equals</code> usa</strong>. Assim, dois clientes iguais dão o mesmo número
+e vão para a mesma gaveta, onde o <code>equals</code> decide. Uma <code>List</code> não tem gavetas, por isso uma class só com <code>equals</code> funciona numa
+<code>List</code> e falha num <code>HashSet</code>. É por isso que o bug passa despercebido.</p>
+
+<h2>4. O que muda não entra no <code>hashCode</code></h2>
+<p>O <code>Objects.hash(a, b, …)</code> calcula um hash code a partir de vários valores. É prático, mas com ele é fácil meter lá um field a mais:</p>
+<pre><code class="language-java">@Override
+public int hashCode() {
+    return Objects.hash(email, name);   // name changes!
+}
+
+Set&lt;Customer&gt; newsletter = new HashSet&lt;&gt;();
+newsletter.add(rita);         // drawer of (email, "Rita")
+rita.rename("Rita Silva");    // new hash code, same old drawer
+newsletter.contains(rita);    // false
+newsletter.remove(rita);      // false: can't remove her either</code></pre>
+<p>
+Verificado no JDK 25: depois do <code>rename</code>, o <code>contains</code> e o <code>remove</code> dão <code>false</code> e o <code>size()</code> continua 1. A
+Rita está lá, mas nunca mais é encontrada nem removida: é um memory leak, alcançável mas inútil (Lição 25). Duas regras práticas:
+</p>
+<ul>
+  <li><strong>O <code>hashCode</code> usa só fields que o <code>equals</code> usa.</strong> Usar menos é permitido. Usar mais parte a regra "iguais ⇒ o mesmo
+  número".</li>
+  <li><strong>Nunca um field que muda enquanto o object está num <code>HashSet</code> ou é chave de um <code>HashMap</code>.</strong> O ideal é ser
+  <code>final</code>.</li>
+</ul>
+<p>Não precisas de inventar a fórmula. O <code>Objects.hash</code> e o <code>hashCode()</code> da <code>String</code> já misturam bem os bits. E o IntelliJ escreve
+os dois methods por ti: <em>Code → Generate</em> (<kbd>Alt</kbd>+<kbd>Insert</kbd>) → <em>equals() and hashCode()</em>, e perguntas que fields entram. Quem
+decide os fields és tu.</p>
+
+<h2>5. Records: o contrato de graça, com uma armadilha que já conheces</h2>
+<p>
+Num record, o <code>equals</code> e o <code>hashCode</code> gerados usam todos os components, e cada component é comparado com o seu próprio <code>equals</code>
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html#equals(java.lang.Object)">Javadoc do <code>Record.equals</code></a>).
+Com um <code>BigDecimal</code> lá dentro, volta a scale (Lição 9): <code>5.50</code> e <code>5.5</code> são diferentes para o <code>BigDecimal.equals</code>.
+</p>
+<pre><code class="language-java">record Price(BigDecimal amount) {}
+
+Price p1 = new Price(new BigDecimal("5.50"));
+Price p2 = new Price(new BigDecimal("5.5"));
+p1.equals(p2);   // false</code></pre>
+<p>
+Num record, a correção habitual não é reescrever o <code>equals</code>. É <strong>normalizar no compact constructor</strong>: o compact constructor pode dar um valor
+novo ao parâmetro antes de ele ser guardado no field. Assim, dois records com o mesmo valor ficam com os mesmos dados guardados, e o <code>equals</code> e o
+<code>hashCode</code> gerados passam a estar certos:
+</p>
+<pre><code class="language-java">record Sku(String code) {
+    Sku {
+        // " mug" and "MUG" become the same Sku
+        code = code.strip().toUpperCase();
+    }
+}</code></pre>
+<p>Há uma vantagem extra: o accessor devolve o valor já normalizado, e quem usar o record nunca vê duas versões do mesmo valor.</p>
+
+<h2>No caderno: o que imprime?</h2>
+<p>O <code>Customer</code> já corrigido (<code>equals</code> pelo email sem contar maiúsculas, <code>hashCode</code> certo) e o <code>Price</code> da secção 5, sem
+normalização.</p>
+<pre><code class="language-java">Customer a = new Customer("rita@shop.pt", "Rita");
+Customer b = new Customer("RITA@shop.pt", "Rita Silva");
+System.out.println(a == b);
+System.out.println(a.equals(b));
+System.out.println(a.hashCode() == b.hashCode());
+System.out.println(new HashSet&lt;&gt;(List.of(a, b)).size());
+Price p1 = new Price(new BigDecimal("5.50"));
+Price p2 = new Price(new BigDecimal("5.5"));
+System.out.println(p1.equals(p2));</code></pre>
+<p>Escreve as 5 linhas e, para cada uma, a razão numa palavra (identity, regra, contrato, gaveta, scale).</p>
+<details>
+  <summary>Solução</summary>
+  <p><code>false</code> (identity: dois objects) · <code>true</code> (regra: mesmo email sem contar maiúsculas) · <code>true</code> (contrato: iguais ⇒ o mesmo
+  hash code) · <code>1</code> (gaveta: mesmo número, mesma gaveta, e o <code>equals</code> diz que já lá está) · <code>false</code> (scale: o record compara o
+  <code>BigDecimal</code> com o <code>equals</code>, e 5.50 tem scale 2 e 5.5 tem scale 1).</p>
+</details>
+
+<h2>Que <code>equals</code> precisa esta class?</h2>
+<div class="sort-drop" data-prompt="Para cada class da loja, que igualdade faz sentido? Pergunta: o que diz que dois objects são 'o mesmo'?">
+  <div class="sd-bucket" data-key="id">Identity: fica o de <code>Object</code></div>
+  <div class="sd-bucket" data-key="key">Uma chave: <code>equals</code> à mão</div>
+  <div class="sd-bucket" data-key="rec">Todos os valores: record</div>
+  <div class="sd-item" data-key="rec" data-why="Um value object (objeto de valor): dois Money com 10.00 EUR são o mesmo dinheiro. Todos os components contam, e é immutable. Um record dá-te o equals certo (com a scale normalizada no compact constructor).">O <code>Money</code> (valor e moeda)</div>
+  <div class="sd-item" data-key="rec" data-why="Rua, código postal e cidade: duas moradas com os mesmos dados são a mesma morada. Todos os campos contam e não mudam: record.">Uma morada de entrega</div>
+  <div class="sd-item" data-key="key" data-why="O cliente é identificado pelo email. O nome muda e não pode entrar no equals nem no hashCode. Como tem estado que muda, não pode ser record: equals e hashCode à mão, só com a chave.">O <code>Customer</code>, identificado pelo email, com nome que muda</div>
+  <div class="sd-item" data-key="key" data-why="A encomenda é a encomenda 5001, mesmo quando o estado passa de PAID a SHIPPED. Compara-se pelo id, que não muda. Nas entities do JPA há detalhes (o id é null antes de gravar), que ficam para a fase 10.">Uma <code>Order</code> com id, cujo estado muda</div>
+  <div class="sd-item" data-key="key" data-why="O SKU identifica o produto. O preço e o stock mudam, e isso não o torna noutro produto. Por isso o equals usa só o SKU.">Um <code>Product</code> com SKU, preço e stock que mudam</div>
+  <div class="sd-item" data-key="id" data-why="Não há 'dois CartSessions iguais': existe um, que guarda os carrinhos em memória (Lição 25). Um equals por dados não faz sentido. A identity de Object chega.">O <code>CartSessions</code>, que guarda os carrinhos abertos</div>
+  <div class="sd-item" data-key="id" data-why="Um service não representa um dado do negócio, representa uma coisa que faz trabalho. Nunca o vais pôr num Set para tirar repetidos. O equals de Object chega.">O <code>CheckoutService</code>, que fecha encomendas</div>
+  <div class="sd-item" data-key="rec" data-why="Produto, quantidade e preço unitário: duas linhas com os mesmos três valores são iguais. Já é um record desde a Lição 9.">Uma <code>OrderLine</code> (produto, quantidade, preço)</div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0028-setup">
+  <li><label><input type="checkbox"><span>Já marquei as pastas no <code>exercicios.iml</code>. Confirma no IntelliJ: <code>exercicios\0028\main</code> azul (<em>Sources Root</em>) e
+  <code>exercicios\0028\test</code> verde (<em>Test Sources Root</em>). Se não estiverem, botão direito → <em>Mark Directory as</em>. Package <code>shop</code>,
+  como na 0027.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 11 vermelhos e 5 verdes. O <code>Main</code> corre até ao fim, mas com 6
+  linhas erradas (a primeira é <code>Same customer: false</code>).</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>Em cada parte, responde primeiro à pergunta de previsão. O constructor, o <code>rename</code> e o <code>toString</code> do <code>Customer</code> já estão certos:
+não os mudes. Nunca testo <code>email</code> ou <code>code</code> null, nem um <code>rename</code> com null, exceto onde o enunciado o diz.</p>
+
+<h3>Parte A: <code>Customer.equals</code> (um bug)</h3>
+<div class="quiz" data-correct="0" data-why="O equals(Customer) não reescreve nada: é um overload. O javac escolhe-o em rita.equals(sameRita) só se sameRita estiver declarado como Customer. O List.contains recebe Object e chama equals(Object), que continua a ser o de Object: o ==. Por isso, a Rita 'não está' na lista.">
+  <p class="q">A. <code>rita.equals(sameRita)</code> dá <code>true</code> com <code>sameRita</code> declarado como <code>Customer</code>, mas <code>List.of(rita).contains(sameRita)</code> dá <code>false</code>. Porquê?</p>
+  <div class="opts">
+    <button>O contains chama o equals(Object), que é o ==</button>
+    <button>O contains compara sempre com ==, nunca com equals</button>
+    <button>O contains procura pelo hashCode, que está errado</button>
+    <button>O List.of faz uma cópia da Rita lá dentro</button>
+  </div>
+</div>
+<ul>
+  <li>Dois clientes são iguais se o email é igual <strong>sem contar maiúsculas</strong>: <code>rita@shop.pt</code>, <code>Rita@Shop.pt</code> e
+  <code>RITA@SHOP.PT</code> são a mesma cliente. O nome não conta: o mesmo email com outro nome é o mesmo cliente, e o mesmo nome com outro email é outro.</li>
+  <li>Tem de funcionar onde o Java chama o <code>equals</code> sozinho: <code>List.contains</code>, <code>indexOf</code>, <code>remove(Object)</code> e o
+  <code>assertEquals</code>.</li>
+  <li>Comparado com <code>null</code> → <code>false</code>. Comparado com outro tipo, incluindo uma <code>String</code> com o mesmo email → <code>false</code>. Nunca lança
+  exception.</li>
+  <li>Cumpre as 5 regras: um cliente é igual a si próprio; se <code>a</code> é igual a <code>b</code>, <code>b</code> é igual a <code>a</code>; três formas do mesmo
+  email são todas iguais entre si.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>CustomerTest</code>: o próprio object; a simetria (<code>RITA@SHOP.PT</code> comparado com <code>rita@shop.pt</code>);
+três formas do mesmo email; <code>rita@shop.pt</code> vs <code>rita@shop.com</code> → diferentes; mesmo nome e email diferente → diferentes; <code>null</code> passado
+como <code>Object</code>; <code>indexOf</code> numa lista de dois → posição certa; <code>remove(Object)</code> com outra forma do email → a lista fica vazia.</p>
+
+<h3>Parte B: <code>Customer.hashCode</code> (um bug)</h3>
+<div class="quiz" data-correct="0" data-why="Com o equals da Parte A, as duas Ritas são iguais. Mas o hashCode atual mistura o email tal como está escrito e o nome, e os dois são diferentes. Logo, dois números diferentes, duas gavetas, e o HashSet nem chega a chamar o equals. Parte a regra 'iguais ⇒ o mesmo hash code'.">
+  <p class="q">B. Com a Parte A já certa, o <code>Main</code> ainda imprime <code>Newsletter size: 2</code>. Porquê?</p>
+  <div class="opts">
+    <button>Iguais pelo equals, mas com hash codes diferentes</button>
+    <button>O HashSet usa o == em vez do equals</button>
+    <button>O HashSet aceita sempre objects repetidos lá dentro</button>
+    <button>O equals da Parte A ainda está errado</button>
+  </div>
+</div>
+<ul>
+  <li>Dois clientes iguais pela Parte A têm o mesmo <code>hashCode</code>, seja qual for o nome e a forma de escrever o email.</li>
+  <li>O <code>hashCode</code> de um cliente não muda com o <code>rename</code>. Num <code>HashSet</code> ou como chave de um <code>HashMap</code>, o cliente continua a
+  ser encontrado e removido depois de mudar de nome.</li>
+  <li>Um cliente com nome <code>null</code> não lança exception no <code>hashCode</code>.</li>
+  <li><strong>Não verifico</strong> o número exato que devolves, nem se clientes diferentes dão números diferentes.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>CustomerTest</code>: três formas do email num <code>HashSet</code> → tamanho 1; dois clientes com o mesmo nome e emails
+diferentes → tamanho 2; <code>HashMap</code> com a Rita como chave, procurada com <code>Rita@Shop.pt</code> → encontra o valor; <code>rename</code> e depois
+<code>remove</code> do <code>HashSet</code> → tamanho 0; <code>rename</code> e depois <code>contains</code> com outro object com o mesmo email → <code>true</code>;
+o mesmo hash code antes e depois do <code>rename</code>.</p>
+
+<h3>Parte C: <code>Coupon</code> (um compact constructor a escrever)</h3>
+<div class="quiz" data-correct="0" data-why="O record compara cada component com o seu equals. O BigDecimal.equals vê a scale: 10 tem scale 0 e 10.00 tem scale 2, logo são diferentes. E o hashCode do BigDecimal também depende da scale, por isso vão para gavetas diferentes. O record está a cumprir o contrato. O problema é que os dados guardados são diferentes.">
+  <p class="q">C. Sem compact constructor, porque é que o <code>Main</code> imprime <code>Active coupons: 2</code>?</p>
+  <div class="opts">
+    <button>O BigDecimal.equals vê a scale: 10 não é 10.00</button>
+    <button>Os records não geram equals nem hashCode sozinhos</button>
+    <button>O HashSet compara os records com o operador ==</button>
+    <button>O código XMAS10 está escrito de formas diferentes</button>
+  </div>
+</div>
+<ul>
+  <li><code>percent()</code> devolve sempre o valor com <strong>2 casas decimais</strong>: <code>10</code> → <code>10.00</code>; <code>12.5</code> → <code>12.50</code>;
+  <code>0.1</code> → <code>0.10</code>; <code>10.000</code> → <code>10.00</code>; <code>12.340</code> → <code>12.34</code>; <code>1E+1</code> → <code>10.00</code>.</li>
+  <li>Dois cupões com o mesmo <code>code</code> e a mesma percentagem em valor são iguais e têm o mesmo <code>hashCode</code> (<code>10</code>, <code>10.0</code> e
+  <code>10.00</code> são o mesmo cupão). O <code>code</code> conta maiúsculas: <code>XMAS10</code> e <code>xmas10</code> são cupões diferentes, e
+  <code>code()</code> devolve o código tal como foi dado.</li>
+  <li><code>percent</code> null → <code>IllegalArgumentException</code> com <code>Percent is required</code>.</li>
+  <li>Uma percentagem que precisa de mais de 2 casas para não perder valor (<code>12.345</code>, <code>0.001</code>) → <code>IllegalArgumentException</code> com
+  <code>Percent must have at most 2 decimals</code>. Não se arredonda.</li>
+  <li>Não reescrevas o <code>equals</code> nem o <code>hashCode</code> do record. <strong>Não verifico</strong> o intervalo da percentagem (negativa ou acima de 100)
+  nesta lição.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>CouponTest</code>: os 6 valores da primeira regra; <code>12.345</code> e <code>0.001</code> rejeitados;
+<code>null</code> rejeitado; <code>10.5</code> e <code>10.50</code> iguais e com o mesmo hash code; <code>10</code>, <code>10.0</code> e <code>10.00</code> num
+<code>HashSet</code> → tamanho 1; um <code>HashMap</code> com o cupão de <code>5</code> como chave, procurado com <code>5.00</code> → encontra o valor;
+<code>code()</code> igual ao dado.</p>
+
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Same customer: true
+Rita is VIP: true
+Newsletter size: 1
+Still subscribed after rename: true
+Active coupons: 1
+XMAS10 takes off: 10.00%</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0028-done">
+  <li><label><input type="checkbox"><span>Os 16 testes estão verdes e a saída do <code>Main</code> é igual à de cima, linha a linha.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli cada ponto das listas e cada "Casos que vou verificar" das partes A, B e C, e confirmei um a um o que o meu código faz (sobretudo
+  null, outro tipo, <code>rename</code>, <code>12.345</code> e <code>1E+1</code>).</span></label></li>
+  <li><label><input type="checkbox"><span><code>git add exercicios</code>, <code>git diff --staged --stat</code> para confirmar o que vai, e <code>git commit</code> com uma
+  mensagem tua.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="O add usa o hashCode de Object, um número por object, e as duas Ritas vão para gavetas diferentes. O equals só é chamado dentro da mesma gaveta, por isso nunca chega a dizer que são iguais. A Rita fica duas vezes no set e recebe dois emails.">
+  <p class="q">1. O <code>Customer</code> tem <code>equals</code> pelo email, mas não tem <code>hashCode</code>. Adicionas duas Ritas a um <code>HashSet</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Ficam duas: hash codes diferentes, gavetas diferentes</button>
+    <button>Fica uma: o HashSet chama sempre o equals</button>
+    <button>Não compila: falta o hashCode ao lado do equals</button>
+    <button>Lança exception no add por faltar o hashCode</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Com Customer no parâmetro, o method não reescreve o equals(Object): é um overload. O @Override faz o javac verificar que estás mesmo a reescrever um method do supertype, e ele recusa com 'method does not override or implement a method from a supertype'. É por isso que o @Override vale a pena.">
+  <p class="q">2. Escreves <code>@Override public boolean equals(Customer other)</code>. O que faz o javac?</p>
+  <div class="opts">
+    <button>Recusa: não reescreve nenhum method do supertype</button>
+    <button>Aceita: reescreve o equals de Object na mesma</button>
+    <button>Aceita, mas avisa que falta o hashCode</button>
+    <button>Aceita, e o contains passa a usar este</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Iguais têm de ter o mesmo número, por isso o hashCode não pode usar mais do que o equals usa. E o número não pode mudar com o object dentro de um HashSet, senão ele fica na gaveta antiga e deixa de ser encontrado. O email cumpre as duas condições; o nome falha as duas.">
+  <p class="q">3. Que fields podem entrar no <code>hashCode</code> do <code>Customer</code>?</p>
+  <div class="opts">
+    <button>Só os que o equals usa e não mudam</button>
+    <button>Todos os fields, para haver menos colisões</button>
+    <button>Os que mudam, para o número estar atualizado</button>
+    <button>Nenhum: o hashCode de Object é o melhor</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): o marketing quer que cada pessoa receba só um email da newsletter. O apoio ao cliente avisa que, no
+Gmail, <code>rita.silva@gmail.com</code> e <code>ritasilva@gmail.com</code> vão parar à mesma caixa de correio. São a mesma cliente? Quem decide, e onde deve viver
+essa regra no código?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>O Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#equals(java.lang.Object)"><code>Object.equals</code></a>
+  e de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#hashCode()"><code>Object.hashCode</code></a>: são duas listas
+  curtas e são o contrato oficial. Depois, se tiveres o livro, os Items 10 e 11 do
+  <a href="https://www.oreilly.com/library/view/effective-java-3rd/9780134686097/"><em>Effective Java</em></a> (Joshua Bloch), de onde vem o exemplo da simetria.
+  Resumo para consulta: <a href="../reference/java-basico.html#equals-hashcode">Referência: Java básico → equals e hashCode</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Esta é a última lição da fase 3. A seguir vem o <strong>teste da fase 3</strong>
+  (sem a recursão, que está em reforço opcional). Quando acabares, diz-me o resultado do aquecimento, das 3 perguntas de previsão (A–C), da classificação
+  (quantos cartões falhaste na <strong>1.ª</strong> verificação) e do quiz final. Eu corro os testes e os casos escondidos na <code>exercicios\0028\</code>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0027-wrapper-classes-e-autoboxing.html">← Lição 27: wrappers e autoboxing</a>
+    <a href="../reference/java-basico.html#equals-hashcode">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

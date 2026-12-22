@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 30 · Generics: List&lt;OrderLine&gt;, type erasure e var</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 30 · ~25 min · Fase 4: Coleções e algoritmos · 2/6</p>
+  <h1>Generics: <code>List&lt;OrderLine&gt;</code>, type erasure e <code>var</code></h1>
+  <p class="subtitle">Escreves <code>List&lt;String&gt;</code> desde a Lição 22 sem saber o que o <code>&lt;String&gt;</code> faz. No fim, sabes o que ele te dá (o
+  javac a apanhar o erro em vez de uma exception em produção), o que desaparece depois de compilar e quando usar <code>var</code>. Corriges uma
+  <code>Order</code> escrita antes dos generics e escreves a tua primeira class genérica: a <code>Page&lt;T&gt;</code> que uma API devolve.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>Código antigo e bibliotecas antigas</strong>: uma <code>List</code> sem <code>&lt;…&gt;</code> aceita tudo, e o erro só aparece mais tarde, noutro
+    sítio, como <code>ClassCastException</code>.</li>
+    <li><strong>O Spring está cheio de generics</strong>: <code>ResponseEntity&lt;Order&gt;</code>, <code>JpaRepository&lt;Order, Long&gt;</code>,
+    <code>Page&lt;Product&gt;</code> (fases 9 e 10). Hoje percebes o que significam.</li>
+    <li><strong>O aviso "unchecked"</strong> do javac e do IntelliJ: quer dizer que o javac deixou de te proteger naquela linha.</li>
+    <li><strong>Em entrevista</strong>: "o que é type erasure?" e "porque é que não podes ter um <code>List&lt;int&gt;</code>?"</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O GC só recupera o que não é alcançável a partir das GC roots (Lição 25). Um field static é uma root: a lista vive enquanto a class viver, e cada encomenda lá dentro também. Ninguém as volta a ler, mas continuam alcançáveis: é um memory leak, e a lista só cresce.">
+  <p class="q">1. Um service guarda cada encomenda entregue num <code>static List&lt;Order&gt; delivered</code>, "para o caso de". Ninguém volta a ler essa lista. O que
+  acontece a essas encomendas?</p>
+  <div class="opts">
+    <button>Ficam no heap: a lista ainda as alcança</button>
+    <button>O GC recolhe-as: ninguém as volta a ler</button>
+    <button>O GC recolhe-as quando a encomenda é entregue</button>
+    <button>Ficam na stack até o service terminar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O ciclo for each sobre items percorre o array todo, até ao length (a capacity), e não só até ao size. Como o removeAt não limpou a célula, o CAP removido continua lá, para lá do size, e o contains encontra-o (Lição 29). Os dados válidos vão de 0 a size - 1.">
+  <p class="q">2. O teu <code>SkuList</code> da Lição 29 tem <code>MUG</code> e <code>CAP</code>. Agora tem dois erros: o <code>removeAt</code> baixa o
+  <code>size</code>, mas deixa o SKU removido na célula; e o <code>contains</code> procura com <code>for (String item : items)</code>. Depois de
+  <code>removeAt(1)</code>, o que dá <code>contains("CAP")</code>?</p>
+  <div class="opts">
+    <button>true: o ciclo vê células para lá do size</button>
+    <button>false: o size já diz que o CAP saiu</button>
+    <button>false: o for each para sozinho no size</button>
+    <button>Lança NullPointerException na célula que ficou vazia</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Overloading: escolhe o javac, em compile time, pelo tipo declarado (Lição 15). items é um Object[], por isso items[0] é um Object para o javac. Em runtime lá dentro está uma String, mas a escolha já foi feita. Verificado no JDK 25.">
+  <p class="q">3. O que imprime?</p>
+<pre><code class="language-java">static void ship(Object o) { System.out.println("Object"); }
+static void ship(String s) { System.out.println("String"); }
+
+Object[] items = {"MUG"};
+ship(items[0]);</code></pre>
+  <div class="opts">
+    <button>Object: o javac vê o tipo declarado</button>
+    <button>String: em runtime lá está uma String</button>
+    <button>Não compila: o javac não sabe escolher</button>
+    <button>String: o javac olha para o valor</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="final aplica-se à variável totals: não a podes apontar para outro array (totals = new int[3] não compila). O array em si continua mutável, e totals[0] = 9 muda-o. final não é immutable (Lições 11 e 22). Verificado no JDK 25.">
+  <p class="q">4. O que acontece?</p>
+<pre><code class="language-java">final int[] totals = {1, 2};
+totals[0] = 9;
+System.out.println(totals[0]);</code></pre>
+  <div class="opts">
+    <button>Imprime 9: o final protege só a variável</button>
+    <button>Não compila: o array final não pode mudar</button>
+    <button>Imprime 1: a mudança num array final perde-se</button>
+    <button>Lança exception: escrever num array final é proibido</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. Antes dos generics: uma <code>List</code> que aceita tudo</h2>
+<p>
+Até ao Java 5 (2004), uma <code>List</code> guardava <code>Object</code>. Metias lá qualquer coisa e, ao tirar, fazias um cast para o tipo que achavas que lá estava.
+Ainda compila hoje: chama-se <strong>raw type</strong> (tipo cru), e existe para o código antigo continuar a funcionar
+(<a href="https://docs.oracle.com/javase/tutorial/java/generics/rawTypes.html">Java Tutorials: Raw Types</a>). Vê onde é que o erro rebenta. Antes de cada clique,
+prevê o passo seguinte.
+</p>
+<div class="stack-sim" data-heap-title="Heap">
+<pre><code class="language-java">void main() {
+    List skus = new ArrayList();
+    skus.add("MUG");
+    skus.add(42);              // the bug is here
+    for (Object o : skus) {
+        String sku = (String) o;
+        System.out.println(sku.toLowerCase());
+    }
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "Uma <code>List</code> sem <code>&lt;…&gt;</code>: para o javac, lá dentro só há <code>Object</code>. Ao compilar, ele só escreve uma nota: <em>uses unchecked or unsafe operations</em>. Não é um erro.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["size", "0"]] } ] },
+  { "line": 3, "say": "Entra o <code>MUG</code>. Tudo bem.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "\"MUG\""], ["size", "1"]], "mark": [0, 1] } ] },
+  { "line": 4, "say": "Alguém mete um <code>42</code> numa lista de SKUs. É um <code>Integer</code> (autoboxing, Lição 27), e um <code>Integer</code> é um <code>Object</code>: o javac aceita. <strong>O bug está aqui, e ninguém se queixa.</strong> Prevê: em que linha vai rebentar?",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "\"MUG\""], ["[1]", "Integer 42"], ["size", "2"]], "mark": [1, 2] } ] },
+  { "line": 5, "say": "1.ª volta: <code>o</code> aponta para o <code>MUG</code>.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"], ["o", "\"MUG\""]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "\"MUG\""], ["[1]", "Integer 42"], ["size", "2"]], "mark": [0] } ] },
+  { "line": 7, "say": "O cast para <code>String</code> passa e imprime <code>mug</code>.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"], ["o", "\"MUG\""], ["sku", "\"MUG\""]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "\"MUG\""], ["[1]", "Integer 42"], ["size", "2"]] } ],
+    "out": "mug" },
+  { "line": 5, "say": "2.ª volta: <code>o</code> aponta para o <code>Integer 42</code>.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"], ["o", "Integer 42"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "\"MUG\""], ["[1]", "Integer 42"], ["size", "2"]], "mark": [1] } ] },
+  { "line": 6, "say": "O cast verifica em runtime o tipo do object: um <code>Integer</code> não é uma <code>String</code>. <strong>Rebenta aqui, na linha 6</strong>, longe da linha 4 onde estava o bug. Num sistema real, a linha 4 pode estar noutro ficheiro e ter corrido ontem.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"], ["o", "Integer 42"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "\"MUG\""], ["[1]", "Integer 42"], ["size", "2"]] } ],
+    "out": "Exception in thread \"main\" java.lang.ClassCastException: class java.lang.Integer cannot be cast to class java.lang.String" }
+]
+</script>
+</div>
+
+<h2>2. Com generics: o javac apanha o erro na linha certa</h2>
+<p>O <code>&lt;String&gt;</code> é um <strong>type argument</strong> (argumento de tipo): diz ao javac o que a lista guarda. A mesma linha 4 deixa de compilar
+(verificado no JDK 25):</p>
+<pre><code class="language-java">List&lt;String&gt; skus = new ArrayList&lt;&gt;();
+skus.add("MUG");
+skus.add(42);</code></pre>
+<pre class="err"><code>Main.java:3: error: incompatible types: int cannot be converted to String
+    skus.add(42);
+             ^</code></pre>
+<p>
+O tutorial da Oracle dá duas razões para os generics: "<em>Stronger type checks at compile time</em>", porque "<em>fixing compile-time errors is easier than
+fixing runtime errors</em>", e "<em>Elimination of casts</em>"
+(<a href="https://docs.oracle.com/javase/tutorial/java/generics/why.html">Why Use Generics?</a>). Com <code>List&lt;String&gt;</code>, o <code>get</code> já
+devolve <code>String</code>, e não precisas de cast. O <code>&lt;&gt;</code> vazio do lado direito chama-se <strong>diamond</strong> (diamante): o javac copia o
+tipo da esquerda.
+</p>
+
+<h3>A tua class genérica</h3>
+<p>A <code>ArrayList</code> não foi escrita para <code>String</code> nem para <code>OrderLine</code>: foi escrita uma vez, para um tipo qualquer, chamado
+<code>E</code>. Tu fazes o mesmo com um <strong>type parameter</strong> (parâmetro de tipo) entre <code>&lt; &gt;</code> a seguir ao nome da class:</p>
+<pre><code class="language-java">// a parcel that carries one thing, whatever it is
+public class Parcel&lt;T&gt; {
+    private final T content;
+
+    public Parcel(T content) {
+        this.content = content;
+    }
+
+    public T content() {
+        return content;
+    }
+}
+
+Parcel&lt;OrderLine&gt; p = new Parcel&lt;&gt;(line);
+OrderLine inside = p.content();   // no cast</code></pre>
+<p>Dentro da class, <code>T</code> é usado como um tipo normal: em fields, parâmetros e retornos. Quem usa a class escolhe o que o <code>T</code> é. Os nomes
+são uma convenção de uma letra: <code>T</code> (type), <code>E</code> (element, nas coleções), <code>K</code> e <code>V</code> (key e value, que vais ver no
+<code>Map</code>).</p>
+
+<h2>3. Type erasure: os generics só existem para o javac</h2>
+<p>
+Para o código antigo continuar a correr, o Java resolveu os generics só no javac. Depois de verificar os tipos, o javac
+<strong>apaga-os</strong>: "<em>Replace all type parameters in generic types with their bounds or Object</em>" e "<em>Insert type casts if necessary to preserve
+type safety</em>" (<a href="https://docs.oracle.com/javase/tutorial/java/generics/erasure.html">Type Erasure</a>). Chama-se <strong>type erasure</strong>
+(apagamento de tipos).
+</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  S["List#lt;String#gt; skus"] -->|"javac verifica"| B["bytecode: List + cast (String)"]
+  B --> J["JVM: só vê List"]
+</pre>
+<figcaption>O javac verifica os tipos e depois põe no bytecode o cast que tu deixaste de escrever. Em runtime, um <code>List&lt;String&gt;</code> e um
+<code>List&lt;Integer&gt;</code> são a mesma coisa.</figcaption>
+</figure>
+<p>Daqui saem quatro consequências, todas verificadas no JDK 25:</p>
+<table>
+  <thead><tr><th>Código</th><th>Resultado</th><th>Porquê</th></tr></thead>
+  <tbody>
+    <tr><td><code>new ArrayList&lt;String&gt;().getClass() == new ArrayList&lt;Integer&gt;().getClass()</code></td><td><code>true</code></td><td>em runtime só existe
+    <code>ArrayList</code></td></tr>
+    <tr><td><code>new T()</code> dentro da <code>Parcel&lt;T&gt;</code></td><td>não compila: <code>unexpected type</code>, <code>found: type parameter T</code></td>
+    <td>em runtime não se sabe que class é o <code>T</code></td></tr>
+    <tr><td><code>o instanceof List&lt;String&gt;</code></td><td>não compila: <code>Object cannot be safely cast to List&lt;String&gt;</code></td><td>em runtime
+    não dá para ver o <code>&lt;String&gt;</code></td></tr>
+    <tr><td><code>List&lt;int&gt;</code></td><td>não compila: <code>required: reference</code>, <code>found: int</code></td><td>o <code>T</code> passa a
+    <code>Object</code>, e um <code>int</code> não é um object. Daí os wrappers (Lição 27)</td></tr>
+  </tbody>
+</table>
+<p>E um aviso a levar a sério: um cast com generics, como <code>(List&lt;Integer&gt;) o</code>, só dá o warning <code>unchecked cast</code>. Em runtime, a JVM só
+consegue confirmar que é uma <code>List</code>. Se lá estiverem Strings, o cast passa e a exception só rebenta mais à frente, no <code>get</code>. É o raw type
+outra vez, às escondidas.</p>
+
+<h2>4. <code>var</code>: o javac escreve o tipo por ti</h2>
+<p>
+Desde o Java 10, numa variável local podes escrever <code>var</code> em vez do tipo, e o javac deduz o tipo pelo valor da direita: é a <strong>local variable
+type inference</strong> (inferência de tipos de variáveis locais; <a href="https://openjdk.org/jeps/286">JEP 286</a>). <strong>Não é tipagem dinâmica</strong>: o
+tipo fica decidido em compile time e não muda.
+</p>
+<pre><code class="language-java">var lines = new ArrayList&lt;OrderLine&gt;();   // ArrayList&lt;OrderLine&gt;
+var total = 10;                              // int
+total = "ten";                               // error: incompatible types: String cannot be converted to int</code></pre>
+<table>
+  <thead><tr><th>Regra</th><th>Erro do javac (JDK 25)</th></tr></thead>
+  <tbody>
+    <tr><td>Só em variáveis locais (não em fields, parâmetros nem retornos)</td><td><code>'var' is not allowed here</code></td></tr>
+    <tr><td>Precisa de um valor na mesma linha</td><td><code>cannot use 'var' on variable without initializer</code></td></tr>
+    <tr><td>O valor não pode ser <code>null</code></td><td><code>variable initializer is 'null'</code></td></tr>
+  </tbody>
+</table>
+<p>
+A armadilha: <code>var lines = new ArrayList&lt;&gt;();</code> com o diamond vazio. Não há tipo à esquerda para copiar, e o javac escolhe
+<code>ArrayList&lt;Object&gt;</code>: voltas a ter uma lista que aceita tudo (o guia da OpenJDK chama-lhe G6, "<em>Take care when using var with diamond</em>").
+Quando usar: "<em>Consider var when the initializer provides sufficient information to the reader</em>"
+(<a href="https://openjdk.org/projects/amber/guides/lvti-style-guide">Local Variable Type Inference: Style Guidelines</a>, G3). <code>var order = new
+Order()</code> lê-se bem; <code>var x = service.load()</code> obriga quem lê a ir ver o que o <code>load</code> devolve.
+</p>
+
+<h2>No caderno: compila? rebenta?</h2>
+<pre><code class="language-java">List&lt;Integer&gt; quantities = new ArrayList&lt;&gt;();   // 1
+quantities.add(3);                                // 2
+quantities.add("3");                              // 3
+var copy = new ArrayList&lt;&gt;(quantities);           // 4
+copy.add("three");                                // 5
+List raw = quantities;                            // 6
+raw.add("four");                                  // 7
+int last = quantities.get(1);                     // 8</code></pre>
+<p>Responde por esta ordem:</p>
+<ol>
+  <li>Há <strong>duas</strong> linhas que não compilam. Quais?</li>
+  <li>Apaga essas duas e corre o resto. Que linha lança uma exception, e qual é a exception?</li>
+</ol>
+<details>
+  <summary>Solução</summary>
+  <p>Linha 3: não compila (<code>String cannot be converted to Integer</code>). Linha 4: <code>copy</code> é um <code>ArrayList&lt;Integer&gt;</code>, porque o
+  diamond copia o tipo do argumento. Por isso, a <strong>linha 5 também não compila</strong>. Apagadas as linhas 3 e 5: as linhas 6 e 7 compilam (só com aviso) e
+  correm, e a <code>quantities</code> fica com <code>3</code> e <code>"four"</code>. A <strong>linha 8 rebenta com <code>ClassCastException</code></strong>: o
+  cast para <code>Integer</code> que o javac lá pôs encontra uma <code>String</code>. O bug está na linha 7; a exception aparece na linha 8.</p>
+</details>
+
+<h2>Não compila, rebenta ou corre?</h2>
+<div class="sort-drop" data-prompt="Para cada pedaço de código, o que acontece? Pergunta: quem dá pelo problema, o javac ou a JVM?">
+  <div class="sd-bucket" data-key="compile">Não compila</div>
+  <div class="sd-bucket" data-key="cce">Compila, mas lança <code>ClassCastException</code></div>
+  <div class="sd-bucket" data-key="ok">Compila e corre bem</div>
+  <div class="sd-item" data-key="compile" data-why="O type argument diz que a lista guarda Strings. O javac recusa o 42: incompatible types: int cannot be converted to String.">
+    <code>List&lt;String&gt; skus = new ArrayList&lt;&gt;(); skus.add(42);</code></div>
+  <div class="sd-item" data-key="ok" data-why="Raw type: o javac só dá um aviso, e a lista aceita o Integer. Ninguém tira nada lá de dentro, por isso não rebenta... ainda.">
+    <code>List skus = new ArrayList(); skus.add(42);</code></div>
+  <div class="sd-item" data-key="cce" data-why="O cast é verificado em runtime: o object é um Integer, não uma String.">
+    <code>List skus = new ArrayList(); skus.add(42); String s = (String) skus.get(0);</code></div>
+  <div class="sd-item" data-key="compile" data-why="Um type argument tem de ser uma reference (um object). Por causa do type erasure, o T passa a Object, e um int não é um Object. Usa-se List&lt;Integer&gt;.">
+    <code>List&lt;int&gt; quantities = new ArrayList&lt;&gt;();</code></div>
+  <div class="sd-item" data-key="compile" data-why="O var fixa o tipo em compile time: total é um int para sempre. Não é tipagem dinâmica.">
+    <code>var total = 10; total = "ten";</code></div>
+  <div class="sd-item" data-key="ok" data-why="Diamond vazio com var: não há tipo para copiar, e o javac escolhe ArrayList&lt;Object&gt;. Aceita tudo, por isso corre, mas perdeste a proteção dos generics.">
+    <code>var lines = new ArrayList&lt;&gt;(); lines.add("MUG"); lines.add(42);</code></div>
+  <div class="sd-item" data-key="ok" data-why="Autoboxing (Lição 27): o 3 é embrulhado num Integer. É exatamente o uso normal de uma lista de números.">
+    <code>List&lt;Integer&gt; qty = new ArrayList&lt;&gt;(); qty.add(3);</code></div>
+  <div class="sd-item" data-key="compile" data-why="Por causa do type erasure, em runtime não se sabe que class é o T: o javac recusa com unexpected type, found: type parameter T.">
+    <code>new T()</code> dentro de <code>class Parcel&lt;T&gt;</code></div>
+  <div class="sd-item" data-key="cce" data-why="O cast para List&lt;Integer&gt; é unchecked: em runtime só se confirma que é uma List, e passa. O cast escondido para Integer, que o javac pôs no get, encontra a String e rebenta (verificado no JDK 25).">
+    <code>Object o = List.of("MUG"); List&lt;Integer&gt; n = (List&lt;Integer&gt;) o; Integer x = n.get(0);</code></div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0030-setup">
+  <li><label><input type="checkbox"><span>Já marquei as pastas no <code>exercicios.iml</code>. Confirma no IntelliJ: <code>exercicios\0030\main</code> azul (<em>Sources Root</em>) e
+  <code>exercicios\0030\test</code> verde (<em>Test Sources Root</em>). Se não estiverem, botão direito → <em>Mark Directory as</em>. Package <code>shop</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 9 vermelhos e 4 verdes (os 4 do <code>OrderTest</code> já passam: a Parte A não
+  muda o que o <code>Order</code> faz, muda o que o javac deixa fazer). O <code>Main</code> imprime <code>Order total: 29.00</code> e rebenta na
+  <code>Page</code>.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>Duas partes, no package <code>shop</code>. Só mexes em dois ficheiros: <code>Order.java</code> (parte A) e <code>Page.java</code> (parte B).</p>
+
+<h3>Parte A: tirar os raw types do <code>Order</code></h3>
+<div class="callout win">
+  <span class="label">Já está feita</span>
+  <p>Vi o teu <code>Order.java</code>: compila sem avisos, sem casts, e os testes passam. Só falta responderes à pergunta A. Segue para a parte B.</p>
+</div>
+<p><strong>O que se pedia:</strong> pôr generics no <code>Order.java</code> sem mudar o comportamento, para que <code>order.lines().add("MUG")</code> deixe de
+compilar.</p>
+<div class="quiz" data-correct="0" data-why="lines() devolvia uma List raw: o javac aceita o add de uma String, com um simples aviso. O total() fazia (OrderLine) o em cada elemento e rebentava com ClassCastException quando chegava à String. O bug entrou no add; a exception sai no total.">
+  <p class="q">A. No <code>Order</code> original (com <code>List lines()</code>, sem generics), alguém escreve <code>order.lines().add("MUG")</code> e depois chama
+  <code>order.total()</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Compila com aviso; o total() lança ClassCastException</button>
+    <button>Não compila: o lines() só aceita objects OrderLine</button>
+    <button>Compila e o total() ignora a String sem falhar</button>
+    <button>Compila, mas o add lança logo ClassCastException</button>
+  </div>
+</div>
+
+<h3>Parte B: escrever a <code>Page&lt;T&gt;</code></h3>
+<p><strong>A situação:</strong> a loja tem 5 produtos e o site mostra 2 de cada vez. A lista fica partida em 3 páginas, e <strong>a primeira é a página
+0</strong>:</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  P0["página 0<br/>MUG, CAP"] --> P1["página 1<br/>TSHIRT, SOCKS"] --> P2["página 2<br/>BAG"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class P1 focus;
+</pre>
+<figcaption>Um object <code>Page</code> representa <strong>uma</strong> destas páginas. No exemplo a seguir, é a do meio.</figcaption>
+</figure>
+<pre><code class="language-java">List&lt;String&gt; catalog = List.of("MUG", "CAP", "TSHIRT", "SOCKS", "BAG");
+
+//                              allItems, pageNumber, pageSize
+Page&lt;String&gt; page = new Page&lt;&gt;(catalog,  1,          2);
+
+page.items();        // [TSHIRT, SOCKS]   what is on page 1
+page.totalPages();   // 3                 pages 0, 1 and 2
+page.hasNext();      // true              page 2 comes after</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> no <code>Page.java</code>, escrever o constructor e estes 3 methods, para qualquer tipo de elemento. Vai pelos 5
+  passos, um de cada vez. Em todos, <code>catalog</code> é a lista de 5 produtos de cima.</p>
+</div>
+
+<h4>Passo 1: constructor e <code>items()</code></h4>
+<p>O <code>items()</code> devolve os elementos da página pedida, pela ordem da lista. Se a página não existe, devolve uma lista vazia.</p>
+<table>
+  <tr><th>Page</th><th><code>items()</code></th><th>Situação</th></tr>
+  <tr><td><code>new Page&lt;&gt;(catalog, 0, 2)</code></td><td><code>[MUG, CAP]</code></td><td>primeira página</td></tr>
+  <tr><td><code>new Page&lt;&gt;(catalog, 1, 2)</code></td><td><code>[TSHIRT, SOCKS]</code></td><td>página do meio</td></tr>
+  <tr><td><code>new Page&lt;&gt;(catalog, 2, 2)</code></td><td><code>[BAG]</code></td><td>última, só com 1 elemento</td></tr>
+  <tr><td><code>new Page&lt;&gt;(catalog, 3, 2)</code></td><td><code>[]</code></td><td>a página 3 não existe</td></tr>
+  <tr><td><code>new Page&lt;&gt;(catalog, 0, 10)</code></td><td>os 5 produtos</td><td>cabem todos numa página</td></tr>
+  <tr><td><code>new Page&lt;&gt;(List.of(), 0, 2)</code></td><td><code>[]</code></td><td>lista sem elementos</td></tr>
+</table>
+<p>A lista que passaste ao constructor fica igual: mesmos elementos, mesma ordem.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>firstPage</code>, <code>lastPageIsShorter</code>, <code>pageAfterTheEndIsEmpty</code>,
+<code>worksForAnyType</code>.</p>
+
+<h4>Passo 2: <code>totalPages()</code></h4>
+<p>Devolve em quantas páginas a lista fica partida. Não depende da página pedida.</p>
+<table>
+  <tr><th>Elementos na lista</th><th><code>pageSize</code></th><th><code>totalPages()</code></th></tr>
+  <tr><td>5</td><td>2</td><td>3</td></tr>
+  <tr><td>4</td><td>2</td><td>2</td></tr>
+  <tr><td>5</td><td>10</td><td>1</td></tr>
+  <tr><td>0</td><td>2</td><td>0</td></tr>
+</table>
+<p><strong>Teste que fica verde:</strong> <code>totalPagesRoundsUp</code>.</p>
+
+<h4>Passo 3: <code>hasNext()</code></h4>
+<p>Devolve <code>true</code> se existe uma página a seguir à pedida; senão, <code>false</code>.</p>
+<table>
+  <tr><th>Elementos na lista</th><th><code>pageSize</code></th><th><code>pageNumber</code></th><th><code>hasNext()</code></th></tr>
+  <tr><td>5</td><td>2</td><td>0</td><td><code>true</code></td></tr>
+  <tr><td>5</td><td>2</td><td>1</td><td><code>true</code></td></tr>
+  <tr><td>5</td><td>2</td><td>2 (a última)</td><td><code>false</code></td></tr>
+  <tr><td>5</td><td>2</td><td>3 (não existe)</td><td><code>false</code></td></tr>
+  <tr><td>4</td><td>2</td><td>1 (a última)</td><td><code>false</code></td></tr>
+  <tr><td>5</td><td>10</td><td>0 (a única)</td><td><code>false</code></td></tr>
+  <tr><td>0</td><td>2</td><td>0</td><td><code>false</code></td></tr>
+</table>
+<p><strong>Teste que fica verde:</strong> <code>hasNextOnlyBeforeTheLastPage</code>.</p>
+
+<h4>Passo 4: recusar valores inválidos</h4>
+<p>Nestes 3 casos, o constructor lança <code>IllegalArgumentException</code> com a mensagem exata da tabela:</p>
+<table>
+  <tr><th>Valor inválido</th><th>Mensagem</th></tr>
+  <tr><td><code>allItems</code> é <code>null</code></td><td><code>Items are required</code></td></tr>
+  <tr><td><code>pageSize</code> é 0 ou negativo</td><td><code>Page size must be at least 1</code></td></tr>
+  <tr><td><code>pageNumber</code> é negativo</td><td><code>Page number must not be negative</code></td></tr>
+</table>
+<p>Só testo um valor inválido de cada vez. Elementos <code>null</code> dentro da lista não são testados.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>rejectsNullItems</code>, <code>rejectsPageSizeZero</code>, <code>rejectsNegativePageNumber</code>.</p>
+
+<h4>Passo 5: números muito grandes</h4>
+<p>As regras são as mesmas dos passos 1 a 3. Só mudam os números. Responde primeiro:</p>
+<div class="quiz" data-correct="0" data-why="300 000 000 × 10 = 3 000 000 000, que passa o máximo de um int (2 147 483 647). Em int, a conta dá a volta e fica -1294967296 (verificado no JDK 25). É o overflow da Lição 8, agora num número de página que vem de um pedido HTTP.">
+  <p class="q">B. Quanto vale <code>300_000_000 * 10</code> em Java?</p>
+  <div class="opts">
+    <button>-1294967296: passa o máximo e dá a volta</button>
+    <button>3000000000: o Java alarga a conta para long</button>
+    <button>Lança ArithmeticException por passar o máximo do int</button>
+    <button>2147483647: fica preso no máximo de um int</button>
+  </div>
+</div>
+<table>
+  <tr><th>Page</th><th><code>items()</code></th><th><code>totalPages()</code></th><th><code>hasNext()</code></th></tr>
+  <tr><td><code>new Page&lt;&gt;(catalog, 300_000_000, 10)</code></td><td><code>[]</code></td><td>1</td><td><code>false</code></td></tr>
+  <tr><td><code>new Page&lt;&gt;(catalog, 0, Integer.MAX_VALUE)</code></td><td>os 5 produtos</td><td>1</td><td><code>false</code></td></tr>
+</table>
+<p>O <code>PageTest</code> não tem testes para este passo: confirma tu no <code>Main</code> ou no debugger. Eu verifico na revisão.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<p>A saída é exatamente esta (<code>Page 1</code> é a página número 1, ou seja, a segunda):</p>
+<pre class="out"><code>Order total: 29.00
+Page 1: [TSHIRT, SOCKS]
+Pages: 3, has next: true
+First line: MUG</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0030-done-v2">
+  <li><label><input type="checkbox"><span>Os 13 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Confirmei os dois casos do passo 5.</span></label></li>
+  <li><label><input type="checkbox"><span>Apaguei do <code>Main</code> o que lá pus para experimentar e fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="É a primeira razão do tutorial da Oracle: com o type argument, o javac recusa o tipo errado na linha onde ele entra. Sem generics, o erro só aparece em runtime, como ClassCastException, na linha que tira o elemento, que pode estar muito longe.">
+  <p class="q">1. Qual é o maior ganho de escrever <code>List&lt;OrderLine&gt;</code> em vez de <code>List</code>?</p>
+  <div class="opts">
+    <button>O erro aparece no javac, na linha certa</button>
+    <button>A lista fica mais rápida e gasta menos memória</button>
+    <button>A JVM verifica cada elemento que entra na lista</button>
+    <button>A lista deixa de aceitar valores null lá dentro</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Type erasure: depois de compilar, os type arguments desaparecem. Em runtime, os dois objects são da mesma class, java.util.ArrayList. Verificado no JDK 25.">
+  <p class="q">2. O que dá <code>new ArrayList&lt;String&gt;().getClass() == new ArrayList&lt;Integer&gt;().getClass()</code>?</p>
+  <div class="opts">
+    <button>true: em runtime só existe a class ArrayList</button>
+    <button>false: cada type argument cria uma class nova</button>
+    <button>Não compila: os tipos dos dois lados diferem</button>
+    <button>false: o == compara os dois objects diferentes</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Com o diamond vazio e var, não há nenhum tipo para o javac copiar, por isso escolhe Object: ArrayList&lt;Object&gt;. Compila, e a lista aceita tudo. É a G6 do guia da OpenJDK.">
+  <p class="q">3. Que tipo tem <code>lines</code> em <code>var lines = new ArrayList&lt;&gt;();</code>?</p>
+  <div class="opts">
+    <button>ArrayList&lt;Object&gt;: não há tipo para copiar</button>
+    <button>ArrayList&lt;String&gt;: o tipo por omissão do javac</button>
+    <button>Nenhum: o tipo decide-se a cada add</button>
+    <button>Não compila: o var precisa do tipo explícito</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): o frontend da loja pede a lista de produtos com <code>pageSize=1000000</code>, "para ter tudo de
+uma vez". A API deve aceitar? Quem decide o limite, e o que pode correr mal se não houver nenhum?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>A lição de generics dos <a href="https://docs.oracle.com/javase/tutorial/java/generics/index.html">Java Tutorials</a>: lê só as páginas
+  <a href="https://docs.oracle.com/javase/tutorial/java/generics/why.html">Why Use Generics?</a>,
+  <a href="https://docs.oracle.com/javase/tutorial/java/generics/types.html">Generic Types</a>,
+  <a href="https://docs.oracle.com/javase/tutorial/java/generics/rawTypes.html">Raw Types</a> e
+  <a href="https://docs.oracle.com/javase/tutorial/java/generics/erasure.html">Type Erasure</a>. Wildcards e generic methods ficam para mais tarde. Para o
+  <code>var</code>, o guia curto da OpenJDK <a href="https://openjdk.org/projects/amber/guides/lvti-style-guide">Style Guidelines</a>. Resumo para consulta:
+  <a href="../reference/java-basico.html#generics">Referência: Java básico → Generics e var</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, das 2 perguntas de previsão
+  (A e B), do caderno (que linhas não compilam e qual rebenta), da classificação (quantos cartões falhaste na <strong>1.ª</strong> verificação) e do quiz final.
+  Eu corro os testes, os avisos do javac e os casos escondidos na <code>exercicios\0030\</code>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0029-array-vs-arraylist-e-big-o.html">← Lição 29: Array vs ArrayList</a>
+    <a href="../reference/java-basico.html#generics">Referência: Java básico</a>
+    <a href="0031-map-e-set-na-pratica.html">Lição 31: Map e Set →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

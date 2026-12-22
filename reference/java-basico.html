@@ -542,6 +542,40 @@ private static String path(CategoryRow[] rows, int id,     // private: the recur
     return path(rows, row.parentId(), requestedId, steps + 1) + " &gt; " + row.name();
 }</code></pre>
 
+<h3 id="recursao-linha-reta">Recursão em linha reta: agregar, procurar, transformar</h3>
+<p>Lição: <a href="../lessons/0026-reforco-recursao-em-linha-reta.html">26</a>. Fonte: Miller e Ranum,
+<a href="https://www.openbookproject.net/books/pythonds/Recursion/pythondsCalculatingtheSumofaListofNumbers.html">4.3 "Calculating the Sum of a List of Numbers"</a>
+(<em>listSum = first + listSum(rest)</em>). Numa cadeia (cada elemento só conhece o seguinte: linked list, subir por <code>parentId</code>) há uma pergunta e uma
+resposta por chamada. Base case quase sempre explícito: <code>if (next == null)</code>; sem ele, <code>NullPointerException</code> no último.</p>
+<table>
+  <thead><tr><th>Família</th><th>Para antes do fim?</th><th>Base case</th><th>General case</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Agregar</strong></td><td>não</td><td>último → o valor dele (1 a contar)</td><td>o meu + a resposta da <code>next</code> (ou o maior dos dois)</td></tr>
+    <tr><td><strong>Procurar</strong></td><td>sim</td><td>dois: "sou eu" → a resposta; último sem ser eu → "não há" (<code>null</code>/<code>0</code>/<code>false</code>). "Sou eu" primeiro.</td><td>a resposta da <code>next</code>, tal como vem</td></tr>
+    <tr><td><strong>Transformar</strong></td><td>não</td><td>último → só a parte dele</td><td>a minha parte à frente (ou atrás) da resposta da <code>next</code></td></tr>
+  </tbody>
+</table>
+<pre><code class="language-java">int totalParcels() {                         // aggregate
+    if (next == null) return parcels;
+    return parcels + next.totalParcels();
+}
+boolean visits(String target) {              // search
+    if (city.equals(target)) return true;
+    if (next == null) return false;
+    return next.visits(target);
+}
+String route() {                             // transform
+    if (next == null) return city;
+    return city + " &gt; " + next.route();
+}
+public String numberedRoute() { return numberedRoute(1); }   // a value travels down
+private String numberedRoute(int number) {
+    String me = number + ". " + city;
+    if (next == null) return me;
+    return me + " &gt; " + next.numberedRoute(number + 1);
+}</code></pre>
+<p>Numa árvore muda uma coisa só: pergunta-se a cada filha (<code>for</code>) e combinam-se várias respostas.</p>
+
 <h2 id="pass-by-value">Pass-by-value e object lifecycle (fase 3)</h2>
 <p>Lição: <a href="../lessons/0024-pass-by-value-e-object-lifecycle.html">24</a>. Fontes: <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/arguments.html">Oracle, "Passing Information to a Method"</a>,
 <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.1">JLS §8.4.1</a>, <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-4.html#jls-4.3.1">§4.3.1</a> e
@@ -558,6 +592,127 @@ private static String path(CategoryRow[] rows, int id,     // private: the recur
 </table>
 <p>Armadilhas: <code>total.add(x);</code> sem guardar o resultado (não faz nada) · um method "de leitura" que muda o array/lista que recebeu (devolve um novo) · o mesmo object nos dois parâmetros (<code>merge(cart, cart)</code>: compara com <code>==</code>, identidade).</p>
 <p><strong>Object lifecycle.</strong> Nasce com <code>new</code>; é <strong>reachable</strong> enquanto houver um caminho de references a partir de uma variável local/parâmetro de um frame vivo ou de um field <code>static</code>; quando o último caminho desaparece (frame terminou, variável reatribuída ou <code>null</code>) fica <strong>unreachable</strong> e o GC pode recuperar a memória, quando quiser. Não morre "quando o method acaba": se foi devolvido ou guardado num field, continua vivo. Um field <code>static</code> segura objects até ao fim do programa.</p>
+
+<h2 id="gc">Garbage collector e memory leaks (fase 3)</h2>
+<p>Lição: <a href="../lessons/0025-garbage-collector-e-memory-leaks.html">25</a>. Fontes: <a href="https://docs.oracle.com/en/java/javase/25/gctuning/garbage-collector-implementation.html">GC Tuning Guide, "Garbage Collector Implementation"</a>,
+<a href="https://docs.oracle.com/en/java/javase/25/gctuning/ergonomics.html">"Ergonomics"</a>, <a href="https://docs.oracle.com/en/java/javase/25/troubleshoot/troubleshooting-memory-leaks.html">"Troubleshoot Memory Leaks"</a>.</p>
+<p><strong>O que faz:</strong> parte dos <strong>GC roots</strong> (variáveis dos frames na stack, fields <code>static</code>), marca tudo o que alcança, e recupera o resto. Objects que só apontam uns para os outros, sem raiz, são lixo.</p>
+<p><strong>Quando:</strong> quando a JVM decide (normalmente, quando a young generation enche), não quando o method acaba nem no <code>= null</code>. <code>System.gc()</code> é só um pedido. Weak generational hypothesis: a maioria dos objects morre jovem → <strong>minor collection</strong> (young, rápida) e <strong>major collection</strong> (heap inteiro). G1 por omissão (≥2 CPUs e ≥1792 MB); heap máximo por omissão = 1/4 da RAM; <code>-Xmx64m</code> muda-o.</p>
+<p><strong>Memory leak em Java</strong> = objects inúteis mas <strong>alcançáveis</strong> (o GC não sabe o que vais usar). Onde: coleção que só cresce num <code>static</code>/bean (sessões nunca removidas), cache sem limite, lista por cliente sem teto, listeners nunca removidos. Correção: remover quando acaba, limitar o tamanho, expirar com o tempo. Esvaziar (<code>clear()</code>) não chega: o object continua alcançável.</p>
+<p><strong><code>OutOfMemoryError: Java heap space</code></strong>: é um <code>Error</code>. Pode ser leak (mais heap só adia) ou heap pequeno para o trabalho (mais heap resolve).</p>
+<pre class="out"><code>java -Xmx64m -Xlog:gc LeakDemo.java
+GC(0) Pause Young (Normal) (G1 Evacuation Pause) 35M->1M(64M) 1.131ms</code></pre>
+<p><code>35M->1M</code> = ocupado antes → vivo depois; <code>(64M)</code> = heap; <code>1.131ms</code> = pausa. <strong>Sinal de leak: o número depois da seta sobe de recolha para recolha</strong>, seguido de <code>Pause Full</code> em série. Em produção: <code>-XX:+HeapDumpOnOutOfMemoryError</code>.</p>
+
+<h2 id="wrappers">Wrapper classes e autoboxing (fase 3)</h2>
+<p>Lição: <a href="../lessons/0027-wrapper-classes-e-autoboxing.html">27</a>. Fontes: <a href="https://docs.oracle.com/javase/tutorial/java/data/autoboxing.html">Oracle, "Autoboxing and Unboxing"</a>,
+<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.7">JLS §5.1.7</a>, <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-5.html#jls-5.1.8">§5.1.8</a>,
+<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.12.2">§15.12.2</a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Long.html#valueOf(long)">Javadoc <code>Long.valueOf</code></a>.</p>
+<p>Wrapper = o primitive num object (<code>int</code>/<code>Integer</code>, <code>long</code>/<code>Long</code>, <code>boolean</code>/<code>Boolean</code>…). Serve para
+coleções (<code>List&lt;Integer&gt;</code>) e para "não há valor" (<code>null</code>: coluna NULL, id antes de gravar). <strong>Autoboxing</strong>: o javac escreve
+<code>Integer.valueOf(x)</code>; <strong>unboxing</strong>: escreve <code>x.intValue()</code>.</p>
+<table>
+  <thead><tr><th>Armadilha</th><th>Sintoma</th><th>Correção</th></tr></thead>
+  <tbody>
+    <tr><td><code>Long == Long</code></td><td><code>true</code> de -128 a 127 (cache do <code>valueOf</code>), <code>false</code> a partir de 128 com o mesmo número</td><td><code>a.equals(b)</code>; <code>Objects.equals(a, b)</code> se pode ser null</td></tr>
+    <tr><td><code>Long.equals(Integer)</code></td><td><code>Long.valueOf(42).equals(42)</code> → <code>false</code></td><td>o mesmo tipo dos dois lados (<code>42L</code>)</td></tr>
+    <tr><td>Unboxing de <code>null</code></td><td>NPE com <code>Cannot invoke "java.lang.Integer.intValue()"</code> numa linha sem <code>.</code> (<code>Map.get</code>, coluna NULL, ternário)</td><td>decidir o que null quer dizer: <code>getOrDefault(k, 0)</code>, <code>x != null &amp;&amp; …</code></td></tr>
+    <tr><td><code>List&lt;Integer&gt;.remove(3)</code></td><td>tira a <strong>posição</strong> 3 (o javac prefere o overload sem boxing)</td><td><code>remove(Integer.valueOf(3))</code></td></tr>
+  </tbody>
+</table>
+<p>Primitive quando há sempre valor (quantidade, contador, flag); wrapper quando pode não haver ou vai para uma coleção; dinheiro é sempre <code>BigDecimal</code>.
+<code>new Integer(…)</code> está deprecated for removal (<a href="https://openjdk.org/jeps/390">JEP 390</a>).</p>
+
+<h2 id="equals-hashcode">equals e hashCode (fase 3)</h2>
+<p>Lição: <a href="../lessons/0028-equals-e-hashcode-o-contrato.html">28</a>. Fontes: Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#equals(java.lang.Object)"><code>Object.equals</code></a>,
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Object.html#hashCode()"><code>Object.hashCode</code></a>, <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html#equals(java.lang.Object)"><code>Record.equals</code></a>; <em>Effective Java</em>, Items 10 e 11.</p>
+<p>O <code>equals</code> herdado de <code>Object</code> é o <code>==</code> (<strong>identity</strong>). Para <strong>equality</strong> ("o mesmo cliente"), reescreve-se, com a regra de negócio:</p>
+<pre><code class="language-java">@Override
+public boolean equals(Object o) {          // Object, not Customer: otherwise it is an overload
+    return o instanceof Customer other     // false for null and for other types
+            &amp;&amp; email.equalsIgnoreCase(other.email);
+}
+
+@Override
+public int hashCode() {                    // same data as equals, nothing that changes
+    return email.toLowerCase(Locale.ROOT).hashCode();
+}</code></pre>
+<table>
+  <thead><tr><th>Regra</th><th>O que quer dizer</th></tr></thead>
+  <tbody>
+    <tr><td><code>equals</code>: reflexive, symmetric, transitive, consistent, <code>x.equals(null)</code> false</td><td>só igual a objects do seu tipo (uma <code>String</code> nunca é igual a um <code>Customer</code>)</td></tr>
+    <tr><td>Iguais ⇒ o mesmo <code>hashCode</code> (obrigatório)</td><td>reescreves um, reescreves o outro; o <code>hashCode</code> usa só fields que o <code>equals</code> usa</td></tr>
+    <tr><td>Diferentes podem ter o mesmo <code>hashCode</code></td><td>é uma collision: é permitida, só fica mais lento</td></tr>
+    <tr><td>O número não muda enquanto o object está num <code>HashSet</code>/chave de <code>HashMap</code></td><td>nada que mude no <code>hashCode</code>; senão fica na gaveta antiga: <code>contains</code>/<code>remove</code> falham (leak)</td></tr>
+  </tbody>
+</table>
+<p><code>HashSet</code>/<code>HashMap</code>: primeiro <code>hashCode</code> → gaveta (bucket), depois <code>equals</code> só dentro dessa gaveta. Uma <code>List</code> usa só o <code>equals</code>, por isso o bug de faltar o <code>hashCode</code> só aparece nos <code>Hash*</code>.
+Records: <code>equals</code>/<code>hashCode</code> gerados com todos os components; com <code>BigDecimal</code>, a scale conta (<code>5.50</code> ≠ <code>5.5</code>): normaliza no compact constructor (<code>amount = amount.setScale(2)</code>), não reescrevas o <code>equals</code>.
+IntelliJ: <kbd>Alt</kbd>+<kbd>Insert</kbd> → <em>equals() and hashCode()</em>. Sempre com <code>@Override</code>.</p>
+
+<h2 id="arraylist">Array vs ArrayList e Big-O (fase 4)</h2>
+<p>Lição: <a href="../lessons/0029-array-vs-arraylist-e-big-o.html">29</a>. Fontes: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ArrayList.html">Javadoc do <code>ArrayList</code></a>,
+<a href="https://docs.oracle.com/javase/tutorial/collections/implementations/list.html">tutorial Oracle "List Implementations"</a>, <a href="https://algs4.cs.princeton.edu/14analysis/">Princeton <em>Algorithms</em> 1.4</a>.</p>
+<p>Array: tamanho fixo desde o <code>new</code>; <code>a[i]</code> é uma conta de endereço (O(1)). <code>ArrayList</code> = array <code>elementData</code> + <code>size</code>.
+<strong>Capacity</strong> = tamanho do array (≥ size). Cheio → array novo com antiga + antiga &gt;&gt; 1 (1,5×), copia tudo; <code>new ArrayList&lt;&gt;()</code> cria 10 no 1.º <code>add</code>.
+Índice válido: 0 a <code>size - 1</code> (não a capacity).</p>
+<table>
+  <thead><tr><th>Operação (<code>ArrayList</code>)</th><th>Big-O</th></tr></thead>
+  <tbody>
+    <tr><td><code>get</code>, <code>set</code>, <code>size</code>, remover o último</td><td>O(1)</td></tr>
+    <tr><td><code>add</code> no fim</td><td>O(1) amortized (n adds = O(n))</td></tr>
+    <tr><td><code>add(0, x)</code>, <code>remove(i)</code> (empurra os da direita)</td><td>O(n)</td></tr>
+    <tr><td><code>contains</code>, <code>indexOf</code>, <code>remove(Object)</code> (<code>equals</code> um a um)</td><td>O(n)</td></tr>
+  </tbody>
+</table>
+<p>O(n) dentro de um ciclo de n voltas = O(n²): 100 000 emails com <code>List.contains</code> 10,5 s vs <code>HashSet</code> 9 ms (medido, JDK 25). Testes com n pequeno não mostram a diferença.
+<code>LinkedList</code>: <code>get(i)</code> O(n); por omissão, <code>ArrayList</code>. Fila: <code>ArrayDeque</code>. Declarar pela interface: <code>List&lt;String&gt; skus = new ArrayList&lt;&gt;()</code>.</p>
+
+<h2 id="generics">Generics e var (fase 4)</h2>
+<p>Lição: <a href="../lessons/0030-generics-type-erasure-e-var.html">30</a>. Fontes: <a href="https://docs.oracle.com/javase/tutorial/java/generics/index.html">Java Tutorials: Generics</a> (Why, Types, Raw Types, Type Erasure);
+<a href="https://openjdk.org/jeps/286">JEP 286</a>; <a href="https://openjdk.org/projects/amber/guides/lvti-style-guide">LVTI Style Guidelines</a>.</p>
+<pre><code class="language-java">List&lt;String&gt; skus = new ArrayList&lt;&gt;();   // type argument; &lt;&gt; = diamond
+skus.add(42);                              // error: int cannot be converted to String
+
+public class Parcel&lt;T&gt; {                   // type parameter: T, E, K, V
+    private final T content;
+    public T content() { return content; }
+}</code></pre>
+<table>
+  <thead><tr><th>Ideia</th><th>Em resumo</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Raw type</strong> (<code>List</code> sem <code>&lt;…&gt;</code>)</td><td>aceita tudo; só um aviso; o erro sai mais tarde como <code>ClassCastException</code>. Evitar.</td></tr>
+    <tr><td><strong>Type erasure</strong></td><td>o javac verifica, apaga os tipos (→ <code>Object</code>) e põe os casts. Em runtime <code>ArrayList&lt;String&gt;</code> = <code>ArrayList&lt;Integer&gt;</code>.</td></tr>
+    <tr><td>Não compila por causa do erasure</td><td><code>new T()</code>, <code>instanceof List&lt;String&gt;</code>, <code>List&lt;int&gt;</code> (usa <code>Integer</code>)</td></tr>
+    <tr><td><code>(List&lt;Integer&gt;) o</code></td><td>warning <code>unchecked cast</code>: passa sempre; rebenta depois, no <code>get</code></td></tr>
+    <tr><td><code>var</code></td><td>só variáveis locais, com valor, não <code>null</code>; tipo fixo em compile time. <code>var x = new ArrayList&lt;&gt;()</code> → <code>ArrayList&lt;Object&gt;</code>. Usar quando a direita diz o tipo.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="map-set">List, Set ou Map (fase 4)</h2>
+<p>Lição: <a href="../lessons/0031-map-e-set-na-pratica.html">31</a>. Fontes: Java Tutorials (<a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/set.html">Set</a>, <a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/map.html">Map</a>); Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html"><code>Map</code></a>.</p>
+<pre><code class="language-java">Set&lt;String&gt; sent = new HashSet&lt;&gt;();
+sent.add("a");                 // true if new, false if already there
+sent.contains("a");            // O(1) on average
+
+Map&lt;String, Integer&gt; count = new HashMap&lt;&gt;();
+count.put(key, count.getOrDefault(key, 0) + 1);   // count per key
+
+for (Map.Entry&lt;String, Integer&gt; e : count.entrySet()) {
+    System.out.println(e.getKey() + ": " + e.getValue());
+}</code></pre>
+<table>
+  <thead><tr><th>Pergunta / situação</th><th>Usa</th></tr></thead>
+  <tbody>
+    <tr><td>quais são, por ordem? (com repetidos)</td><td><code>List</code></td></tr>
+    <tr><td>já existe? (sem repetidos)</td><td><code>Set</code></td></tr>
+    <tr><td>qual é o valor de X?</td><td><code>Map</code></td></tr>
+    <tr><td>key em falta significa zero</td><td><code>getOrDefault(key, 0)</code></td></tr>
+    <tr><td>key em falta é um erro</td><td><code>containsKey(key)</code></td></tr>
+    <tr><td>ordem: não interessa / de entrada / ordenada</td><td><code>Hash…</code> / <code>LinkedHash…</code> / <code>Tree…</code></td></tr>
+  </tbody>
+</table>
+<p><strong>Armadilhas:</strong> <code>put</code> numa key existente substitui (devolve o value antigo); <code>int x = map.get(key)</code> com a key em falta dá <code>NullPointerException</code> (unboxing de <code>null</code>); uma class tua como key precisa de <code>equals</code> e <code>hashCode</code>.</p>
 
 <h2>Ler um compilation error (erro de compilação)</h2>
 <pre class="err"><code>Order.java:3: error: incompatible types: String cannot be converted to int

@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 31 · Map e Set na prática: List, Set ou Map?</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 31 · ~25 min · Fase 4: Coleções e algoritmos · 3/6</p>
+  <h1><code>Map</code> e <code>Set</code> na prática</h1>
+  <p class="subtitle">Até agora guardaste tudo em <code>List</code>. No fim desta lição sabes escolher entre <code>List</code>, <code>Set</code> e
+  <code>Map</code>, e usas um <code>Map</code> para somar vendas por produto. Hoje só os usas; como funcionam por dentro fica para a próxima.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Totais por qualquer coisa</strong>: vendas por produto, encomendas por cliente, stock por SKU.</li>
+    <li><strong>Evitar repetidos</strong>: não mandar dois emails à Rita, não processar o mesmo pagamento duas vezes.</li>
+    <li><strong>Em entrevista</strong>: muitos exercícios passam de O(n²) para O(n) quando trocas uma <code>List</code> por um <code>Set</code> ou
+    <code>Map</code>.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Os dois lados da multiplicação são int, por isso a conta é feita em int e dá a volta: 5 000 000 000 não cabe. Só depois é que o resultado, já errado, passa a long. Repara que sai um número positivo e plausível: é o overflow mais perigoso (Lição 8). Verificado no JDK 25.">
+  <p class="q">1. O que imprime?</p>
+<pre><code class="language-java">int price = 50_000_000;
+long total = price * 100;
+System.out.println(total);</code></pre>
+  <div class="opts">
+    <button>705032704</button>
+    <button>5000000000</button>
+    <button>2147483647</button>
+    <button>Uma exception</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="saved e skus apontam para o mesmo object. O final só impede saved de apontar para outra lista; a lista em si continua a poder mudar. É o que acontece à tua Page da Lição 30, que guarda a lista de quem a chamou.">
+  <p class="q">2. O que imprime?</p>
+<pre><code class="language-java">List&lt;String&gt; skus = new ArrayList&lt;&gt;();
+skus.add("MUG");
+final List&lt;String&gt; saved = skus;
+skus.add("CAP");
+System.out.println(saved.size());</code></pre>
+  <div class="opts">
+    <button>2: as duas variáveis apontam para a mesma lista</button>
+    <button>1: o final guardou a lista como estava antes</button>
+    <button>1: a atribuição copiou a lista para outro object</button>
+    <button>Não compila: uma lista final não pode mudar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O method recebe uma cópia da reference. t = new int[]{0} só muda essa cópia; o array de quem chamou continua igual. Para o mudar, seria t[0] = 0 (Lição 24).">
+  <p class="q">3. O que imprime?</p>
+<pre><code class="language-java">static void reset(int[] t) { t = new int[]{0}; }
+
+int[] totals = {7};
+reset(totals);
+System.out.println(totals[0]);</code></pre>
+  <div class="opts">
+    <button>7: só o parâmetro mudou de array</button>
+    <button>0: o method trocou o array de fora</button>
+    <button>0: um array passa-se sempre por reference</button>
+    <button>Não compila: t é um parâmetro</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A lista raw aceita o Integer sem se queixar. O cast que falha é o que o javac pôs ao tirar o elemento para uma String: é aí que rebenta (Lição 30).">
+  <p class="q">4. Uma <code>List</code> raw recebe um <code>42</code> por engano, no meio de SKUs. Quando é que o programa rebenta?</p>
+  <div class="opts">
+    <button>Quando alguém tira o 42 como String</button>
+    <button>Quando o 42 entra na lista com add</button>
+    <button>Quando o javac compila a linha do add</button>
+    <button>Quando a lista passa a ter dois tipos</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. A pergunta que fazes aos dados decide</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  Q["O que quero perguntar?"]
+  Q -->|"quais são, por ordem?"| L["List"]
+  Q -->|"já existe?"| S["Set"]
+  Q -->|"qual é o valor de X?"| M["Map"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class L,S,M focus;
+</pre>
+<figcaption>As três guardam dados. O que muda é a pergunta a que respondem bem.</figcaption>
+</figure>
+<table>
+  <tr><th></th><th>Guarda</th><th>Repetidos?</th><th>Exemplo na loja</th></tr>
+  <tr><td><code>List</code></td><td>elementos numa posição</td><td>sim</td><td>as linhas de uma encomenda</td></tr>
+  <tr><td><code>Set</code></td><td>elementos únicos</td><td>não</td><td>emails que já receberam a newsletter</td></tr>
+  <tr><td><code>Map</code></td><td>pares <strong>key → value</strong> (chave → valor)</td><td>keys não; values sim</td><td>SKU → unidades em stock</td></tr>
+</table>
+<p>E a velocidade: procurar numa <code>List</code> com <code>contains</code> é O(n), como viste na <a href="0029-array-vs-arraylist-e-big-o.html">Lição 29</a>.
+Num <code>HashSet</code> ou <code>HashMap</code>, a procura é em média O(1): o Javadoc promete "<em>constant-time performance for the basic operations
+(get and put)</em>" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/HashMap.html">HashMap</a>), desde que o
+<code>hashCode</code> espalhe bem os elementos.</p>
+
+<h2>2. <code>Set</code>: cada elemento só uma vez</h2>
+<p>"<em>A Set is a Collection that cannot contain duplicate elements</em>"
+(<a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/set.html">Java Tutorials</a>). O <code>add</code> diz-te se o elemento era novo:</p>
+<pre><code class="language-java">Set&lt;String&gt; sent = new HashSet&lt;&gt;();
+sent.add("rita@shop.pt");        // true   new
+sent.add("joao@shop.pt");        // true   new
+sent.add("rita@shop.pt");        // false  already there, nothing changes
+
+sent.size();                     // 2
+sent.contains("joao@shop.pt");   // true</code></pre>
+<p>Não há <code>get(0)</code>: um <code>Set</code> não tem posições. Para veres todos os elementos, usas um for each.</p>
+
+<h2>3. <code>Map</code>: de uma key para o seu value</h2>
+<p>"<em>A map cannot contain duplicate keys: Each key can map to at most one value</em>"
+(<a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/map.html">Java Tutorials</a>). Em <code>Map&lt;String, Integer&gt;</code>, o primeiro
+tipo é o da key e o segundo é o do value.</p>
+<table>
+  <tr><th>Method</th><th>O que faz</th><th>Se a key não existe</th></tr>
+  <tr><td><code>put(key, value)</code></td><td>guarda; se a key já existe, <strong>substitui</strong> o value e devolve o antigo</td><td>guarda e devolve <code>null</code></td></tr>
+  <tr><td><code>get(key)</code></td><td>devolve o value</td><td>devolve <code>null</code></td></tr>
+  <tr><td><code>getOrDefault(key, d)</code></td><td>devolve o value</td><td>devolve <code>d</code> (e não o guarda)</td></tr>
+  <tr><td><code>containsKey(key)</code></td><td>devolve <code>true</code></td><td>devolve <code>false</code></td></tr>
+  <tr><td><code>remove(key)</code></td><td>apaga o par e devolve o value</td><td>devolve <code>null</code></td></tr>
+</table>
+<p>O uso mais comum é contar. Aqui contam-se visitas por página do site. Antes de cada clique, prevê o que fica no <code>Map</code>.</p>
+<div class="stack-sim" data-heap-title="Heap">
+<pre><code class="language-java">void main() {
+    List&lt;String&gt; visits = List.of("home", "cart", "home");
+    Map&lt;String, Integer&gt; count = new HashMap&lt;&gt;();
+    for (String page : visits) {
+        int before = count.getOrDefault(page, 0);
+        count.put(page, before + 1);
+    }
+    System.out.println(count.get("home"));
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 3, "say": "O <code>Map</code> começa vazio. Prevê: na 1.ª volta, quanto vale <code>before</code>?",
+    "stack": [ { "name": "main", "vars": [["count", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "HashMap", "fields": [["size", "0"]] } ] },
+  { "line": 5, "say": "<code>home</code> ainda não existe no <code>Map</code>, por isso o <code>getOrDefault</code> devolve o <code>0</code> que lhe demos.",
+    "stack": [ { "name": "main", "vars": [["count", "→ #1"], ["page", "\"home\""], ["before", "0"]] } ],
+    "heap": [ { "id": "#1", "type": "HashMap", "fields": [["size", "0"]] } ] },
+  { "line": 6, "say": "O <code>put</code> cria o par <code>home → 1</code>.",
+    "stack": [ { "name": "main", "vars": [["count", "→ #1"], ["page", "\"home\""], ["before", "0"]] } ],
+    "heap": [ { "id": "#1", "type": "HashMap", "fields": [["home", "1"], ["size", "1"]], "mark": [0, 1] } ] },
+  { "line": 6, "say": "2.ª volta: <code>cart</code> também é novo. Fica <code>cart → 1</code>.",
+    "stack": [ { "name": "main", "vars": [["count", "→ #1"], ["page", "\"cart\""], ["before", "0"]] } ],
+    "heap": [ { "id": "#1", "type": "HashMap", "fields": [["home", "1"], ["cart", "1"], ["size", "2"]], "mark": [1, 2] } ] },
+  { "line": 5, "say": "3.ª volta: <code>home</code> outra vez. Agora já existe, e <code>before</code> vale <code>1</code>. Prevê: depois do <code>put</code>, quantos pares há?",
+    "stack": [ { "name": "main", "vars": [["count", "→ #1"], ["page", "\"home\""], ["before", "1"]] } ],
+    "heap": [ { "id": "#1", "type": "HashMap", "fields": [["home", "1"], ["cart", "1"], ["size", "2"]] } ] },
+  { "line": 6, "say": "Continuam a ser 2. O <code>put</code> numa key que já existe <strong>substitui</strong> o value: <code>home</code> passa de 1 para 2.",
+    "stack": [ { "name": "main", "vars": [["count", "→ #1"], ["page", "\"home\""], ["before", "1"]] } ],
+    "heap": [ { "id": "#1", "type": "HashMap", "fields": [["home", "2"], ["cart", "1"], ["size", "2"]], "mark": [0] } ] },
+  { "line": 8, "say": "O <code>get</code> vai direto à key e devolve o value. Uma só passagem pela lista: O(n).",
+    "stack": [ { "name": "main", "vars": [["count", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "HashMap", "fields": [["home", "2"], ["cart", "1"], ["size", "2"]] } ],
+    "out": "2" }
+]
+</script>
+</div>
+
+<h2>4. A armadilha: o <code>get</code> que devolve <code>null</code></h2>
+<p>Um <code>Map</code> só guarda objects, por isso o value é <code>Integer</code>, nunca <code>int</code>. Se guardares o resultado do <code>get</code> num
+<code>int</code>, há unboxing (<a href="0027-wrapper-classes-e-autoboxing.html">Lição 27</a>), e unboxing de <code>null</code> rebenta:</p>
+<pre><code class="language-java">Map&lt;String, Integer&gt; stock = new HashMap&lt;&gt;();
+int caps = stock.get("CAP");</code></pre>
+<pre class="err"><code>Exception in thread "main" java.lang.NullPointerException:
+Cannot invoke "java.lang.Integer.intValue()" because
+the return value of "java.util.Map.get(Object)" is null</code></pre>
+<p>Antes de escolheres a solução, decide o que a falta da key <strong>significa</strong> no negócio:</p>
+<table>
+  <tr><th>Se não existe, isso quer dizer…</th><th>Usa</th></tr>
+  <tr><td>"zero": ainda ninguém visitou esta página</td><td><code>getOrDefault(key, 0)</code></td></tr>
+  <tr><td>"erro": este código de cupão não existe</td><td><code>containsKey(key)</code>, e tratas o caso</td></tr>
+</table>
+
+<h2>5. Percorrer, e a ordem em que sai</h2>
+<p>O <code>entrySet()</code> dá os pares todos; <code>keySet()</code> dá só as keys e <code>values()</code> só os values.</p>
+<pre><code class="language-java">for (Map.Entry&lt;String, Integer&gt; entry : stock.entrySet()) {
+    System.out.println(entry.getKey() + ": " + entry.getValue());
+}</code></pre>
+<p>A ordem depende da class que escolhes. Metendo TSHIRT, MUG, CAP e SOCKS, por esta ordem (verificado no JDK 25):</p>
+<table>
+  <tr><th>Class</th><th>Ordem</th><th>Ao percorrer</th></tr>
+  <tr><td><code>HashMap</code></td><td>nenhuma garantia</td><td>CAP, TSHIRT, SOCKS, MUG</td></tr>
+  <tr><td><code>LinkedHashMap</code></td><td>a de entrada</td><td>TSHIRT, MUG, CAP, SOCKS</td></tr>
+  <tr><td><code>TreeMap</code></td><td>ordenada pela key</td><td>CAP, MUG, SOCKS, TSHIRT</td></tr>
+</table>
+<p>Com os sets é igual: <code>HashSet</code>, <code>LinkedHashSet</code> e <code>TreeSet</code>. Usa os <code>Hash…</code> por omissão e muda só quando a ordem
+interessa. Nunca contes com a ordem de um <code>HashMap</code>: "<em>This class makes no guarantees as to the order of the map</em>".</p>
+<p class="note inline">Para usares uma class tua como key ou num <code>Set</code>, ela precisa de <code>equals</code> e <code>hashCode</code>
+(<a href="0028-equals-e-hashcode-o-contrato.html">Lição 28</a>). <code>String</code>, <code>Integer</code>, enums e records já servem.</p>
+
+<h2>No caderno: o que imprime cada linha?</h2>
+<pre><code class="language-java">Map&lt;String, Integer&gt; stock = new HashMap&lt;&gt;();
+System.out.println(stock.put("MUG", 5));             // 1
+System.out.println(stock.put("MUG", 8));             // 2
+System.out.println(stock.size());                    // 3
+System.out.println(stock.get("CAP"));                // 4
+System.out.println(stock.getOrDefault("CAP", 0));    // 5
+System.out.println(stock.containsKey("CAP"));        // 6</code></pre>
+<p>Escreve o que imprime cada uma das 6 linhas. Só depois abre a solução.</p>
+<details>
+  <summary>Solução</summary>
+  <p><strong>1:</strong> <code>null</code> (não havia value antigo). <strong>2:</strong> <code>5</code> (o value antigo). <strong>3:</strong> <code>1</code> (a
+  mesma key). <strong>4:</strong> <code>null</code>; aqui não rebenta, porque não há unboxing para <code>int</code>. <strong>5:</strong> <code>0</code>.
+  <strong>6:</strong> <code>false</code>: o <code>getOrDefault</code> da linha 5 não guardou nada.</p>
+</details>
+
+<h2>List, Set ou Map?</h2>
+<div class="sort-drop" data-prompt="Que coleção usavas em cada caso?">
+  <div class="sd-bucket" data-key="list"><code>List</code></div>
+  <div class="sd-bucket" data-key="set"><code>Set</code></div>
+  <div class="sd-bucket" data-key="map"><code>Map</code></div>
+  <div class="sd-item" data-key="list" data-why="Interessa a ordem, e o mesmo estado pode aparecer duas vezes.">Os estados por que uma encomenda passou, do primeiro ao último</div>
+  <div class="sd-item" data-key="list" data-why="A posição conta: o primeiro da lista é o mais vendido.">Os 10 produtos mais vendidos, do 1.º ao 10.º lugar</div>
+  <div class="sd-item" data-key="list" data-why="Duas mensagens iguais são duas mensagens, e a ordem da conversa importa.">As mensagens de uma conversa com o apoio ao cliente</div>
+  <div class="sd-item" data-key="set" data-why="Só perguntas se já existe. Não há um value associado, e um repetido não acrescenta nada.">Os números de pagamento já processados, para não cobrar duas vezes</div>
+  <div class="sd-item" data-key="set" data-why="A pergunta é se este país está lá. Um país repetido não faz sentido.">Os países para onde a loja envia: só interessa saber se um país está incluído</div>
+  <div class="sd-item" data-key="set" data-why="Queres cada cliente uma vez, mesmo que tenha comprado cinco vezes.">Os clientes diferentes que compraram hoje, para saber quantos são</div>
+  <div class="sd-item" data-key="map" data-why="De uma key (código do cupão) para um value (percentagem).">A percentagem de desconto de cada código de cupão</div>
+  <div class="sd-item" data-key="map" data-why="De uma key (cliente) para um value (total gasto).">Quanto gastou cada cliente este mês</div>
+  <div class="sd-item" data-key="map" data-why="De uma key (código postal) para um value (dias de entrega).">Quantos dias demora a entrega para cada código postal</div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0031-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0031\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0031\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os testes da pasta <code>test</code> e os 12 estão vermelhos. É o ponto de partida.</span></label></li>
+</ul>
+<p>O exercício da Lição 30 passou para <code>exercicios-passados\0030</code>: os dois usam o package <code>shop</code> e entravam em conflito.</p>
+
+<h2 id="exercicio">Exercício</h2>
+<p><strong>A situação:</strong> a loja vai mandar uma newsletter, quer saber quantas unidades vendeu de cada produto e precisa de controlar o stock.</p>
+<pre><code class="language-java">Newsletter.uniqueEmails(List.of(
+        "rita@shop.pt", "joao@shop.pt", "rita@shop.pt"));
+// [rita@shop.pt, joao@shop.pt]
+
+SalesReport.unitsPerSku(List.of(
+        new OrderLine("MUG", 2),
+        new OrderLine("CAP", 1),
+        new OrderLine("MUG", 3)));
+// MUG → 5, CAP → 1
+
+Stock stock = new Stock();
+stock.receive("MUG", 10);
+stock.receive("MUG", 5);
+stock.available("MUG");      // 15</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> escrever estes 4 methods nos ficheiros <code>Newsletter.java</code>, <code>SalesReport.java</code> e
+  <code>Stock.java</code>. Vai pelos 6 passos, um de cada vez.</p>
+</div>
+
+<h4>Passo 1: <code>Newsletter.uniqueEmails(emails)</code></h4>
+<p>Devolve uma lista com cada email uma só vez, pela ordem em que aparece pela primeira vez.</p>
+<table>
+  <tr><th><code>emails</code></th><th>Resultado</th></tr>
+  <tr><td><code>[rita@…, joao@…, rita@…]</code></td><td><code>[rita@…, joao@…]</code></td></tr>
+  <tr><td><code>[rita@…, joao@…, rita@…, info@…, joao@…]</code></td><td><code>[rita@…, joao@…, info@…]</code></td></tr>
+  <tr><td><code>[rita@…, rita@…]</code></td><td><code>[rita@…]</code></td></tr>
+  <tr><td><code>[rita@…, Rita@…]</code></td><td>os dois: maiúsculas contam como diferença</td></tr>
+  <tr><td><code>[]</code></td><td><code>[]</code></td></tr>
+</table>
+<p>A lista recebida não muda.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>keepsTheFirstOfEachEmail</code>, <code>noEmailsGivesAnEmptyList</code>.</p>
+
+<h4>Passo 2: <code>SalesReport.unitsPerSku(lines)</code></h4>
+<p>Devolve um <code>Map</code> com o total de unidades vendidas de cada SKU.</p>
+<table>
+  <tr><th><code>lines</code> (SKU × quantidade)</th><th>Resultado</th></tr>
+  <tr><td>MUG × 2</td><td>MUG → 2</td></tr>
+  <tr><td>MUG × 2, CAP × 1, MUG × 3</td><td>MUG → 5, CAP → 1</td></tr>
+  <tr><td>MUG × 100, CAP × 1, MUG × 200</td><td>MUG → 300, CAP → 1</td></tr>
+  <tr><td>nenhuma linha</td><td><code>Map</code> vazio</td></tr>
+</table>
+<p>A lista recebida não muda, e cada chamada começa do zero. A ordem do <code>Map</code> não é testada. As quantidades são sempre positivas e os totais cabem num
+<code>int</code>.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>addsTheUnitsOfEachSku</code>, <code>noLinesGivesAnEmptyMap</code>.</p>
+
+<h4>Passo 3: <code>stock.receive(sku, units)</code></h4>
+<p>Regista a chegada de unidades de um produto, que se <strong>juntam</strong> às que já lá estavam. Receber 0 unidades de um SKU novo também o regista. Cada
+<code>Stock</code> tem as suas próprias unidades. Só consegues testar este passo depois do passo 4.</p>
+
+<h4>Passo 4: <code>stock.available(sku)</code></h4>
+<p>Devolve quantas unidades há. Um SKU que nunca foi recebido é um erro, não é zero.</p>
+<table>
+  <tr><th>O que foi recebido antes</th><th>Chamada</th><th>Resultado</th></tr>
+  <tr><td>MUG 10, MUG 5</td><td><code>available("MUG")</code></td><td>15</td></tr>
+  <tr><td>MUG 10, CAP 4</td><td><code>available("CAP")</code></td><td>4</td></tr>
+  <tr><td>MUG 10, MUG 0</td><td><code>available("MUG")</code></td><td>10</td></tr>
+  <tr><td>SOCKS 0</td><td><code>available("SOCKS")</code></td><td>0</td></tr>
+  <tr><td>nada</td><td><code>available("HAT")</code></td><td><code>IllegalArgumentException</code>: <code>Unknown SKU: HAT</code></td></tr>
+  <tr><td>MUG 1</td><td><code>available("mug")</code></td><td><code>IllegalArgumentException</code>: <code>Unknown SKU: mug</code></td></tr>
+</table>
+<p>Perguntar por um SKU desconhecido não o regista: se perguntares outra vez, dá o mesmo erro.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>addsUpWhatArrives</code>, <code>soldOutIsZero</code>, <code>unknownSkuIsAnError</code>.</p>
+
+<h4>Passo 5: recusar valores inválidos</h4>
+<p>Nestes casos, o method lança <code>IllegalArgumentException</code> com a mensagem exata:</p>
+<table>
+  <tr><th>Method</th><th>Valor inválido</th><th>Mensagem</th></tr>
+  <tr><td><code>uniqueEmails</code></td><td><code>emails</code> é <code>null</code></td><td><code>Emails are required</code></td></tr>
+  <tr><td><code>unitsPerSku</code></td><td><code>lines</code> é <code>null</code></td><td><code>Lines are required</code></td></tr>
+  <tr><td><code>receive</code> e <code>available</code></td><td><code>sku</code> é <code>null</code></td><td><code>SKU is required</code></td></tr>
+  <tr><td><code>receive</code></td><td><code>units</code> é negativo</td><td><code>Units must not be negative</code></td></tr>
+</table>
+<p>Um <code>receive</code> recusado não muda o stock. Só testo um valor inválido de cada vez; elementos <code>null</code> dentro das listas não são testados.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>rejectsNullEmails</code>, <code>rejectsNullLines</code>, <code>rejectsNullSku</code>,
+<code>rejectsNegativeUnits</code>.</p>
+
+<h4>Passo 6: 200 000 emails</h4>
+<p>O <code>uniqueEmails</code> tem de tratar 200 000 emails diferentes em menos de 2 segundos. Se o teste <code>handlesManyEmailsQuickly</code> já está verde, não
+tens mais nada a fazer. Responde na mesma:</p>
+<div class="quiz" data-correct="0" data-why="Para cada um dos n emails, o contains da List percorre até n elementos: n × n. Com 200 000 emails diferentes são cerca de 20 mil milhões de comparações. Num HashSet, cada procura é em média O(1), e o total fica O(n).">
+  <p class="q">Qual é o custo de percorrer os emails e, para cada um, chamar <code>result.contains(email)</code> numa <code>List</code>?</p>
+  <div class="opts">
+    <button>O(n²): cada contains percorre a lista</button>
+    <button>O(n): só há um ciclo no código</button>
+    <button>O(1): a lista já sabe o que tem</button>
+    <button>O(n): o contains vai direto ao email</button>
+  </div>
+</div>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Send to: [rita@shop.pt, joao@shop.pt]
+MUG sold: 5
+CAP sold: 1
+MUG in stock: 15
+SOCKS in stock: 0</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0031-done">
+  <li><label><input type="checkbox"><span>Os 12 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Os fields que criei são <code>private final</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Cada key tem no máximo um value. O segundo put substitui o 5 pelo 8 e devolve o 5. Para somar, tens de ler o value antigo primeiro.">
+  <p class="q">1. Fazes <code>put("MUG", 5)</code> e depois <code>put("MUG", 8)</code>. O que dá <code>get("MUG")</code>?</p>
+  <div class="opts">
+    <button>8: o segundo substitui o primeiro</button>
+    <button>13: os dois valores são somados</button>
+    <button>5: a key já estava ocupada</button>
+    <button>Uma lista com o 5 e o 8</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O add devolve true se o elemento era novo e false se já lá estava. Num elemento repetido, o Set fica como estava e não há exception.">
+  <p class="q">2. O que acontece num <code>add</code> de um elemento que o <code>Set</code> já tem?</p>
+  <div class="opts">
+    <button>Devolve false e o Set não muda</button>
+    <button>Lança exception por ser um repetido</button>
+    <button>Devolve true e guarda-o duas vezes</button>
+    <button>Devolve null e apaga o que existia</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O LinkedHashMap percorre pela ordem em que as keys entraram. O HashMap não garante ordem nenhuma, mesmo que num teste pequeno pareça certa. O TreeMap ordena pela key.">
+  <p class="q">3. Um relatório tem de mostrar os produtos pela ordem em que entraram no <code>Map</code>. Que class usas?</p>
+  <div class="opts">
+    <button>LinkedHashMap: segue a ordem de entrada</button>
+    <button>HashMap: mantém sempre a ordem do put</button>
+    <button>TreeMap: ordena pelo momento da entrada</button>
+    <button>Qualquer uma: um Map tem sempre ordem</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): no <code>uniqueEmails</code>, <code>rita@shop.pt</code> e <code>Rita@shop.pt</code> contam como
+duas pessoas. O que é que a Rita vai notar? O que perguntavas antes de mudar a regra?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/map.html">The Map Interface</a>, só até à parte das
+  <em>Collection Views</em>. Os exemplos com streams ficam para mais tarde. Resumo para consulta:
+  <a href="../reference/java-basico.html#map-set">Referência: Java básico → List, Set ou Map</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no caderno, na
+  classificação (1.ª verificação) e no quiz final. Eu corro os testes e os casos das tabelas.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0030-generics-type-erasure-e-var.html">← Lição 30: Generics</a>
+    <a href="../reference/java-basico.html#map-set">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

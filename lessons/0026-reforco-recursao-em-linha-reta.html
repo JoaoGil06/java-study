@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 26 · Reforço: recursão em linha reta (agregar, procurar, transformar)</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 26 · ~25 min · Fase 3: Memória e JVM · reforço opcional das Lições 22 e 23</p>
+  <h1>Reforço: recursão em linha reta</h1>
+  <p class="subtitle">Uma rota de entregas em que cada paragem só conhece a seguinte. Vês um exemplo resolvido de cada família (<strong>agregar</strong>,
+  <strong>procurar</strong> e <strong>transformar</strong>) e depois escreves um method "irmão" de cada um. No fim fazes mais um, em que um valor desce como
+  parâmetro. Não há árvore nem <code>for</code>: cada chamada faz uma pergunta e recebe uma resposta.</p>
+</header>
+
+<div class="callout"><strong>Reforço opcional</strong> (22/12/2026). As lições normais seguem sem esta: não entra nos aquecimentos nem no teste da fase 3, e o
+exercício não é obrigatório. Os exercícios dos reforços estão em <code>exercicios\reforcos\</code>, fora do fluxo normal. Volta aqui quando quiseres olhar outra vez
+para a recursão: começa pela <a href="0026-reforco-recursao-em-linha-reta.html">Lição 26</a> (linha reta) e só depois faz o Exercício C da
+<a href="0023-reforco-passar-informacao-pela-recursao.html">Lição 23</a>.</div>
+
+
+<div class="callout">
+  <span class="label">Porque é que esta lição existe</span>
+  <p>Nas Lições <a href="0022-recursao-e-stackoverflowerror.html">22</a> e <a href="0023-reforco-passar-informacao-pela-recursao.html">23</a> tinhas três coisas novas
+  ao mesmo tempo:</p>
+  <ol>
+    <li>a recursão em si;</li>
+    <li>um <code>for</code> pelas filhas, com <strong>várias</strong> respostas para combinar;</li>
+    <li>valores que descem como parâmetro (o nível, os passos).</li>
+  </ol>
+  <p>Aqui tiramos a 2 de todo e a 3 até ao último exercício. Assim cada coisa entra sozinha. Quando isto estiver sólido, a árvore é "o mesmo, mas perguntado a cada
+  filha", e o Exercício C da Lição 23 é uma linha reta (vês porquê no fim).</p>
+</div>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>Cadeias nos dados</strong>: subir por <code>parentId</code> (breadcrumbs, a categoria raiz), a cadeia de aprovações de uma despesa, uma encomenda que
+    substitui outra que substitui outra. Cada elemento só conhece o próximo.</li>
+    <li><strong>Em entrevista</strong>, a <strong>linked list</strong> (lista ligada: cada elemento guarda uma reference para o seguinte) é das perguntas mais comuns:
+    "soma os valores", "inverte a lista", "encontra o elemento". Todas têm a forma desta lição. A <code>LinkedList</code> do Java é isto por dentro (fase 4).</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O && só avalia a parte da direita se a da esquerda for true (short-circuit, Lição 20). O porto.next() é null, a primeira parte dá false e a segunda nunca corre, por isso não há NullPointerException. É uma guarda contra null. E o record tem o accessor next(), como qualquer componente.">
+  <p class="q">1. Qual é o valor de <code>more</code>?</p>
+<pre><code class="language-java">Stop porto = new Stop("Porto", 2, null);   // city, parcels, next
+boolean more = porto.next() != null &amp;&amp; porto.next().parcels() &gt; 0;</code></pre>
+  <div class="opts">
+    <button>false: a segunda parte nunca corre</button>
+    <button>NullPointerException: lê parcels de um null</button>
+    <button>true: o Porto tem duas encomendas</button>
+    <button>Não compila: records não têm next()</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Pass-by-value (Lição 24): o parâmetro number é uma variável nova no frame do method, com uma cópia do 1. O number = number + 1 muda essa cópia, que desaparece com o frame. Quem chamou continua com 1. Ter o mesmo nome não as torna a mesma variável.">
+  <p class="q">2. O que imprime?</p>
+<pre><code class="language-java">static void nextStop(int number) { number = number + 1; }
+
+int number = 1;
+nextStop(number);
+System.out.println(number);</code></pre>
+  <div class="opts">
+    <button>1: o method mexeu numa cópia</button>
+    <button>2: o method mexeu na variável</button>
+    <button>0: os parâmetros começam a zero</button>
+    <button>Não compila: dois nomes number iguais</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Lição 25: o static field é uma GC root, a List é alcançável a partir dele e cada encomenda é alcançável a partir da List. O GC só recolhe o que não é alcançável, por isso não apaga nenhuma. A memória cresce até ao OutOfMemoryError: um memory leak (alcançável, mas inútil). O StackOverflowError é outra coisa: a stack de chamadas, não o heap.">
+  <p class="q">3. Uma <code>static List&lt;Order&gt;</code> guarda cada encomenda processada e nunca é limpa. O que acontece ao fim de semanas em produção?</p>
+  <div class="opts">
+    <button>OutOfMemoryError: continuam todas alcançáveis pela List</button>
+    <button>Nada: o GC apaga as encomendas mais antigas</button>
+    <button>StackOverflowError: a List passa o limite dela</button>
+    <button>Nada: um static field nunca ocupa o heap</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O equals do BigDecimal compara o valor e a scale: 2.50 tem scale 2 e 2.5 tem scale 1, por isso dá false. Para comparar só o valor, usa compareTo(...) == 0 (Lição 10). Foi um dos teus pontos fracos nas primeiras lições.">
+  <p class="q">4. <code>new BigDecimal("2.50").equals(new BigDecimal("2.5"))</code> dá:</p>
+  <div class="opts">
+    <button>false: as scales são diferentes</button>
+    <button>true: os valores são iguais</button>
+    <button>true: o equals ignora zeros</button>
+    <button>Não compila sem usar compareTo</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>A rota</h2>
+<p>A carrinha de hoje sai de Lisboa, para em Coimbra e acaba no Porto. Cada paragem é um <code>Stop</code>: a cidade, quantas encomendas lá entrega e a paragem
+seguinte. A última tem <code>next</code> = <code>null</code>.</p>
+<pre><code class="language-java">public record Stop(String city, int parcels, Stop next) { }
+
+// built from the end: Coimbra needs Porto to already exist
+Stop route = new Stop("Lisboa", 1,
+                 new Stop("Coimbra", 3,
+                     new Stop("Porto", 2, null)));</code></pre>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  L["Lisboa · 1"] -->|next| C["Coimbra · 3"]
+  C -->|next| P["Porto · 2"]
+  P -->|next| N["null"]
+  classDef base fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class P base
+</pre>
+<figcaption>Três objects no heap, cada um com uma reference para o seguinte. Lisboa não "vê" o Porto: só sabe chegar a Coimbra. A verde está a última paragem, que
+vai ser quase sempre o base case.</figcaption>
+</figure>
+
+<h2>Porque é que a linha reta é mais fácil</h2>
+<table>
+  <thead><tr><th></th><th>Árvore (Lições 22–23)</th><th>Rota (esta lição)</th></tr></thead>
+  <tbody>
+    <tr><td>A quem pergunto</td><td>a cada filha, num <code>for</code></td><td>só à <code>next</code></td></tr>
+    <tr><td>Quantas respostas recebo</td><td>várias, e tenho de as combinar</td><td><strong>uma</strong></td></tr>
+    <tr><td>Base case</td><td>muitas vezes implícito: na folha, o <code>for</code> dá 0 voltas</td><td><strong>explícito</strong>: <code>if (next == null)</code></td></tr>
+  </tbody>
+</table>
+<p>A última linha da tabela importa. Numa rota, se te esqueceres do <code>if (next == null)</code>, a última paragem chama um method no <code>null</code> e dá
+<code>NullPointerException</code>. Não dá <code>StackOverflowError</code>: a rota acaba, só que acaba mal.</p>
+
+<h2 id="tres-perguntas">As 3 perguntas, na rota</h2>
+<p>São as 3 clássicas das Lições 22 e 23 (o <strong>three-question method</strong>:
+<a href="https://www.cs.uah.edu/~rcoleman/Common/Basics/Recursion.html">UAH</a>,
+<a href="https://storm.cis.fordham.edu/~yli/documents/CISC2200Fall21/Recursive_7.pdf">Fordham, slide 16</a>). Numa rota, as respostas são quase sempre estas:</p>
+<table>
+  <thead><tr><th>Pergunta</th><th>Na rota</th></tr></thead>
+  <tbody>
+    <tr><td><strong>1 · Base case</strong>: que caso sei responder sem me chamar outra vez?</td><td>a <strong>última paragem</strong> (<code>next == null</code>); se procuras, também "sou eu"</td></tr>
+    <tr><td><strong>2 · Smaller caller</strong>: a quem me chamo, e porque fica mais perto do base case?</td><td>à <code>next</code>: a rota a partir dela tem menos uma paragem</td></tr>
+    <tr><td><strong>3 · General case</strong>: se a chamada me der a resposta certa, como chego à minha?</td><td>junto <strong>a minha parte</strong> com <strong>a resposta dela</strong>; a família diz como</td></tr>
+  </tbody>
+</table>
+<p>Miller e Ranum escrevem a soma de uma lista assim: <em>listSum = first + listSum(rest)</em>, ou seja, o primeiro mais a soma do resto
+(<a href="https://www.openbookproject.net/books/pythonds/Recursion/pythondsCalculatingtheSumofaListofNumbers.html">4.3, "Calculating the Sum of a List of Numbers"</a>).
+Na rota, o "primeiro" sou eu e o "resto" é a <code>next</code>. As três famílias só mudam a forma de juntar:</p>
+<table>
+  <thead><tr><th>Família</th><th>Para antes do fim?</th><th>O resultado</th><th>Como junto a minha parte com a resposta da <code>next</code></th></tr></thead>
+  <tbody>
+    <tr><td><strong>Agregar</strong></td><td>não: precisa de todas</td><td>um valor que resume a rota (total, contagem, máximo)</td><td>somo, conto ou fico com o maior</td></tr>
+    <tr><td><strong>Procurar</strong></td><td><strong>sim</strong>, quando encontra</td><td>a primeira que serve, ou "não há"</td><td>se sou eu, devolvo e nem pergunto; senão, a resposta dela é a minha</td></tr>
+    <tr><td><strong>Transformar</strong></td><td>não: precisa de todas</td><td>uma coisa por paragem (texto, uma rota nova)</td><td>ponho a minha parte à frente (ou atrás) da dela</td></tr>
+  </tbody>
+</table>
+
+<h2>Agregar: quantas encomendas leva a carrinha?</h2>
+<pre><code class="language-java">public int totalParcels() {
+    if (next == null) {                    // 1. last stop
+        return parcels;
+    }
+    return parcels + next.totalParcels();  // 2. ask next
+}                                          // 3. mine + its answer</code></pre>
+<p>As 3 perguntas: <strong>1</strong> a última paragem responde com as encomendas dela; <strong>2</strong> pergunto à <code>next</code> "quantas há de ti até ao
+fim?"; <strong>3</strong> se ela me disser bem, a minha resposta é as minhas + as dela. Escrito como o Miller e Ranum: <code>1 + (3 + (2))</code> = 6. Os parênteses
+são as chamadas: o de dentro (o Porto) é o primeiro a ter resposta.</p>
+
+<h3>Ao vivo</h3>
+<p>Antes de cada clique, prevê o passo seguinte. Repara nos frames de baixo: ficam parados na linha 9, com a soma por fazer.</p>
+<div class="stack-sim">
+<pre><code class="language-java">void main() {
+    System.out.println(lisboa.totalParcels());
+}
+
+int totalParcels() {
+    if (next == null) {
+        return parcels;
+    }
+    return parcels + next.totalParcels();
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "Lisboa (1) → Coimbra (3) → Porto (2). Prevê: quantos frames de <code>totalParcels</code> vão existir ao mesmo tempo, no máximo?",
+    "stack": [ { "name": "main" } ] },
+  { "line": 6, "say": "Frame novo, com <code>this</code> = Lisboa. A <code>next</code> é Coimbra, não é <code>null</code>: ainda não é o base case.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"], ["next", "→ Coimbra"]] } ] },
+  { "line": 9, "say": "Lisboa pergunta a Coimbra. Fica <strong>à espera</strong> nesta linha, com o <code>1 + ?</code> por fazer. Prevê o frame novo.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"], ["next", "→ Coimbra"]] } ] },
+  { "line": 6, "say": "Frame de Coimbra. A <code>next</code> é o Porto: ainda não é o base case.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"]], "at": 9 }, { "name": "totalParcels", "vars": [["this", "Coimbra"], ["parcels", "3"], ["next", "→ Porto"]] } ] },
+  { "line": 9, "say": "Coimbra pergunta ao Porto e fica à espera, com o <code>3 + ?</code> por fazer.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"]], "at": 9 }, { "name": "totalParcels", "vars": [["this", "Coimbra"], ["parcels", "3"], ["next", "→ Porto"]] } ] },
+  { "line": 6, "say": "Frame do Porto. <code>next == null</code>? <strong>Sim</strong>: é o base case. Este frame responde sem perguntar a ninguém.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"]], "at": 9 }, { "name": "totalParcels", "vars": [["this", "Coimbra"], ["parcels", "3"]], "at": 9 }, { "name": "totalParcels", "vars": [["this", "Porto"], ["parcels", "2"], ["next", "null"]] } ] },
+  { "line": 7, "say": "O Porto devolve 2, e o frame dele vai sair da stack. Para onde vai este 2?",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"]], "at": 9 }, { "name": "totalParcels", "vars": [["this", "Coimbra"], ["parcels", "3"]], "at": 9 }, { "name": "totalParcels", "vars": [["this", "Porto"], ["parcels", "2"], ["next", "null"]] } ],
+    "ret": "2" },
+  { "line": 9, "say": "Coimbra recebe o 2 e acaba a conta que tinha parada: <code>3 + 2</code> = 5. Devolve 5.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"]], "at": 9 }, { "name": "totalParcels", "vars": [["this", "Coimbra"], ["parcels", "3"], ["resposta do Porto", "2"]] } ],
+    "ret": "5" },
+  { "line": 9, "say": "Lisboa recebe o 5: <code>1 + 5</code> = 6. Cada frame só fez <strong>uma</strong> soma, a sua.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "totalParcels", "vars": [["this", "Lisboa"], ["parcels", "1"], ["resposta de Coimbra", "5"]] } ],
+    "ret": "6" },
+  { "line": 2, "say": "O <code>main</code> imprime 6. No máximo houve 3 frames de <code>totalParcels</code>: um por paragem.",
+    "stack": [ { "name": "main" } ], "out": "6" }
+]
+</script>
+</div>
+
+<h2>Procurar: a rota passa em Coimbra?</h2>
+<pre><code class="language-java">public boolean visits(String target) {
+    if (city.equals(target)) {        // 1. base case: it's me
+        return true;
+    }
+    if (next == null) {               // 1. base case: nobody left to ask
+        return false;
+    }
+    return next.visits(target);       // 2 + 3. its answer is my answer
+}</code></pre>
+<p>Uma procura tem <strong>dois</strong> base cases: "encontrei" e "acabou sem encontrar". E o general case não junta nada: se não sou eu, a resposta da
+<code>next</code> é a minha, tal como vem.</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  M["main"] -->|"visits Coimbra?"| L["Lisboa"]
+  L -->|"visits Coimbra?"| C["Coimbra"]
+  C -.->|"true"| L
+  L -.->|"true"| M
+  C ~~~ P["Porto: nunca perguntado"]
+  classDef base fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  classDef idle fill:#1e1f29,stroke:#6272a4,color:#6272a4,stroke-dasharray:4 4
+  class C base
+  class P idle
+</pre>
+<figcaption><code>lisboa.visits("Coimbra")</code>. As setas cheias são chamadas e as tracejadas são <code>return</code>. Coimbra é o base case "sou eu" e responde sem
+perguntar à seguinte: o Porto nunca chega a ter um frame. É isto o "para antes do fim".</figcaption>
+</figure>
+
+<div class="quiz" data-correct="0" data-why="Com a ordem trocada, o frame do Porto vê primeiro next == null e devolve false sem olhar para a cidade dele. A última paragem nunca se encontra a si própria. Os testes com Coimbra passavam e só o Porto falhava, por isso escreve sempre um caso para a última paragem. Não há NullPointerException: o if (next == null) protege a chamada.">
+  <p class="q">Prevê: se trocares a ordem dos dois <code>if</code> (primeiro o <code>next == null</code>, depois o <code>city.equals</code>), o que dá
+  <code>lisboa.visits("Porto")</code>?</p>
+  <div class="opts">
+    <button>false: o Porto não se vê</button>
+    <button>true: a ordem não faz diferença</button>
+    <button>NullPointerException: o Porto chama o null</button>
+    <button>StackOverflowError: nunca chega ao base case</button>
+  </div>
+</div>
+
+<h2>Transformar: a rota em texto</h2>
+<pre><code class="language-java">public String route() {
+    if (next == null) {                   // 1. last stop: just my city
+        return city;
+    }
+    return city + " &gt; " + next.route();   // 2 + 3. me, then the rest
+}</code></pre>
+<p><code>lisboa.route()</code> → <code>Lisboa &gt; Coimbra &gt; Porto</code>. O Porto devolve <code>"Porto"</code>, Coimbra põe-se à frente
+(<code>"Coimbra &gt; Porto"</code>) e Lisboa também. O texto final é construído de trás para a frente, enquanto os frames saem.</p>
+
+<h2>Um valor que desce: a rota numerada</h2>
+<p>Agora queremos <code>1. Lisboa &gt; 2. Coimbra &gt; 3. Porto</code>. Coimbra não sabe que é a número 2: uma paragem não conhece as que estão antes dela. Quem sabe
+é Lisboa, que é a 1 e por isso pode dizer à seguinte "tu és a 2". Esse número <strong>desce</strong> como parâmetro. O texto continua a <strong>subir</strong> como
+<code>return</code>, como no <code>route()</code>.</p>
+<pre><code class="language-java">public String numberedRoute() {           // what callers see
+    return numberedRoute(1);              // this stop is number 1
+}
+
+// the recursion, with one extra parameter
+private String numberedRoute(int number) {
+    String me = number + ". " + city;
+    if (next == null) {
+        return me;
+    }
+    return me + " &gt; " + next.numberedRoute(number + 1);
+}</code></pre>
+<p>É o padrão público + privado da <a href="0023-reforco-passar-informacao-pela-recursao.html">Lição 23</a>, na versão mais pequena possível: o público só arranca a
+recursão com o valor inicial, e o privado passa <code>number + 1</code> à seguinte. Os dois têm o mesmo nome porque os parâmetros são diferentes (overloading).</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  L["Lisboa · number 1"] -->|"desce: 2"| C["Coimbra · number 2"]
+  C -->|"desce: 3"| P["Porto · number 3"]
+  P -.->|"sobe: 3. Porto"| C
+  C -.->|"sobe: 2. Coimbra > 3. Porto"| L
+  classDef base fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class P base
+</pre>
+<figcaption>Setas cheias: o número desce como argumento. Tracejadas: o texto sobe como <code>return</code>. Cada frame tem o seu <code>number</code> (pass-by-value,
+<a href="0024-pass-by-value-e-object-lifecycle.html">Lição 24</a>): enquanto o Porto tem 3, Lisboa continua com 1.</figcaption>
+</figure>
+
+<h2>No caderno: começar a meio da rota</h2>
+<p>Faz a tabela de trace de <code>coimbra.numberedRoute()</code> (começa em Coimbra, não em Lisboa), com uma linha por chamada ao method privado e as colunas
+<code>this</code>, <code>number</code> e "devolve". Depois escreve o resultado final.</p>
+<details>
+  <summary>Solução</summary>
+  <table>
+    <thead><tr><th>Chamada</th><th><code>this</code></th><th><code>number</code></th><th>Devolve</th></tr></thead>
+    <tbody>
+      <tr><td>1.ª</td><td>Coimbra</td><td>1</td><td><code>1. Coimbra &gt; 2. Porto</code></td></tr>
+      <tr><td>2.ª</td><td>Porto</td><td>2</td><td><code>2. Porto</code> (base case)</td></tr>
+    </tbody>
+  </table>
+  <p>O público arranca sempre com 1, por isso a contagem começa onde chamas. Coimbra é a 1 desta chamada, mesmo sendo a 2.ª paragem da rota inteira. A coluna
+  "devolve" lê-se de baixo para cima: é a ordem em que os frames saem.</p>
+</details>
+
+<h2>Que família?</h2>
+<div class="sort-drop" data-prompt="Para cada pedido da equipa de logística, pergunta: preciso de ouvir todas as paragens e resumir (agregar)? Posso parar quando encontrar (procurar)? Ou devolvo uma coisa por paragem (transformar)?">
+  <div class="sd-bucket" data-key="agg">Agregar</div>
+  <div class="sd-bucket" data-key="search">Procurar</div>
+  <div class="sd-bucket" data-key="transform">Transformar</div>
+  <div class="sd-item" data-key="agg" data-why="Precisas de todas as paragens e o resultado é um número que resume a rota. É o totalParcels.">Quantas encomendas leva a carrinha, no total</div>
+  <div class="sd-item" data-key="agg" data-why="Também precisas de todas: só no fim sabes qual é a maior. Em vez de somar, ficas com o maior entre o teu e a resposta da next. É o maxDepth da Lição 22, em linha reta.">Quantas encomendas tem a paragem mais carregada</div>
+  <div class="sd-item" data-key="agg" data-why="Contar é agregar: cada paragem junta 1 (ou 0) à contagem da next. Não podes parar na primeira, porque queres todas.">Quantas paragens têm mais de 5 encomendas</div>
+  <div class="sd-item" data-key="search" data-why="Assim que uma paragem é Faro, a resposta é sim e as seguintes não são perguntadas. É o visits.">Se a rota passa em Faro</div>
+  <div class="sd-item" data-key="search" data-why="Queres a primeira: quando a encontras, paras. Se ninguém servir, a resposta é 'não há' (null).">A primeira paragem sem encomendas</div>
+  <div class="sd-item" data-key="search" data-why="Paras quando encontras a cidade; o número é a informação que levas contigo até lá. Também se pode ver como uma contagem, mas o que manda é poder parar cedo.">Em que posição está Coimbra</div>
+  <div class="sd-item" data-key="transform" data-why="Uma coisa por paragem (o nome dela), no mesmo número de paragens. É o route.">O texto da rota para o SMS do motorista</div>
+  <div class="sd-item" data-key="transform" data-why="Todas as paragens, outra forma: a mesma lista ao contrário. A diferença para o route é só de que lado do texto da next pões o teu nome.">A rota de volta, da última para a primeira</div>
+  <div class="sd-item" data-key="transform" data-why="Devolve uma rota nova com um Stop por cada Stop antigo: new Stop(city.toUpperCase(), parcels, next == null ? null : next.upper()). Transformar não tem de ser texto.">Uma rota nova, com as cidades em maiúsculas</div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0026-setup">
+  <li><label><input type="checkbox"><span><code>exercicios\reforcos\0026\main</code>: botão direito → <em>Mark Directory as</em> → <em>Sources Root</em>. <code>exercicios\reforcos\0026\test</code>: →
+  <em>Test Sources Root</em>. As classes estão no package <code>delivery</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes do <code>StopTest</code>: 13 vermelhos, todos com <code>UnsupportedOperationException: TODO</code>. O <code>Main</code>
+  imprime as 3 linhas dos exemplos resolvidos e rebenta em <code>TODO: Exercise A</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Não mexas na <code>exercicios\reforcos\0023</code>: voltas lá no fim, ao Exercício C.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>
+Os exemplos resolvidos estão no topo do <code>Stop.java</code>; os teus 4 methods estão por baixo. Para cada um: responde à pergunta de previsão, escreve o
+method a olhar para o "irmão" resolvido e corre os testes dele. <strong>Regras para os quatro:</strong> o method é recursivo, sem <code>for</code> nem
+<code>while</code>; podes acrescentar methods <code>private</code>; não mudes os componentes do record nem os exemplos resolvidos. Nunca testo uma
+<code>city</code> <code>null</code> nem um argumento <code>null</code>.
+</p>
+<p>Nos exemplos, a rota é a do <code>Main</code> e do <code>StopTest</code>: Lisboa (1 encomenda) → Coimbra (3) → Porto (2).</p>
+
+<h3>A · Agregar: <code>countStops()</code> (irmão do <code>totalParcels</code>)</h3>
+<div class="quiz" data-correct="0" data-why="Na última paragem não há a quem perguntar, e ela própria é uma paragem: conta-se a si própria e devolve 1. Se devolvesses 0, a rota de Lisboa dava 2. As encomendas não interessam aqui: uma paragem com 0 encomendas também conta.">
+  <p class="q">A. Qual é a resposta do base case (a última paragem)?</p>
+  <div class="opts">
+    <button>1: a última paragem conta-se</button>
+    <button>0: já não há paragens</button>
+    <button>As encomendas dela, as parcels</button>
+    <button>null: não tem paragem seguinte</button>
+  </div>
+</div>
+<ul>
+  <li>Devolve quantas paragens há desde esta até ao fim da rota, contando esta: <code>lisboa.countStops()</code> → <code>3</code>, <code>coimbra</code> → <code>2</code>,
+  <code>porto</code> → <code>1</code>.</li>
+  <li>As encomendas não contam: uma paragem com 0 encomendas conta como as outras. <code>Braga (0) → Faro (0)</code> → <code>2</code>.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>StopTest</code>: uma rota de uma só paragem → <code>1</code>; uma rota de 5 paragens → <code>5</code>; uma rota de 1000
+paragens → <code>1000</code>.</p>
+
+<h3>B · Procurar: <code>firstCityWithAtLeast(int minParcels)</code> (irmão do <code>visits</code>)</h3>
+<div class="quiz" data-correct="0" data-why="O Porto tem 2 encomendas, menos do que 4: não serve. E não há next a quem perguntar. É o segundo base case de uma procura, 'acabou sem encontrar', e aqui a forma de dizer 'não há' é null. Chamar next.firstCityWithAtLeast(4) com next == null dava NullPointerException.">
+  <p class="q">B. Em <code>lisboa.firstCityWithAtLeast(4)</code>, o que acontece no frame do Porto?</p>
+  <div class="opts">
+    <button>Devolve null: não serve e acabou</button>
+    <button>Devolve Porto: é a última paragem</button>
+    <button>Chama next e rebenta com NullPointerException</button>
+    <button>Devolve Lisboa: a rota recomeça lá</button>
+  </div>
+</div>
+<ul>
+  <li>Devolve a cidade da <strong>primeira</strong> paragem, a partir desta e pela ordem da rota, com pelo menos <code>minParcels</code> encomendas (<code>&gt;=</code>):
+  <code>lisboa.firstCityWithAtLeast(2)</code> → <code>"Coimbra"</code>; <code>(1)</code> → <code>"Lisboa"</code>; <code>(3)</code> → <code>"Coimbra"</code>.</li>
+  <li>Se nenhuma paragem tiver encomendas suficientes, devolve <code>null</code>: <code>lisboa.firstCityWithAtLeast(4)</code> → <code>null</code>.</li>
+  <li>Procura só nesta paragem e nas seguintes, nunca nas anteriores.</li>
+  <li><code>minParcels</code> <code>0</code> ou negativo é aceite (não é erro): qualquer paragem serve, por isso devolve a cidade desta.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>StopTest</code>: <code>lisboa</code> com <code>0</code> e com <code>-5</code> → <code>"Lisboa"</code>; <code>porto</code> com
+<code>3</code> → <code>null</code> e com <code>2</code> → <code>"Porto"</code>; <code>coimbra</code> com <code>2</code> → <code>"Coimbra"</code>; <code>Braga (0) → Faro
+(0)</code> com <code>1</code> → <code>null</code>; <code>Lisboa (1) → Porto (5) → Lisboa (9)</code> com <code>6</code> → <code>"Lisboa"</code> (a terceira paragem);
+uma rota de 1000 paragens em que nenhuma serve → <code>null</code>.</p>
+
+<h3>C · Transformar: <code>returnRoute()</code> (irmão do <code>route</code>)</h3>
+<div class="quiz" data-correct="0" data-why="Na volta, o Porto é o primeiro. Coimbra recebe 'Porto', que é a volta desde o fim até à paragem a seguir a ela, e junta-se depois: 'Porto > Coimbra'. Depois Lisboa recebe 'Porto > Coimbra' e junta-se no fim. A única diferença para o route é o lado em que pões o teu nome.">
+  <p class="q">C. Na rota de volta, Coimbra recebe do Porto o texto <code>"Porto"</code>. O que devolve Coimbra?</p>
+  <div class="opts">
+    <button>Porto &gt; Coimbra, com o dela primeiro</button>
+    <button>Coimbra &gt; Porto, com o meu primeiro</button>
+    <button>Porto, porque já é a volta</button>
+    <button>Coimbra, porque responde só por si</button>
+  </div>
+</div>
+<ul>
+  <li>Devolve as cidades desde a <strong>última</strong> paragem até <strong>esta</strong>, separadas por <code>" &gt; "</code> (espaço, maior, espaço):
+  <code>lisboa.returnRoute()</code> → <code>"Porto &gt; Coimbra &gt; Lisboa"</code>; <code>porto.returnRoute()</code> → <code>"Porto"</code> (sem separador).</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>StopTest</code>: <code>coimbra</code> → <code>"Porto &gt; Coimbra"</code>; <code>Braga → Faro</code> →
+<code>"Faro &gt; Braga"</code>; uma rota <code>C1 → C2 → C3 → C4</code> → <code>"C4 &gt; C3 &gt; C2 &gt; C1"</code>; <code>Lisboa → Porto → Lisboa</code> →
+<code>"Lisboa &gt; Porto &gt; Lisboa"</code>.</p>
+
+<h3>D · Procurar, com um valor que desce: <code>positionOf(String target)</code> (irmão do <code>numberedRoute</code>)</h3>
+<div class="quiz" data-correct="0" data-why="Uma paragem não conhece as que estão antes dela, por isso Coimbra sozinha não sabe que é a 2. Quem sabe é quem chamou: Lisboa é a 1 e diz à next 'tu és a 2'. É o number + 1 do numberedRoute. (Também há uma forma em que o número sobe: 1 + a posição que a next devolve, com cuidado com o 'não está'. As duas passam nos testes.)">
+  <p class="q">D. Em <code>lisboa.positionOf("Coimbra")</code>, quem sabe que Coimbra é a paragem número 2?</p>
+  <div class="opts">
+    <button>Lisboa: é a 1 e passa 2</button>
+    <button>Coimbra: conta as paragens antes dela</button>
+    <button>O Porto: responde de trás para a frente</button>
+    <button>A JVM: guarda a posição de cada frame</button>
+  </div>
+</div>
+<ul>
+  <li>Devolve a posição da primeira paragem cuja cidade é <code>target</code>, contando <strong>esta</strong> paragem como <code>1</code>:
+  <code>lisboa.positionOf("Lisboa")</code> → <code>1</code>, <code>("Coimbra")</code> → <code>2</code>, <code>("Porto")</code> → <code>3</code>. A contagem começa onde
+  chamas: <code>coimbra.positionOf("Porto")</code> → <code>2</code>.</li>
+  <li>A cidade tem de ser igual, com as mesmas maiúsculas.</li>
+  <li>Se a cidade não estiver nesta paragem nem nas seguintes, devolve <code>0</code>: <code>lisboa.positionOf("Faro")</code> → <code>0</code>;
+  <code>coimbra.positionOf("Lisboa")</code> → <code>0</code> (Lisboa está antes).</li>
+  <li>Se a cidade aparecer duas vezes, conta a primeira a partir desta paragem.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>StopTest</code>: <code>lisboa.positionOf("porto")</code> → <code>0</code>; <code>("")</code> → <code>0</code>;
+<code>porto.positionOf("Porto")</code> → <code>1</code>; <code>porto.positionOf("Coimbra")</code> → <code>0</code>; <code>Braga → Faro</code> com <code>"Faro"</code> →
+<code>2</code>; <code>Lisboa → Porto → Lisboa</code> com <code>"Lisboa"</code> → <code>1</code>, e a partir do Porto → <code>2</code>; uma rota de 1000 paragens
+<code>C1 … C1000</code> com <code>"C1000"</code> → <code>1000</code> e com <code>"C1001"</code> → <code>0</code>.</p>
+
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Route: Lisboa &gt; Coimbra &gt; Porto
+Parcels: 6
+Numbered: 1. Lisboa &gt; 2. Coimbra &gt; 3. Porto
+Stops: 3
+First with at least 2: Coimbra
+Way back: Porto &gt; Coimbra &gt; Lisboa
+Coimbra is stop 2</code></pre>
+
+<h3>Guardar no Git</h3>
+<ul class="checklist" data-key="0026-git">
+  <li><label><input type="checkbox"><span><code>git add exercicios/reforcos/0026</code>, <code>git diff --staged --stat</code> (só ficheiros da 0026) e <code>git commit</code> com uma mensagem tua,
+  em inglês e no imperativo.</span></label></li>
+</ul>
+
+<h2>E agora, o Exercício C da Lição 23</h2>
+<p>O <code>Breadcrumbs.levelOf(rows, id)</code> parece outra coisa, mas é uma linha reta: cada linha da tabela só conhece o pai (<code>parentId</code>), tal como cada
+paragem só conhece a <code>next</code>. Sobes de pai em pai até à raiz, que é o base case (<code>parentId == 0</code>). O nível é o <code>positionOf</code> contado
+ao contrário. A única coisa a mais é o ciclo: um segundo valor que desce (os passos dados) e um limite. Quando acabares esta lição, faz-lhe as 3 perguntas com a tabela
+da rota à frente.</p>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Sem o if, o Porto também faz next.countStops(), e o next dele é null: chamar um method em null dá NullPointerException. A rota acaba, só que acaba mal. Compila, porque o return 1 + next.countStops() é um return válido. O StackOverflowError é quando a recursão não acaba (ciclo ou sem base case numa estrutura infinita).">
+  <p class="q">1. Escreves o <code>countStops()</code> só com <code>return 1 + next.countStops();</code>, sem <code>if</code>. O que dá <code>lisboa.countStops()</code>?</p>
+  <div class="opts">
+    <button>NullPointerException: o Porto chama um null</button>
+    <button>StackOverflowError: a recursão nunca mais para</button>
+    <button>Devolve 2: o Porto não conta</button>
+    <button>Não compila: falta o return final</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Cada frame tem o seu parâmetro number. O number + 1 é calculado no frame de Lisboa e vai para uma variável nova no frame de Coimbra. O de Lisboa nunca muda: continua 1 enquanto espera. É o pass-by-value da Lição 24.">
+  <p class="q">2. Em <code>lisboa.numberedRoute()</code>, o frame do Porto tem <code>number</code> = 3. Quanto vale o <code>number</code> do frame de Lisboa, que está à
+  espera?</p>
+  <div class="opts">
+    <button>1, porque cada frame tem cópia</button>
+    <button>3, porque todos partilham o number</button>
+    <button>2, porque só muda um nível</button>
+    <button>0, porque o frame está parado</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="É a única diferença entre as Lições 22–23 e esta. Numa árvore perguntas a cada filha (o for) e recebes várias respostas, que tens de combinar (somar, ficar com a maior, a primeira que não é 'não está'). As 3 perguntas, os base cases e o padrão público + privado são iguais.">
+  <p class="q">3. Passas da rota para a árvore de categorias. O que muda?</p>
+  <div class="opts">
+    <button>Pergunto a cada filha e combino várias respostas</button>
+    <button>Deixa de ser preciso escrever um base case</button>
+    <button>Passa a ser obrigatório ter um helper privado</button>
+    <button>A resposta passa a subir como parâmetro, não return</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases): a carrinha leva no máximo 20 encomendas, e o <code>totalParcels()</code> da rota de amanhã dá 26. O sistema deve
+recusar gravar a rota ou deixar gravar e avisar? O que mostras a quem planeia as rotas?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><a href="https://www.openbookproject.net/books/pythonds/Recursion/pythondsCalculatingtheSumofaListofNumbers.html">Miller e Ranum, 4.3 "Calculating the Sum of a List
+  of Numbers"</a>: uma página só, com a soma de uma lista escrita como <em>first + sum of rest</em> e os parênteses a fechar de dentro para fora. O código é Python,
+  mas a ideia é a do <code>totalParcels</code> linha a linha. Depois, se quiseres, a secção seguinte (4.4, as three laws). Resumo para consulta:
+  <a href="../reference/java-basico.html#recursao-linha-reta">Referência: Java básico → recursão em linha reta</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Se ficares preso num exercício, diz-me qual e em qual das 3 perguntas: vou perguntando
+  uma coisa de cada vez. Quando acabares, diz-me o resultado do aquecimento, das 4 perguntas de previsão (A–D), da classificação (quantos cartões falhaste na
+  <strong>1.ª</strong> verificação) e do quiz final, e a resposta à pergunta de Produto. Eu corro os testes e os casos escondidos na <code>exercicios\reforcos\0026\</code>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0023-reforco-passar-informacao-pela-recursao.html">← Lição 23: passar informação pela recursão</a>
+    <a href="../reference/java-basico.html#recursao-linha-reta">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

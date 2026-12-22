@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 29 · Array vs ArrayList: um array que cresce, por dentro (e o Big-O de get e contains)</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 29 · ~25 min · Fase 4: Coleções e algoritmos · 1/6</p>
+  <h1>Array vs <code>ArrayList</code>: um array que cresce, por dentro</h1>
+  <p class="subtitle">No fim, sabes o que o <code>ArrayList</code> faz com um array quando ele enche, e dizes de cabeça quanto custa um <code>get</code>, um
+  <code>add</code> e um <code>contains</code> à medida que a lista cresce. Escreves o teu próprio "ArrayList" de SKUs e tornas um relatório de vendas que demora
+  segundos num que demora milissegundos.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde é que isto te morde</span>
+  <ul>
+    <li><strong>Um ciclo dentro de um ciclo</strong>: tirar os emails repetidos de 100 000 clientes com <code>List.contains</code> num ciclo demorou
+    <strong>10,5 s</strong> neste PC (medido no JDK 25). Nos testes, com 10 emails, parecia instantâneo.</li>
+    <li><strong>O <code>remove(0)</code> em ciclo</strong>: tratar uma lista grande "a partir da frente" move todos os outros elementos de cada vez.</li>
+    <li><strong>O <code>ArrayIndexOutOfBoundsException</code></strong>: um array tem o tamanho que lhe deste no <code>new</code>, para sempre.</li>
+    <li><strong>Em entrevista</strong>: "<code>ArrayList</code> vs <code>LinkedList</code>?" e "qual é a complexidade do <code>get</code> e do
+    <code>contains</code>?" são perguntas clássicas de júnior.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O tipo de uma conta vem dos números que entram nela, e decide-se da esquerda para a direita. Na b, o 25_000_000L é um long, por isso a primeira multiplicação já é feita em long. Na a e na c, a conta toda é feita em int, dá overflow (-1794967296) e só depois é guardada num long ou convertida. Na d, o 1L entra tarde demais: 25_000_000 * 100 já foi calculado em int. Verificado no JDK 25.">
+  <p class="q">1. Uma encomenda de 25 000 000 € em cêntimos. Qual destas linhas guarda <code>2500000000</code>?</p>
+<pre><code class="language-java">long a = 25_000_000 * 100;
+long b = 25_000_000L * 100;
+long c = (long) (25_000_000 * 100);
+long d = 25_000_000 * 100 * 1L;</code></pre>
+  <div class="opts">
+    <button>Só a b: o long entra antes da conta</button>
+    <button>A b e a d: há um long na conta</button>
+    <button>Todas: o resultado vai sempre para um long</button>
+    <button>A b e a c: as duas usam o long</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O clear recebe uma cópia da reference (Lição 24). Ao fazer skus = new ArrayList<>(), aponta essa cópia para uma lista nova e vazia; a lista do main não é tocada e continua com 2 SKUs. Se o method fizesse skus.clear(), aí sim: mexia no object para onde as duas references apontam. Verificado no JDK 25.">
+  <p class="q">2. A lista tem <code>MUG</code> e <code>CAP</code>. Depois de <code>clear(cart)</code>, quanto vale <code>cart.size()</code> no <code>main</code>?</p>
+<pre><code class="language-java">static void clear(List&lt;String&gt; skus) {
+    skus = new ArrayList&lt;&gt;();
+}</code></pre>
+  <div class="opts">
+    <button>2: só a cópia da reference mudou</button>
+    <button>0: a lista do main foi trocada</button>
+    <button>0: o new apaga a lista antiga</button>
+    <button>Não compila: o parâmetro não pode mudar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="É overloading, e quem escolhe é o javac, em compile time (Lição 15). O javac só sabe o tipo declarado: items é uma List<Object>, por isso items.get(0) é um Object para ele. Escolhe log(Object), mesmo que em runtime lá esteja uma String. Verificado no JDK 25.">
+  <p class="q">3. O que imprime?</p>
+<pre><code class="language-java">static void log(Object o) { System.out.println("Object"); }
+static void log(String s) { System.out.println("String"); }
+
+List&lt;Object&gt; items = List.of("MUG");
+log(items.get(0));</code></pre>
+  <div class="opts">
+    <button>Object: o javac só vê o tipo declarado</button>
+    <button>String: a JVM vê a String em runtime</button>
+    <button>Não compila: os dois methods servem aqui</button>
+    <button>String: o javac escolhe sempre o mais específico</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O final só impede que a variável skus volte a ser atribuída (skus = outra lista não compila). Não torna o object immutable: o add mexe na lista para onde skus aponta, e isso é permitido (revisão 1, Lição 11). Para uma lista que não muda, é preciso outra coisa, que vês na fase 4. Verificado no JDK 25.">
+  <p class="q">4. O que acontece?</p>
+<pre><code class="language-java">final List&lt;String&gt; skus = new ArrayList&lt;&gt;();
+skus.add("MUG");
+System.out.println(skus.size());</code></pre>
+  <div class="opts">
+    <button>Imprime 1: o final só impede reatribuir</button>
+    <button>Não compila: uma lista final não muda</button>
+    <button>Lança exception no add: a lista é final</button>
+    <button>Imprime 0: o add numa lista final perde-se</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. O array: rápido e com tamanho fixo</h2>
+<p>
+Já usaste arrays na Lição 6. Duas coisas que agora interessam (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-10.html">JLS, capítulo 10</a>):
+</p>
+<ul>
+  <li><strong>O tamanho fica decidido no <code>new</code>.</strong> "<em>Once an array object is created, its length never changes.</em>" Não há
+  <code>add</code>.</li>
+  <li><strong>Chegar à posição <code>i</code> custa sempre o mesmo.</strong> As células estão seguidas na memória, todas do mesmo tamanho. Por isso, a JVM calcula o
+  endereço com uma conta, sem percorrer nada.</li>
+</ul>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  G["lines[i]"] --> C["início + i × tamanho de uma célula"]
+  C --> R["célula i"]
+</pre>
+<figcaption>Para <code>i = 2</code> ou <code>i = 900 000</code>, é a mesma conta. O tamanho do array não muda o custo de lá chegar.</figcaption>
+</figure>
+<pre><code class="language-java">String[] skus = new String[3];
+skus[0] = "MUG";
+skus[1] = "TSHIRT";
+skus[2] = "CAP";
+skus[3] = "SOCKS";   // 4th SKU: there is no room</code></pre>
+<pre class="err"><code>Exception in thread "main" java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3</code></pre>
+<p>Uma encomenda não sabe quantas linhas vai ter. Precisas de algo com a velocidade do array e que cresça. É isso o <code>ArrayList</code>.</p>
+
+<h2>2. Big-O: como cresce o trabalho quando os dados crescem</h2>
+<p>
+Para comparar operações, não se mede em segundos, que mudam de PC para PC. Pergunta-se: <strong>se a lista tiver 10 vezes mais elementos, o trabalho cresce
+quanto?</strong> É a <strong>order of growth</strong> (ordem de crescimento), escrita em notação <strong>Big-O</strong>, com <em>n</em> = número de elementos
+(<a href="https://algs4.cs.princeton.edu/14analysis/">Princeton, <em>Algorithms</em>, secção 1.4</a>).
+</p>
+<table>
+  <thead><tr><th>Big-O</th><th>Nome</th><th>Passos com n = 1 000</th><th>Com n = 1 000 000</th><th>Na loja</th></tr></thead>
+  <tbody>
+    <tr><td><strong>O(1)</strong></td><td>constant (constante)</td><td>1</td><td>1</td><td><code>lines[2]</code>, <code>size()</code></td></tr>
+    <tr><td><strong>O(n)</strong></td><td>linear</td><td>1 000</td><td>1 000 000</td><td>somar o total das linhas; procurar um SKU um a um</td></tr>
+    <tr><td><strong>O(n²)</strong></td><td>quadratic (quadrática)</td><td>1 000 000</td><td>1 000 000 000 000</td><td>para cada email, procurar nos outros todos</td></tr>
+  </tbody>
+</table>
+<p>Por isso, os testes com 10 clientes não te dizem nada: com n pequeno, O(n²) e O(n) são ambos instantâneos. A diferença só aparece com dados de produção.</p>
+
+<h2>3. O <code>ArrayList</code> por dentro: um array e um contador</h2>
+<p>Lá dentro, um <code>ArrayList</code> tem dois fields que interessam: um array (<code>elementData</code>) e o <code>size</code>, quantos elementos estão lá de
+facto. O tamanho do array chama-se <strong>capacity</strong> (capacidade), e é sempre ≥ <code>size</code>. As células a mais esperam pelos próximos
+<code>add</code>.</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  S["skus"] --> L["ArrayList · size = 3"]
+  L --> A["Object[4] · MUG | TSHIRT | CAP | null"]
+</pre>
+<figcaption><code>size()</code> devolve 3; a capacity é 4. O <code>get(3)</code> lança exception, apesar de a célula 3 existir: para a lista, só existem as
+posições 0 a <code>size - 1</code>.</figcaption>
+</figure>
+<p>
+Quando o array enche, o <code>add</code> cria um array maior, copia tudo para lá e passa a usar o novo. No código do JDK 25 (<code>ArrayList.grow</code>, no
+<code>src.zip</code>), o novo tamanho é <code>oldCapacity + (oldCapacity &gt;&gt; 1)</code>: <strong>1,5 vezes</strong>. Um <code>new ArrayList&lt;&gt;()</code>
+começa sem array e cria um de 10 no primeiro <code>add</code>. Depois: 10 → 15 → 22 → 33 → 49… O Javadoc avisa que estes números são detalhe da
+implementação; o que é garantido é o custo.
+</p>
+
+<h3>Ao vivo</h3>
+<p>Aqui a lista começa com capacity 2 (o constructor <code>ArrayList(int)</code> deixa escolher). Para ser mais fácil de ler, as células mostram as Strings; na
+verdade guardam references para elas. Antes de cada clique, prevê o passo seguinte.</p>
+<div class="stack-sim" data-heap-title="Heap">
+<pre><code class="language-java">void main() {
+    List&lt;String&gt; skus = new ArrayList&lt;&gt;(2);
+    skus.add("MUG");
+    skus.add("TSHIRT");
+    skus.add("CAP");
+    System.out.println(skus.get(1));
+    skus.remove(0);
+    System.out.println(skus);
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "Um <code>ArrayList</code> (#1) com um array de 2 células (#2), as duas vazias. <code>size</code> = 0.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #2"], ["size", "0"]] },
+              { "id": "#2", "type": "Object[2]", "cells": ["null", "null"] } ] },
+  { "line": 3, "say": "Há espaço: o <code>MUG</code> vai para a célula <code>size</code> (0), e o <code>size</code> passa a 1. Nada foi copiado.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #2"], ["size", "1"]], "mark": [1] },
+              { "id": "#2", "type": "Object[2]", "cells": ["MUG", "null"], "mark": [0] } ] },
+  { "line": 4, "say": "O <code>TSHIRT</code> vai para a célula 1. O array ficou cheio: <code>size</code> = capacity = 2. Prevê: o que faz o próximo <code>add</code>?",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #2"], ["size", "2"]], "mark": [1] },
+              { "id": "#2", "type": "Object[2]", "cells": ["MUG", "TSHIRT"], "mark": [1] } ] },
+  { "line": 5, "say": "Não há espaço. O <code>add</code> chama o <code>grow</code>: cria um array novo (#3) com 2 + (2 &gt;&gt; 1) = 3 células e <strong>copia</strong> os 2 elementos para lá. Esta cópia é a parte cara.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #2"], ["size", "2"]] },
+              { "id": "#2", "type": "Object[2]", "cells": ["MUG", "TSHIRT"] },
+              { "id": "#3", "type": "Object[3]", "cells": ["MUG", "TSHIRT", "null"], "mark": [0, 1] } ] },
+  { "line": 5, "say": "O <code>elementData</code> passa a apontar para o #3, e o <code>CAP</code> entra na célula 2. O array #2 ficou sem nenhuma reference: é lixo, e o GC recupera-o (Lição 25).",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #3"], ["size", "3"]], "mark": [0, 1] },
+              { "id": "#2", "type": "Object[2]", "cells": ["MUG", "TSHIRT"], "note": "sem references: lixo" },
+              { "id": "#3", "type": "Object[3]", "cells": ["MUG", "TSHIRT", "CAP"], "mark": [2] } ] },
+  { "line": 6, "say": "O <code>get(1)</code> verifica que 1 &lt; <code>size</code> e lê a célula 1 do array, diretamente. O mesmo custo com 3 ou 3 milhões de elementos: O(1).",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #3"], ["size", "3"]] },
+              { "id": "#3", "type": "Object[3]", "cells": ["MUG", "TSHIRT", "CAP"], "mark": [1] } ],
+    "out": "TSHIRT" },
+  { "line": 7, "say": "O <code>remove(0)</code> tira o <code>MUG</code> e <strong>empurra</strong> todos os que estão à direita uma célula para a esquerda (<code>System.arraycopy</code>). Com n elementos, move n - 1: O(n). A última célula fica a <code>null</code>, para não segurar uma reference que já ninguém usa (o leak da Lição 25). A capacity não diminui.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #3"], ["size", "2"]], "mark": [1] },
+              { "id": "#3", "type": "Object[3]", "cells": ["TSHIRT", "CAP", "null"], "mark": [0, 1, 2] } ] },
+  { "line": 8, "say": "O <code>toString</code> mostra só as posições 0 a <code>size - 1</code>.",
+    "stack": [ { "name": "main", "vars": [["skus", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["elementData", "→ #3"], ["size", "2"]] },
+              { "id": "#3", "type": "Object[3]", "cells": ["TSHIRT", "CAP", "null"] } ],
+    "out": "[TSHIRT, CAP]" }
+]
+</script>
+</div>
+
+<h3>Porque é que o <code>add</code> é "O(1) amortized"</h3>
+<p>
+Um <code>add</code> que faz crescer o array copia tudo: esse <code>add</code> é O(n). Mas isso acontece raramente, porque cada crescimento dá 50 % de espaço novo.
+Somando todas as cópias de uma lista que chegou a <em>n</em> elementos, o total é proporcional a <em>n</em>. Em média, cada <code>add</code> custa uma
+constante: é <strong>amortized constant time</strong> (tempo constante amortizado). O Javadoc diz exatamente isso: "<em>adding n elements requires O(n)
+time</em>" (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ArrayList.html">Javadoc do <code>ArrayList</code></a>). Se sabes
+de antemão que vais pôr 50 000 linhas, o <code>new ArrayList&lt;&gt;(50_000)</code> evita os crescimentos, mas raramente faz falta.
+</p>
+
+<h2>4. O preço de cada operação</h2>
+<p>O Javadoc do <code>ArrayList</code> resume: <code>size</code>, <code>get</code>, <code>set</code> e companhia "<em>run in constant time</em>", o
+<code>add</code> no fim em tempo constante amortizado, e "<em>all of the other operations run in linear time</em>".</p>
+<table>
+  <thead><tr><th>Operação</th><th>Big-O</th><th>Porquê</th></tr></thead>
+  <tbody>
+    <tr><td><code>get(i)</code>, <code>set(i, x)</code>, <code>size()</code></td><td>O(1)</td><td>uma conta de endereço no array</td></tr>
+    <tr><td><code>add(x)</code> no fim</td><td>O(1) amortized</td><td>quase sempre há espaço; às vezes copia tudo</td></tr>
+    <tr><td><code>remove</code> do último</td><td>O(1)</td><td>não há ninguém à direita para mover</td></tr>
+    <tr><td><code>add(0, x)</code>, <code>remove(0)</code>, <code>remove(i)</code></td><td>O(n)</td><td>empurra os elementos à direita</td></tr>
+    <tr><td><code>contains(x)</code>, <code>indexOf(x)</code>, <code>remove(Object)</code></td><td>O(n)</td><td>chama o <code>equals</code> um a um, da posição 0 até
+    encontrar (Lição 28)</td></tr>
+  </tbody>
+</table>
+<p>O perigo é pôr uma operação O(n) dentro de um ciclo de n voltas: dá O(n²). Foi o que aconteceu na deduplicação de emails: para cada email, um
+<code>contains</code> na lista dos já vistos. Medido neste PC (JDK 25):</p>
+<table>
+  <thead><tr><th>Emails diferentes</th><th>Tempo com <code>List.contains</code> no ciclo</th></tr></thead>
+  <tbody>
+    <tr><td>10 000</td><td>105 ms</td></tr>
+    <tr><td>50 000</td><td>2 449 ms</td></tr>
+    <tr><td>100 000</td><td>10 473 ms</td></tr>
+  </tbody>
+</table>
+<p>Com o dobro dos emails (50 000 → 100 000), demorou cerca de 4 vezes mais: é a marca do O(n²). Há coleções que respondem a "está lá?" sem percorrer
+tudo: o <code>Set</code> e o <code>Map</code>. Aprendes a usá-los daqui a duas lições, e é lá que esta deduplicação fica resolvida.</p>
+
+<h3>E a <code>LinkedList</code>?</h3>
+<p>
+Em entrevista, a pergunta seguinte costuma ser esta. Uma <code>LinkedList</code> não tem array: cada elemento vive num object próprio (um node) com references
+para o anterior e o seguinte. Inserir na frente é O(1), mas o <code>get(i)</code> é O(n), porque tem de andar node a node. O tutorial da Oracle é direto:
+"<em>Most of the time, you'll probably use ArrayList [...]. ArrayList is usually faster.</em>"
+(<a href="https://docs.oracle.com/javase/tutorial/collections/implementations/list.html">List Implementations</a>). Para uma fila (tirar da frente, pôr atrás) existe uma coleção própria, o <code>ArrayDeque</code>. Por agora, fica só o nome: aprendes a
+usá-la quando precisarmos de uma fila.
+</p>
+<p>Uma nota sobre a declaração: escreve-se <code>List&lt;String&gt; skus = new ArrayList&lt;&gt;()</code>, com a interface à esquerda (Lição 13). Quem usa a lista
+só depende do contrato da <code>List</code>, e podes trocar a implementação sem mexer no resto. O <code>&lt;String&gt;</code> são os generics, o tema da próxima
+lição.</p>
+
+<h2>No caderno: conta tu</h2>
+<pre><code class="language-java">List&lt;String&gt; skus = new ArrayList&lt;&gt;(2);
+skus.add("A");
+skus.add("B");
+skus.add("C");
+skus.add("D");
+skus.add("E");
+skus.remove(0);</code></pre>
+<p>Escreve três números: (1) quantas vezes o array cresceu, (2) a capacity no fim, (3) quantos elementos o <code>remove(0)</code> moveu. Usa a regra do JDK:
+nova capacity = antiga + antiga / 2 (divisão inteira).</p>
+<details>
+  <summary>Solução</summary>
+  <p>(1) <strong>3 vezes</strong>: no <code>C</code> (2 → 3), no <code>D</code> (3 → 4) e no <code>E</code> (4 → 6). (2) <strong>6</strong>. (3) <strong>4</strong>:
+  o <code>B</code>, <code>C</code>, <code>D</code> e <code>E</code> andam uma célula para a esquerda. Com capacities pequenas, o crescimento parece frequente; com
+  capacities grandes, cada crescimento dá muito espaço, e as cópias ficam raras.</p>
+</details>
+
+<h2>Que Big-O tem isto?</h2>
+<div class="sort-drop" data-prompt="Com n = número de elementos da lista (ArrayList). Pergunta: se n for 10 vezes maior, o trabalho cresce quanto?">
+  <div class="sd-bucket" data-key="c">O(1): não depende de n</div>
+  <div class="sd-bucket" data-key="n">O(n): cresce como n</div>
+  <div class="sd-bucket" data-key="n2">O(n²): cresce como n × n</div>
+  <div class="sd-item" data-key="c" data-why="O get vai direto à célula com uma conta de endereço. Com 10 ou 10 milhões de linhas, é o mesmo trabalho.">A 500.ª linha de uma encomenda: <code>lines.get(499)</code></div>
+  <div class="sd-item" data-key="n" data-why="O contains chama o equals um a um. Se o SKU não está lá, compara com todos os n.">Ver se o SKU <code>MUG</code> está no catálogo: <code>catalog.contains("MUG")</code></div>
+  <div class="sd-item" data-key="c" data-why="Em média é constante: quase sempre há espaço no array. Os crescimentos são raros e, somados, dão O(n) para n adds (amortized).">Acrescentar uma linha no fim: <code>lines.add(line)</code></div>
+  <div class="sd-item" data-key="n" data-why="Inserir na posição 0 empurra todos os n elementos uma célula para a direita.">Pôr o produto em destaque no início: <code>featured.add(0, product)</code></div>
+  <div class="sd-item" data-key="n2" data-why="Um contains, O(n), dentro de um ciclo de n voltas: n × n. É o exemplo dos 10 segundos.">Para cada email, <code>if (!unique.contains(email)) unique.add(email)</code></div>
+  <div class="sd-item" data-key="c" data-why="O ArrayList guarda o size num field. Não conta nada.">Quantas linhas tem a encomenda: <code>lines.size()</code></div>
+  <div class="sd-item" data-key="n" data-why="Cada linha é visitada uma vez: n somas.">Somar o total de todas as linhas da encomenda</div>
+  <div class="sd-item" data-key="n2" data-why="Dois for, um dentro do outro, os dois com n voltas: n × n comparações.">Comparar cada encomenda do dia com todas as outras, à procura de duplicadas</div>
+  <div class="sd-item" data-key="c" data-why="Tirar o último não obriga a mover ninguém: não há elementos à direita.">Desfazer a última linha acrescentada: <code>lines.remove(lines.size() - 1)</code></div>
+</div>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0029-setup">
+  <li><label><input type="checkbox"><span>Já marquei as pastas no <code>exercicios.iml</code>. Confirma no IntelliJ: <code>exercicios\0029\main</code> azul (<em>Sources Root</em>) e
+  <code>exercicios\0029\test</code> verde (<em>Test Sources Root</em>). Se não estiverem, botão direito → <em>Mark Directory as</em>. Package <code>shop</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corre todos os testes da pasta <code>test</code>: 13 vermelhos e 7 verdes (o teste das 200 000 encomendas falha por tempo, ao fim
+  de 1 segundo). O <code>Main</code> rebenta logo no 3.º <code>add</code>, com <code>ArrayIndexOutOfBoundsException</code>.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p>Em cada parte, responde primeiro à pergunta de previsão. O <code>SkuList</code> é um "ArrayList" de SKUs feito por ti, por cima de um array
+<code>String[]</code>. <strong>Regra:</strong> dentro do <code>SkuList</code> não podes usar nada de <code>java.util</code> (nem <code>ArrayList</code>, nem
+<code>Arrays</code>), nem <code>System.arraycopy</code>; vou confirmar. Os <code>size()</code> e <code>capacity()</code> já estão certos.</p>
+
+<h3>Parte A: <code>SkuList.add</code> e <code>get</code> (dois bugs)</h3>
+<div class="quiz" data-correct="0" data-why="O get atual só faz items[index]. Com 3 SKUs e capacity 4, a célula 3 existe no array e está a null, por isso devolve null em vez de lançar. A lista só deve mostrar as posições 0 a size - 1, como o ArrayList, que verifica o índice contra o size e não contra o tamanho do array.">
+  <p class="q">A. Imagina que o <code>add</code> já cresce bem. Com 3 SKUs (capacity 4), o que faz o <code>get(3)</code> que lá está?</p>
+  <div class="opts">
+    <button>Devolve null: a célula 3 existe no array</button>
+    <button>Lança exception: o índice 3 passa o size</button>
+    <button>Devolve o último SKU que foi acrescentado</button>
+    <button>Não compila: o índice passa o tamanho</button>
+  </div>
+</div>
+<ul>
+  <li>Um <code>SkuList</code> novo tem <code>size()</code> 0 e <code>capacity()</code> 2.</li>
+  <li><code>add(sku)</code> acrescenta no fim. Quando o array está cheio, a capacity <strong>duplica</strong> (2 → 4 → 8 → 16 → 32…; a nossa regra é mais simples
+  do que os 1,5× do JDK). Com 2 SKUs, a capacity ainda é 2; o 3.º passa-a a 4; o 5.º a 8; o 9.º a 16; o 17.º a 32. Os SKUs mantêm a ordem em que entraram, antes e
+  depois de crescer.</li>
+  <li>SKUs repetidos são aceites. A String vazia <code>""</code> é aceite. <code>add(null)</code> → <code>IllegalArgumentException</code> com
+  <code>Sku is required</code>, e o <code>size()</code> não muda.</li>
+  <li><code>get(index)</code> devolve o SKU da posição <code>index</code>, de 0 a <code>size() - 1</code>. Fora disso (negativo, igual ou maior que o
+  <code>size()</code>, mesmo que caiba na capacity) → <code>IndexOutOfBoundsException</code> com a mensagem <code>Index 3 out of bounds for size 3</code>
+  (com o índice pedido e o size atual: <code>get(-1)</code> com 1 SKU dá <code>Index -1 out of bounds for size 1</code>; <code>get(0)</code> numa lista vazia dá
+  <code>Index 0 out of bounds for size 0</code>). Repara: é <code>IndexOutOfBoundsException</code>, não <code>ArrayIndexOutOfBoundsException</code>.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>SkuListTest</code>: capacity com 1, 2, 3, 9 e 17 SKUs; a ordem dos 17; <code>MUG</code> duas vezes; <code>""</code>;
+<code>add(null)</code> não muda o size; <code>get(0)</code> numa lista vazia; <code>get(-1)</code> com 3; <code>get(5)</code> com 5 (depois de crescer);
+<code>get(4)</code> com 3 SKUs e capacity 4.</p>
+
+<h3>Parte B: <code>contains</code> e <code>removeAt</code> (a escrever)</h3>
+<div class="quiz" data-correct="0" data-why="O SKU removido continua no array se não fizeres nada: o size baixou, mas a célula antiga ainda tem a reference. Para a lista é invisível (o get e o contains só olham até size - 1), mas o GC vê-a, e o object fica vivo sem servir para nada. É o leak da Lição 25; o ArrayList do JDK põe essa célula a null.">
+  <p class="q">B. Depois de um <code>removeAt</code>, a última célula usada ainda tem uma reference para um SKU. O que é que isso causa?</p>
+  <div class="opts">
+    <button>Um object alcançável que já ninguém usa</button>
+    <button>O get passa a devolver esse SKU antigo</button>
+    <button>Um ArrayIndexOutOfBoundsException no próximo add</button>
+    <button>Nada: o GC apaga-o porque o size baixou</button>
+  </div>
+</div>
+<ul>
+  <li><code>contains(sku)</code> → <code>true</code> se algum SKU da lista for igual pelo <code>equals</code> (outro object <code>String</code> com o mesmo texto
+  conta; maiúsculas contam: <code>mug</code> não é <code>MUG</code>). <code>contains(null)</code> → <code>false</code>, sem exception. Numa lista vazia →
+  <code>false</code>. Um SKU que já foi removido não conta.</li>
+  <li><code>removeAt(index)</code> tira o SKU da posição <code>index</code> e devolve-o. Os que estavam à direita andam uma posição para a esquerda, pela mesma
+  ordem; o <code>size()</code> diminui 1; a <code>capacity()</code> não muda. Um <code>add</code> a seguir acrescenta no fim, sem crescer se houver espaço.</li>
+  <li><code>removeAt</code> com um índice fora de 0 a <code>size() - 1</code> → a mesma <code>IndexOutOfBoundsException</code> e a mesma mensagem da Parte A
+  (<code>Index 2 out of bounds for size 2</code>).</li>
+  <li><strong>Não verifico</strong> se a célula antiga fica a <code>null</code> (vejo-o à mão, por causa da pergunta B).</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>SkuListTest</code>: <code>contains</code> com <code>new String("CAP")</code>, com <code>mug</code>, numa lista vazia, com
+<code>null</code>, depois de remover esse SKU, e com o 9.º SKU (depois de crescer); <code>removeAt</code> do último; do meio de 5 (<code>S0,S1,S3,S4</code>, e
+devolve <code>S2</code>); remover até ficar vazia; <code>removeAt(3)</code> com 3, <code>removeAt(-1)</code> com 2, <code>removeAt(0)</code> vazia;
+<code>get(2)</code> depois de remover um de 3; <code>add</code> depois de <code>removeAt</code> (ordem certa e capacity 4).</p>
+
+<h3>Parte C: <code>SalesReport.runningTotals</code> (um bug de Big-O)</h3>
+<div class="quiz" data-correct="0" data-why="Para a posição i, o ciclo de dentro soma tudo desde a posição 0 outra vez: 1 + 2 + … + n somas, cerca de n²/2. É O(n²). Com 200 000 encomendas, são 20 mil milhões de somas. O resultado está certo; o que está errado é o crescimento do trabalho.">
+  <p class="q">C. A versão que lá está dá o resultado certo. Porque é que falha o teste das 200 000 encomendas?</p>
+  <div class="opts">
+    <button>Cada posição volta a somar desde o início: O(n²)</button>
+    <button>O ArrayList dos totais cresce demasiadas vezes no ciclo</button>
+    <button>O get de uma List percorre a lista desde o início</button>
+    <button>Os totais em long são mais lentos do que em int</button>
+  </div>
+</div>
+<p>O ecrã de vendas mostra um gráfico do dia que sobe encomenda a encomenda. Recebe os valores das encomendas, em cêntimos, pela ordem em que chegaram.</p>
+<ul>
+  <li>Devolve uma lista nova, do mesmo tamanho, em que a posição <code>i</code> é a soma das encomendas da posição 0 até à <code>i</code>, inclusive:
+  <code>[1000, 2500, 999]</code> → <code>[1000, 3500, 4499]</code>.</li>
+  <li>Os reembolsos vêm como valores negativos e entram na soma: <code>[1000, -300, 500]</code> → <code>[1000, 700, 1200]</code>. Um total pode ficar a 0 ou
+  negativo (<code>[-500, 1000]</code> → <code>[-500, 500]</code>). Valores 0 são aceites.</li>
+  <li>Os totais são exatos mesmo quando passam o máximo de um <code>int</code> (2 147 483 647): <code>[2000000000, 2000000000]</code> →
+  <code>[2000000000, 4000000000]</code>.</li>
+  <li>Lista vazia → lista vazia. <code>null</code> → <code>IllegalArgumentException</code> com <code>Amounts are required</code> (já está certo). A lista recebida
+  não é alterada. <strong>Não testo</strong> valores <code>null</code> dentro da lista, nem se a lista devolvida pode ser alterada.</li>
+  <li><strong>Desempenho:</strong> 200 000 encomendas em menos de 1 segundo.</li>
+</ul>
+<p>Casos que vou verificar, além dos do <code>SalesReportTest</code>: uma só encomenda; <code>[0, 0, 500]</code> → <code>[0, 0, 500]</code>;
+<code>[1250, -1250]</code> → <code>[1250, 0]</code>; <code>[-500, 1000]</code>; os dois de 2 000 000 000; <code>[2147483647, 1]</code> →
+<code>[2147483647, 2147483648]</code>; <code>null</code>; a lista recebida intacta; 200 000 encomendas de 100 em menos de 1 s, com o último total
+<code>20000000</code>.</p>
+
+<p>No fim, a saída do <code>Main</code> é exatamente:</p>
+<pre class="out"><code>Size: 3, capacity: 4
+Second: TSHIRT
+Has CAP: true
+Removed: MUG
+First now: TSHIRT, size: 2
+Running totals: [4990, 6240, 4990, 6990]</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0029-done">
+  <li><label><input type="checkbox"><span>Os 20 testes estão verdes e a saída do <code>Main</code> é igual à de cima, linha a linha.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli cada ponto das listas e cada "Casos que vou verificar" das partes A, B e C, e confirmei um a um o que o meu código faz (sobretudo
+  lista vazia, índice negativo, índice igual ao size, <code>contains(null)</code>, o 17.º SKU e os totais acima de 2 147 483 647).</span></label></li>
+  <li><label><input type="checkbox"><span><code>git add exercicios</code>, <code>git diff --staged --stat</code> para confirmar o que vai, e <code>git commit</code> com uma
+  mensagem tua.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Cria um array 1,5 vezes maior (no JDK 25: antiga + antiga >> 1), copia os elementos para lá e passa a usar o novo. O array antigo fica sem references e o GC recupera-o. É por isso que esse add em particular é O(n), e a média continua O(1).">
+  <p class="q">1. O que faz um <code>ArrayList</code> quando o <code>add</code> encontra o array cheio?</p>
+  <div class="opts">
+    <button>Cria um array maior e copia tudo para lá</button>
+    <button>Aumenta o tamanho do array que já tem</button>
+    <button>Lança ArrayIndexOutOfBoundsException como um array normal</button>
+    <button>Liga um segundo array ao fim do primeiro</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O get é uma conta de endereço: O(1). O contains chama o equals um a um até encontrar: no pior caso, n vezes, O(n). Por isso, 'está lá?' numa lista grande e repetido em ciclo é o sítio onde o desempenho morre.">
+  <p class="q">2. Numa lista com 1 milhão de clientes, qual é o Big-O de <code>get(500_000)</code> e de <code>contains(rita)</code>?</p>
+  <div class="opts">
+    <button>O(1) e O(n): conta de endereço e equals</button>
+    <button>O(n) e O(n): os dois percorrem a lista</button>
+    <button>O(1) e O(1): o ArrayList usa um array</button>
+    <button>O(n) e O(1): o contains usa o hashCode</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Tirar o elemento da posição 0 obriga a empurrar todos os outros uma célula para a esquerda: com n encomendas, n - 1 movimentos, O(n). Esvaziar a lista assim, uma a uma, custa n + (n - 1) + … + 1: O(n²). Tirar do fim não move ninguém, e é O(1).">
+  <p class="q">3. Um job trata 100 000 encomendas guardadas num <code>ArrayList</code> e tira sempre a primeira com <code>remove(0)</code>. Quanto custa cada <code>remove(0)</code>?</p>
+  <div class="opts">
+    <button>O(n): empurra todas as outras para a esquerda</button>
+    <button>O(1): o ArrayList vai direto à posição 0</button>
+    <button>O(1) amortized: só às vezes copia o array</button>
+    <button>O(n²): percorre a lista uma vez por elemento</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p>
+<strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): um programador mostra-te o gráfico de vendas do dia a correr num teste com 50 encomendas:
+"demora 1 ms, está ótimo". Antes de aprovares, que pergunta lhe fazes, e porquê?
+</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>O tutorial da Oracle <a href="https://docs.oracle.com/javase/tutorial/collections/implementations/list.html">List Implementations</a>: uma página, com o
+  <code>ArrayList</code> vs <code>LinkedList</code> e a capacity inicial. Depois, os dois primeiros parágrafos do
+  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ArrayList.html">Javadoc do <code>ArrayList</code></a> (o custo de cada
+  operação). Para Big-O com mais calma: <a href="https://algs4.cs.princeton.edu/14analysis/">Princeton, <em>Algorithms</em> 1.4</a> (a tabela "order of
+  growth"). Resumo para consulta: <a href="../reference/java-basico.html#arraylist">Referência: Java básico → ArrayList e Big-O</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o resultado do aquecimento, das 3 perguntas de previsão
+  (A–C), dos 3 números do caderno, da classificação (quantos cartões falhaste na <strong>1.ª</strong> verificação) e do quiz final. Eu corro os testes, os casos
+  escondidos e a regra do <code>java.util</code> na <code>exercicios\0029\</code>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0028-equals-e-hashcode-o-contrato.html">← Lição 28: equals e hashCode</a>
+    <a href="../reference/java-basico.html#arraylist">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

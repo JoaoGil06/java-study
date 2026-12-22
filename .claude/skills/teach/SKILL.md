@@ -152,6 +152,8 @@ Each of these should be based on a **feedback loop**, where the user receives fe
 
 Exercise statements must leave nothing to guess. For every method, state: what it returns (value and, for value objects, which currency/unit/state the result carries), every edge case the checker will test (zero, negatives, null, boundaries) with the exact expected result or exception and its exact message, and what is *not* checked when it could plausibly be (e.g. "only the length is checked"). Every hidden test case listed for the checker must have its expected behaviour written in the statement. Describe *what* the method must do (contract and behaviour), never *how*: no implementation hints or step-by-step (e.g. don't say "convert with `BigDecimal.valueOf` and use `multiply`"). Finding the how is the user's job. The difficulty belongs in the implementation, never in decoding the statement.
 
+Lay every exercise out in this order, because dense statements have confused the learner more than once: (1) the concrete situation in 1–2 sentences, with a diagram if it helps; (2) one complete code example, with results in comments and the real parameter names; (3) small numbered steps, one method per step, each with a one-sentence rule, one short table of cases for that method only, and the names of the tests that turn green; (4) invalid inputs in their own step; (5) hard cases (e.g. overflow) in the last step. Never one big table covering several methods, and don't repeat the same case in prose.
+
 For quizzes, each answer should be exactly the same number of words (and characters, if possible). Don't give the user any clues about the answer through formatting.
 
 ## Acquiring Wisdom

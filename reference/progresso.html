@@ -154,18 +154,19 @@ estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam n
     { n: 3, st: "A", name: "Memória e JVM", lessons: [
       { n: 21, t: "Da fonte ao bytecode: class loading e javap (opcional)", s: "ready", k: "addendum", f: "0021-class-loading-e-javap.html" },
       { n: 22, t: "Recursão e StackOverflowError: a árvore de categorias da loja", s: "done", f: "0022-recursao-e-stackoverflowerror.html" },
-      { n: 23, t: "Reforço: passar informação pela recursão (as 3 perguntas)", s: "current", f: "0023-reforco-passar-informacao-pela-recursao.html" },
-      { n: 24, t: "Pass-by-value e object lifecycle: o que uma chamada copia e quando um object deixa de ser alcançável", s: "ready", f: "0024-pass-by-value-e-object-lifecycle.html" },
-      P("Garbage collector: o que faz, quando, e o memory leak que ele não apanha"),
-      P("Wrapper classes e autoboxing: o == que mente acima de 127 e o null que rebenta"),
-      P("equals e hashCode: o contrato"),
-      P("Teste da fase 3", "test")
+      { n: 23, t: "Reforço: passar informação pela recursão (as 3 perguntas) (opcional)", s: "ready", k: "addendum", f: "0023-reforco-passar-informacao-pela-recursao.html" },
+      { n: 24, t: "Pass-by-value e object lifecycle: o que uma chamada copia e quando um object deixa de ser alcançável", s: "done", f: "0024-pass-by-value-e-object-lifecycle.html" },
+      { n: 25, t: "Garbage collector e memory leaks: o que o GC recupera e o leak que ele não apanha", s: "done", f: "0025-garbage-collector-e-memory-leaks.html" },
+      { n: 26, t: "Reforço: recursão em linha reta (agregar, procurar, transformar numa rota de entregas) (opcional)", s: "ready", k: "addendum", f: "0026-reforco-recursao-em-linha-reta.html" },
+      { n: 27, t: "Wrapper classes e autoboxing: o == que mente acima de 127 e o null que rebenta", s: "done", f: "0027-wrapper-classes-e-autoboxing.html" },
+      { n: 28, t: "equals e hashCode: o contrato que o HashSet e o HashMap assumem", s: "done", f: "0028-equals-e-hashcode-o-contrato.html" },
+      P("Teste da fase 3 (adiado: depois do reforço de recursão)", "test")
     ]},
     { n: 4, st: "A", name: "Coleções e algoritmos", lessons: [
-      P("Array vs ArrayList: um array que cresce, por dentro (e o Big-O de get e contains)"),
-      P("Generics: List<OrderLine>, type erasure e var"),
-      P("HashMap por dentro: hashCode, buckets, collisions (e porque é O(1))"),
-      P("Set e o contrato equals/hashCode na prática"),
+      { n: 29, t: "Array vs ArrayList: um array que cresce, por dentro (e o Big-O de get e contains)", s: "done", f: "0029-array-vs-arraylist-e-big-o.html" },
+      { n: 30, t: "Generics: List<OrderLine>, type erasure e var", s: "done", f: "0030-generics-type-erasure-e-var.html" },
+      { n: 31, t: "Map e Set na prática: usar antes de abrir (List, Set ou Map?)", s: "current", f: "0031-map-e-set-na-pratica.html" },
+      P("HashMap por dentro: hashCode, buckets, collisions (e porque é O(1)); o contrato equals/hashCode revisto"),
       P("Coleções immutable e defensive copies: o record Order com uma List"),
       P("Iterator e ConcurrentModificationException: remover linhas durante o ciclo"),
       P("Teste da fase 4", "test")
