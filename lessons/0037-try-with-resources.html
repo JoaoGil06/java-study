@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 37 · try-with-resources: o recurso que fica aberto</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 37 · ~30 min · Fase 5: Java moderno · 3/8</p>
+  <h1>try-with-resources: o recurso que fica aberto</h1>
+  <p class="subtitle">Duas encomendas com erro, e a terceira, que estava certa, também falha. No fim desta lição, sabes porquê, e nunca mais escreves aquele
+  <code>finally</code> à mão.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em produção</strong>: a API deixa de responder ao fim de umas horas, porque há ligações à base de dados que ninguém devolveu.</li>
+    <li><strong>Em entrevista</strong>: "o que é o <code>AutoCloseable</code>, e por que ordem fecham os recursos?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Por omissão, o Spring só desfaz a transação com exceptions unchecked (e com Error). A EmailFailedException estende Exception, por isso é checked, e a encomenda fica gravada. Ao estender RuntimeException, passa a ser unchecked, e o Spring desfaz tudo (Lição 36).">
+  <p class="q">1. Num method com transação do Spring, a encomenda é gravada e depois sai a <code>EmailFailedException</code>. A encomenda ficou na base de dados, e não devia. Com o
+  Spring por omissão, que mudança resolve?</p>
+<pre><code class="language-java">class EmailFailedException extends Exception { }</code></pre>
+  <div class="opts">
+    <button>Passar a estender RuntimeException</button>
+    <button>Declarar throws no method que grava</button>
+    <button>Dar uma mensagem à EmailFailedException</button>
+    <button>Lançar a exception antes do commit</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O get devolve null para uma key que não existe. Guardar esse null num int obriga a unboxing, e o unboxing de null lança NullPointerException (Lições 27 e 31).">
+  <p class="q">2. O <code>CAP</code> não está no mapa. O que acontece?</p>
+<pre><code class="language-java">Map&lt;String, Integer&gt; units = new HashMap&lt;&gt;();
+units.put("MUG", 10);
+int caps = units.get("CAP");</code></pre>
+  <div class="opts">
+    <button>Lança uma NullPointerException</button>
+    <button>O caps fica a valer zero</button>
+    <button>O caps fica a valer null</button>
+    <button>Não compila: falta o cast</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um override não pode declarar uma checked que o method original não tenha: quem usa o PaymentGateway não saberia dela (Lições 15 e 36). O contrário é permitido: declarar menos do que o original.">
+  <p class="q">3. A interface tem <code>void charge(String id);</code>. O que acontece com esta implementação?</p>
+<pre><code class="language-java">@Override
+public void charge(String id) throws IOException { ... }</code></pre>
+  <div class="opts">
+    <button>Não compila: a interface não a declara</button>
+    <button>Compila: cada class declara o que quiser</button>
+    <button>Compila, e a IOException fica unchecked</button>
+    <button>Não compila: o override é sempre privado</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O return no finally substitui a exception que ia a subir, e ela desaparece sem deixar rasto (Lição 35). Hoje vês outra forma de a perder.">
+  <p class="q">4. O <code>try</code> lança uma exception, e o <code>finally</code> faz <code>return 0</code>. O que recebe quem chamou?</p>
+  <div class="opts">
+    <button>Recebe 0, e a exception perde-se</button>
+    <button>Recebe a exception, e o 0 perde-se</button>
+    <button>Recebe a exception com o 0 lá dentro</button>
+    <button>Recebe 0, e o stack trace é impresso</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="fuga">1. Provoca a falha (5 min)</h2>
+<p>Abrir uma ligação à base de dados é lento. Por isso, uma aplicação abre algumas e reutiliza-as: é um <strong>connection pool</strong> (conjunto de ligações). Cada pedido
+tira uma, usa-a e devolve-a. O <code>Pool.java</code> imita um com duas ligações:</p>
+<pre><code class="language-java">void saveOrder(String orderId) {
+    Connection connection = open();     // takes one of the 2
+    connection.save(orderId);           // fails when the id is empty
+    connection.close();                 // gives it back
+}</code></pre>
+<p>O <code>main</code> grava <code>A-1</code>, duas encomendas sem id e, no fim, <code>A-4</code>. Prevê: a <code>A-4</code> é gravada?</p>
+<p>Depois, na pasta <code>exercicios\0037\lab</code>, corre <code>java Pool.java</code>.</p>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="out"><code>Saved A-1
+Failed: Order without id
+Failed: Order without id
+Failed: No free connections</code></pre>
+  <p>A <code>A-4</code> estava certa, e falhou. Em cada encomenda sem id, a exception saltou o <code>close()</code>, e essa ligação nunca voltou. É um <strong>resource leak</strong>
+  (fuga de recursos).</p>
+</details>
+<p>Em produção é igual, só que mais devagar. O HikariCP, o pool que o Spring Boot usa por omissão, tem 10 ligações. Quando acabam, cada pedido espera 30 segundos e falha
+(<a href="https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby">HikariCP, configuração</a>). O erro aparece longe do código que o causou.</p>
+
+<h2>2. O <code>try</code> que fecha sozinho</h2>
+<p>Já sabes resolver isto com um <code>finally</code>. O <strong>try-with-resources</strong> (try com recursos) faz o mesmo sem ele. Um <strong>resource</strong> (recurso) é um object
+que tem de ser fechado depois de usado. Abre-se dentro dos parênteses:</p>
+<pre><code class="language-java">void saveOrder(String orderId) {
+    try (Connection connection = open()) {
+        connection.save(orderId);
+    }                                   // close() runs here, always
+}</code></pre>
+
+<h4>Experiência A: faz esta mudança no <code>Pool.java</code></h4>
+<p>Muda só o <code>saveOrder</code>. Prevê: compila?</p>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>error: incompatible types: try-with-resources not applicable to variable type
+    try (Connection connection = open()) {
+                    ^
+    (Connection cannot be converted to AutoCloseable)</code></pre>
+  <p>A class até tem um <code>close()</code>. Mas o javac não procura pelo nome: exige um tipo que o prometa.</p>
+</details>
+
+<h4>Experiência B: cumpre o contrato</h4>
+<p>A interface <strong><code>AutoCloseable</code></strong> tem um só method, <code>close()</code>. Só o que a implementa entra nos parênteses
+(<a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/tryResourceClose.html">Java Tutorials</a>):</p>
+<pre><code class="language-java">class Connection implements AutoCloseable {</code></pre>
+<p>Corre outra vez. E a <code>A-4</code>?</p>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="out"><code>Saved A-1
+Failed: Order without id
+Failed: Order without id
+Saved A-4</code></pre>
+  <p>As encomendas sem id continuam a falhar, mas já não estragam as outras.</p>
+</details>
+
+<div class="callout">
+  <span class="label">Ao implementares o close()</span>
+  <p>Na interface, o method é <code>void close() throws Exception</code>, uma checked. No teu override, não escrevas o <code>throws</code>: é permitido declarar menos. Se o
+  deixares, todos os que usarem a tua class têm de apanhar ou declarar <code>Exception</code>.</p>
+</div>
+
+<h2>3. Por que ordem</h2>
+<p>Podes abrir vários, separados por <code>;</code>. E o <code>try</code> pode ter <code>catch</code> e <code>finally</code>, como sempre. Antes de cada clique, prevê a linha
+seguinte da consola.</p>
+<div class="stack-sim code-wide">
+<pre><code class="language-java">void main() {
+    try (Resource connection = new Resource("connection");
+         Resource invoice = new Resource("invoice")) {
+        IO.println("Writing the invoice");
+        throw new IllegalStateException("Disk full");
+    } catch (IllegalStateException e) {
+        IO.println("Caught: " + e.getMessage());
+    }
+    IO.println("Next order");
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "Abre o primeiro resource. O constructor imprime <code>Open</code>, e o <code>close()</code> vai imprimir <code>Close</code>.",
+    "stack": [ { "name": "main", "vars": [["connection", "aberta"]] } ],
+    "out": "Open connection" },
+  { "line": 3, "say": "Abre o segundo, pela ordem em que estão escritos.",
+    "stack": [ { "name": "main", "vars": [["connection", "aberta"], ["invoice", "aberto"]] } ],
+    "out": "Open invoice" },
+  { "line": 4, "say": "Corre o corpo do <code>try</code>, com os dois abertos.",
+    "stack": [ { "name": "main", "vars": [["connection", "aberta"], ["invoice", "aberto"]] } ],
+    "out": "Writing the invoice" },
+  { "line": 5, "say": "O disco está cheio: sai uma exception. Prevê: o que vem primeiro, o <code>catch</code> ou os <code>close()</code>? E qual fecha primeiro?",
+    "stack": [ { "name": "main", "vars": [["connection", "aberta"], ["invoice", "aberto"], ["exception", "Disk full"]] } ] },
+  { "line": 3, "say": "Primeiro fecham os resources, do último para o primeiro. O <code>invoice</code> podia precisar da ligação: por isso, ela ainda está aberta.",
+    "stack": [ { "name": "main", "vars": [["connection", "aberta"], ["invoice", "fechado"], ["exception", "Disk full"]] } ],
+    "out": "Close invoice" },
+  { "line": 2, "say": "Agora fecha a ligação.",
+    "stack": [ { "name": "main", "vars": [["connection", "fechada"], ["invoice", "fechado"], ["exception", "Disk full"]] } ],
+    "out": "Close connection" },
+  { "line": 7, "say": "Só agora corre o <code>catch</code>. As duas variáveis já nem existem aqui: só vivem dentro do <code>try</code>.",
+    "stack": [ { "name": "main", "vars": [["e", "Disk full"]] } ],
+    "out": "Caught: Disk full" },
+  { "line": 9, "say": "A exception foi tratada, e o programa segue.",
+    "stack": [ { "name": "main" } ],
+    "out": "Next order" }
+]
+</script>
+</div>
+<p>A regra: <strong>fecham pela ordem inversa, e antes do <code>catch</code> e do <code>finally</code></strong>
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.3">JLS §14.20.3</a>).</p>
+
+<h2>4. O erro que o <code>finally</code> escondia</h2>
+<p>A ligação cai a meio. O <code>save</code> falha e, a seguir, o <code>close()</code> também. Só uma exception pode subir. Qual é que chega aos teus logs?</p>
+<table>
+  <tr><th>Escreveste</th><th>Sobe</th><th>A outra</th></tr>
+  <tr><td><code>finally { connection.close(); }</code></td><td>a do <code>close()</code></td><td>perde-se</td></tr>
+  <tr><td><code>try (Connection connection = …)</code></td><td>a do <code>save</code></td><td>vai agarrada à primeira</td></tr>
+</table>
+<p>Quem investiga precisa da primeira: foi onde tudo começou. A segunda é uma <strong>suppressed exception</strong> (exceção suprimida), e aparece no stack trace:</p>
+<pre class="err"><code>java.lang.IllegalArgumentException: Order without id
+	at ...
+	Suppressed: java.lang.IllegalStateException: Connection lost
+		at ...</code></pre>
+<p>Não confundas com o <code>Caused by</code>. Esse diz "aconteceu <em>por causa</em> disto". O <code>Suppressed</code> diz "e, ao arrumar, isto <em>também</em> falhou".</p>
+
+<h2>5. O que fechas, e o que não fechas</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  Q["Tens nas mãos um AutoCloseable"]
+  Q -->|"abriste-o neste method"| A["try-with-resources"]
+  Q -->|"recebeste-o de alguém"| B["usa, e não feches"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class A focus;
+</pre>
+<figcaption>Quem abre, fecha. Se fechares o que recebeste, quem to deu fica com um object que já não funciona.</figcaption>
+</figure>
+<p>Na fase 7 vais abrir a <code>Connection</code> do JDBC, a sério, exatamente assim. Com o Spring, quase sempre é ele que abre e fecha por ti.</p>
+<p>O <em>Effective Java</em> (Item 9) resume: prefere sempre o try-with-resources ao <code>try</code>-<code>finally</code>.</p>
+
+<h2>No caderno: o que imprime?</h2>
+<p>O <code>Door</code> imprime <code>Close</code> e o nome, quando fecha. Escreve a saída das duas chamadas, antes de abrires a solução.</p>
+<pre><code class="language-java">String load(boolean fails) {
+    try (Door file = new Door("file"); Door db = new Door("db")) {
+        if (fails) {
+            throw new IllegalStateException("Timeout");
+        }
+        IO.println("Read");
+        return "Done";
+    } catch (IllegalStateException e) {
+        IO.println("Caught " + e.getMessage());
+        return "Failed";
+    } finally {
+        IO.println("Finally");
+    }
+}
+
+void main() {
+    IO.println(load(false));
+    IO.println(load(true));
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+  <table>
+    <tr><th><code>load(false)</code></th><th><code>load(true)</code></th></tr>
+    <tr><td><code>Read</code></td><td><code>Close db</code></td></tr>
+    <tr><td><code>Close db</code></td><td><code>Close file</code></td></tr>
+    <tr><td><code>Close file</code></td><td><code>Caught Timeout</code></td></tr>
+    <tr><td><code>Finally</code></td><td><code>Finally</code></td></tr>
+    <tr><td><code>Done</code></td><td><code>Failed</code></td></tr>
+  </table>
+  <p>O <code>return</code> não escapa: os resources fecham e o <code>finally</code> corre antes de o valor ser entregue.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0037-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0037\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0037\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 8 testes da pasta <code>test</code>: 5 vermelhos e 3 verdes. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> enquanto a Rita paga, as canecas dela saem do stock, para mais ninguém as comprar. Se o cartão for recusado, têm de voltar. Hoje não voltam: há
+canecas no armazém que o site diz que não existem.</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["Reservation<br/>tira do stock"] --> B["charge"]
+  B -->|"pago"| C["as unidades<br/>ficam vendidas"]
+  B -->|"exception"| D["as unidades<br/>voltam"]
+  classDef ok fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  classDef back fill:#3a2a12,stroke:#ffb86c,color:#f8f8f2
+  class C ok;
+  class D back;
+</pre>
+<figcaption>Ou ficam a encomenda paga e o stock reduzido, ou não fica nada. É a ideia de uma transação, feita à mão.</figcaption>
+</figure>
+<pre><code class="language-java">// 10 mugs for sale; the card of C-102 is declined
+checkout.placeOrder("C-101", "MUG", 3);
+stock.available("MUG");                    // 7
+checkout.placeOrder("C-102", "MUG", 3);    // throws CardDeclinedException
+stock.available("MUG");                    // 7, not 4</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> mudar dois ficheiros, um por passo: <code>Reservation</code> e <code>Checkout</code>. Os outros já estão certos.</p>
+</div>
+
+<h4>Passo 1: <code>Reservation</code></h4>
+<p><strong>Objetivo:</strong> uma reserva que, ao fechar, devolve ao stock as unidades que não foram pagas.</p>
+<p>O constructor já está feito: tira as unidades do stock. O <code>confirm()</code> e o <code>close()</code> existem, mas estão vazios. Exemplo com 10 canecas e uma reserva de 3:</p>
+<table>
+  <tr><th>O que se faz à reserva</th><th>Canecas à venda hoje</th><th>Como tem de ficar</th></tr>
+  <tr><td>nada: só foi criada</td><td>7</td><td>igual</td></tr>
+  <tr><td><code>close()</code></td><td>7</td><td>10</td></tr>
+  <tr><td><code>close()</code> duas vezes</td><td>7</td><td>10: só devolve uma vez</td></tr>
+  <tr><td><code>confirm()</code></td><td>7</td><td>igual</td></tr>
+  <tr><td><code>confirm()</code> e depois <code>close()</code>, uma ou mais vezes</td><td>7</td><td>igual: as canecas estão vendidas</td></tr>
+  <tr><td>abri-la num <code>try (…)</code></td><td>não compila</td><td>compila, e quem a usa não tem de apanhar nem declarar nada</td></tr>
+</table>
+<p>Ninguém chama <code>confirm()</code> depois de <code>close()</code>, e a quantidade é sempre positiva: não precisas de verificar.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>worksInATryWithResources</code>, <code>closeGivesTheUnitsBack</code>, <code>closingTwiceGivesTheUnitsBackOnce</code>. O
+<code>closeKeepsTheUnitsOfAPaidOrder</code> já está verde, e tem de continuar.</p>
+
+<h4>Passo 2: <code>checkout.placeOrder(customerId, sku, quantity)</code></h4>
+<p><strong>Objetivo:</strong> se a cobrança falhar, seja por que motivo for, o stock fica como estava antes da encomenda.</p>
+<p>O method já existe: tira as unidades do stock e cobra. Se a cobrança falha, as unidades perdem-se. Passa a usar a tua <code>Reservation</code>, com um try-with-resources, e
+sem escreveres <code>finally</code>.</p>
+<table>
+  <tr><th>O que acontece</th><th>Hoje</th><th>Como tem de ficar</th></tr>
+  <tr><td>o pagamento corre bem</td><td>as unidades saem do stock</td><td>igual</td></tr>
+  <tr><td>o <code>charge</code> lança <code>CardDeclinedException</code></td><td>quem chamou recebe-a, e as unidades perdem-se</td><td>quem chamou recebe essa mesma exception, e as
+  unidades voltam</td></tr>
+  <tr><td>o <code>charge</code> lança qualquer outra exception</td><td>quem chamou recebe-a, e as unidades perdem-se</td><td>quem chamou recebe essa mesma exception, e as unidades
+  voltam</td></tr>
+  <tr><td>não há unidades que cheguem</td><td><code>OutOfStockException</code>, o stock não muda, e ninguém é cobrado</td><td>igual</td></tr>
+</table>
+<p>Durante o <code>charge</code>, as unidades estão fora do stock, como hoje. <strong>Testes que ficam verdes:</strong> <code>aDeclinedCardGivesTheUnitsBack</code>,
+<code>anyOtherFailureGivesTheUnitsBack</code>. O <code>aPaidOrderTakesTheUnits</code> e o <code>withoutStockNobodyIsCharged</code> já estão verdes, e têm de continuar.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Paid by C-101
+Mugs for sale: 7
+Card of C-102 declined
+Mugs for sale: 7
+Paid by C-103
+Mugs for sale: 4</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0037-done">
+  <li><label><input type="checkbox"><span>Os 8 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli o enunciado: o meu código trata cada linha das tabelas.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="O javac exige o tipo AutoCloseable. Ter um method com o nome certo não chega: foi o erro da experiência A.">
+  <p class="q">1. O que tem de ter uma class para poder ser aberta nos parênteses do <code>try</code>?</p>
+  <div class="opts">
+    <button>Implementar a interface AutoCloseable</button>
+    <button>Ter um method público chamado close</button>
+    <button>Ter um constructor sem argumentos</button>
+    <button>Declarar throws Exception no close</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Fecham pela ordem inversa à de abertura, e só depois corre o catch. Quando o catch começa, já está tudo fechado.">
+  <p class="q">2. Abres <code>a</code> e depois <code>b</code> no mesmo <code>try</code>. O corpo lança uma exception que o <code>catch</code> aceita. Por que ordem?</p>
+  <div class="opts">
+    <button>Fecha b, fecha a, corre o catch</button>
+    <button>Fecha a, fecha b, corre o catch</button>
+    <button>Corre o catch, fecha b, fecha a</button>
+    <button>Corre o catch, fecha a, fecha b</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O try-with-resources protege a primeira exception, que é a origem do problema. A do close fica agarrada a ela, em Suppressed. Com um finally à mão, seria a do close a subir, e a primeira perdia-se.">
+  <p class="q">3. Num try-with-resources, o corpo lança uma exception e o <code>close()</code> lança outra. O que recebe quem chamou?</p>
+  <div class="opts">
+    <button>A do corpo, com a do close agarrada</button>
+    <button>A do close, com a do corpo agarrada</button>
+    <button>A do close, e a do corpo perde-se</button>
+    <button>As duas, uma a seguir à outra</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Quem abre, fecha. O method não abriu a ligação: se a fechasse, quem o chamou ficava com uma ligação que já não funciona.">
+  <p class="q">4. Um method recebe uma <code>Connection</code> como parâmetro. Quem a deve fechar?</p>
+  <div class="opts">
+    <button>Quem a abriu, fora deste method</button>
+    <button>Este method, mal acabe de a usar</button>
+    <button>O garbage collector, quando passar</button>
+    <button>Os dois, para haver mais segurança</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): a Rita chega à página de pagamento com a última caneca, e vai almoçar. Durante quanto tempo lha guardas, e o que
+lhe mostras?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/tryResourceClose.html">The try-with-resources Statement</a>. É uma página, com exemplos de
+  ficheiros e de base de dados. Resumo para consulta: <a href="../reference/java-basico.html#try-with-resources">Referência: Java básico → try-with-resources</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no caderno e no quiz final. Eu corro os testes
+  e os casos das tabelas. A seguir: <em>Optional</em>, para dizer "não encontrei" sem devolver <code>null</code>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0036-checked-vs-unchecked-e-exceptions-de-dominio.html">← Lição 36: checked vs unchecked</a>
+    <a href="../reference/java-basico.html#try-with-resources">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso</a>
+    <a href="0038-optional-a-ausencia-sem-null.html">Lição 38: Optional →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

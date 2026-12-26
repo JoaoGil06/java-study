@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 42 · Stream API: somar e agrupar</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/group-sim.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 42 · ~30 min · Fase 5: Java moderno · 8/9</p>
+  <h1>Stream API: somar e agrupar</h1>
+  <p class="subtitle">No fim desta lição, respondes a "quanto gastou cada cliente?" com um pipeline, sem ciclos, e sabes o que acontece a quem não gastou nada.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em backend</strong>: relatórios, totais de carrinho, juntar as linhas que vieram soltas da base de dados. Na fase 7 fazes a mesma pergunta em SQL, com <code>GROUP BY</code>.</li>
+    <li><strong>Em entrevista</strong>: "tens uma lista de encomendas: dá-me o total por cliente" é um exercício clássico de código ao vivo.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O sorted só ordena o que passa no pipeline, e o resultado é uma lista nova, que aqui ninguém guardou. A skus nunca é tocada, por isso também não há exception, apesar de ser immutable (Lição 41).">
+  <p class="q">1. O que imprime?</p>
+<pre><code class="language-java">List&lt;String&gt; skus = List.of("MUG", "CAP");
+skus.stream().sorted().toList();
+IO.println(skus);</code></pre>
+  <div class="opts">
+    <button><code>[MUG, CAP]</code></button>
+    <button><code>[CAP, MUG]</code></button>
+    <button><code>[]</code>, porque foi consumida</button>
+    <button>Uma exception: é immutable</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A primeira não passa de 100, a segunda passa, e o anyMatch já tem a resposta. Tal como o findFirst, para logo que pode (Lição 41).">
+  <p class="q">2. Os totais são 20, 150, 30 e 200, por esta ordem. Quantas encomendas vê o <code>anyMatch</code>, se a regra for "total acima de 100"?</p>
+  <div class="opts">
+    <button>Duas encomendas</button>
+    <button>Quatro encomendas</button>
+    <button>Uma encomenda</button>
+    <button>Três encomendas</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O get de uma key que não existe devolve null, e chamar add num null rebenta. Quem quer zero usa getOrDefault (Lição 31). Hoje vais precisar disto.">
+  <p class="q">3. O <code>Map&lt;String, BigDecimal&gt; spent</code> não tem a key <code>"C-999"</code>. O que faz <code>spent.get("C-999").add(BigDecimal.ONE)</code>?</p>
+  <div class="opts">
+    <button>Lança uma <code>NullPointerException</code></button>
+    <button>Devolve 1, pois começa em zero</button>
+    <button>Devolve <code>null</code>, sem lançar nada</button>
+    <button>Acrescenta a key com o valor 1</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Por omissão, o Spring só faz rollback com unchecked exceptions. Com uma checked, o que já foi escrito fica gravado, a não ser que o configures (Lição 36).">
+  <p class="q">4. Num method com transação do Spring, sem configuração extra, gravas a encomenda e a seguir sai de lá uma <strong>checked</strong> exception. O que acontece à encomenda?</p>
+  <div class="opts">
+    <button>Fica gravada: não há rollback</button>
+    <button>Desaparece: há sempre um rollback</button>
+    <button>Fica pendente até alguém confirmar</button>
+    <button>Nada: o código não compila</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="falha">1. Provoca a falha (2 min)</h2>
+<p>Queres somar os totais. A primeira ideia é levar o <code>sum</code> do ciclo para dentro da lambda (o <code>forEach</code> corre-a uma vez por encomenda). Prevê o que acontece, e corre
+<code>java Total.java</code> na pasta <code>exercicios\0042\lab</code>.</p>
+<pre><code class="language-java">BigDecimal sum = BigDecimal.ZERO;
+orders.forEach(order -> sum = sum.add(order.total()));
+IO.println(sum);</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>error: local variables referenced from a lambda expression
+       must be final or effectively final</code></pre>
+  <p>Não compila. Uma lambda pode ler uma variável local, mas só se essa variável nunca mudar (<strong>effectively final</strong>, final na prática, Lição 39). E um <code>sum</code> que não muda não soma nada.</p>
+</details>
+
+<h2 id="reduce">2. Somar: <code>reduce</code></h2>
+<p>A solução é não teres a variável: dizes por onde se começa e como se junta mais um, e a stream trata do resto.</p>
+<pre><code class="language-java">BigDecimal sum = orders.stream()
+        .map(Order::total)                          // only the amounts
+        .reduce(BigDecimal.ZERO, BigDecimal::add);  // start, how to join</code></pre>
+<p>Chama-se <strong>reduce</strong> (reduzir) porque muitos valores passam a um só. Recebe duas coisas:</p>
+<ul>
+  <li><strong>O valor de partida</strong>, ou <strong>identity</strong> (identidade): o que não altera a conta. Numa soma, é o zero. Se não houver encomendas, é ele o resultado.</li>
+  <li><strong>Como juntar</strong> o que já tens com o próximo. <code>BigDecimal::add</code> é o mesmo que <code>(soFar, next) -&gt; soFar.add(next)</code>.</li>
+</ul>
+<p>O Javadoc explica-o com o ciclo que já sabes escrever: <code>result</code> começa na identity e, a cada elemento, passa a ser o que a função devolveu
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Stream.html#reduce(T,java.util.function.BinaryOperator)">Javadoc</a>).</p>
+<p>Para só contar, há um atalho: <code>orders.stream().count()</code>, que devolve um <code>long</code>.</p>
+
+<h2 id="grouping">3. Agrupar: <code>groupingBy</code></h2>
+<p>O <code>reduce</code> tem uma só caixa. "Por cliente" pede <strong>uma caixa por cliente</strong>, e o tipo para isso já conheces: um <code>Map</code>.</p>
+<pre><code class="language-java">Map&lt;String, List&lt;Order&gt;&gt; byCustomer = orders.stream()
+        .collect(Collectors.groupingBy(Order::customerId));</code></pre>
+<p>O <code>collect</code> (recolher) é a terminal operation. A receita que lhe entregas é um <strong>collector</strong> (coletor), e as receitas prontas estão na class <code>Collectors</code>
+(<code>import java.util.stream.Collectors;</code>). O <code>groupingBy</code> recebe a pergunta que decide a caixa: aqui, "de que cliente és?".</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  S["5 encomendas"] --> G{"groupingBy<br/>de que cliente?"}
+  G --> A["C-101<br/>A-2, A-4"]
+  G --> B["C-102<br/>A-1, A-3, A-5"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class G focus;
+</pre>
+<figcaption>A resposta à pergunta é a key. O que cai na caixa é o value.</figcaption>
+</figure>
+
+<h2 id="downstream">4. O que fazer com cada caixa</h2>
+<p>Sem dizeres mais nada, cada caixa guarda uma lista. Se quiseres um número, entregas um <strong>segundo</strong> collector, que trabalha dentro de cada caixa:</p>
+<pre><code class="language-java">// how many orders of each customer
+Map&lt;String, Long&gt; count = orders.stream()
+        .collect(Collectors.groupingBy(
+                Order::customerId,
+                Collectors.counting()));
+
+// how much money of each customer
+Map&lt;String, BigDecimal&gt; total = orders.stream()
+        .collect(Collectors.groupingBy(
+                Order::customerId,
+                Collectors.reducing(
+                        BigDecimal.ZERO, Order::total, BigDecimal::add)));</code></pre>
+<p>O <code>reducing</code> é o <code>map</code> e o <code>reduce</code> da secção 2 num só: por onde começar, o que tirar de cada encomenda, como juntar.</p>
+<p>Experimenta os quatro. Antes de cada clique, prevê <strong>que caixa muda, e para quanto</strong>.</p>
+<div class="group-sim" data-modes="reduce groupingBy counting reducing">
+<script type="application/json">
+{ "source": "orders", "key": "Order::customerId", "value": "Order::total",
+  "items": [["A-1", "C-102", "49.90"], ["A-2", "C-101", "120.10"], ["A-3", "C-102", "15.00"], ["A-4", "C-101", "30.00"], ["A-5", "C-102", "5.10"]] }
+</script>
+</div>
+<table>
+  <tr><th>Queres</th><th>Terminal</th><th>Recebes</th></tr>
+  <tr><td>um total de tudo</td><td><code>reduce(start, join)</code></td><td><code>BigDecimal</code></td></tr>
+  <tr><td>as encomendas de cada um</td><td><code>groupingBy(key)</code></td><td><code>Map&lt;String, List&lt;Order&gt;&gt;</code></td></tr>
+  <tr><td>quantas de cada um</td><td><code>groupingBy(key, counting())</code></td><td><code>Map&lt;String, Long&gt;</code></td></tr>
+  <tr><td>o total de cada um</td><td><code>groupingBy(key, reducing(…))</code></td><td><code>Map&lt;String, BigDecimal&gt;</code></td></tr>
+</table>
+
+<h2 id="ausentes">5. Quem não aparece no <code>Map</code></h2>
+<p>As caixas nascem quando chega a primeira encomenda. Um cliente sem nenhuma <strong>não tem uma caixa a zero: não tem caixa</strong>, e o <code>get</code> devolve <code>null</code>. O mesmo acontece a quem
+ficou de fora num <code>filter</code> antes do <code>collect</code>.</p>
+<p>E não contes com uma ordem: o Javadoc não garante o tipo do <code>Map</code> devolvido, nem que o possas alterar
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Collectors.html#groupingBy(java.util.function.Function)">Javadoc</a>).</p>
+
+<div class="sort-drop" data-prompt="Que forma tem a resposta a cada pedido?">
+  <div class="sd-bucket" data-key="one">Um valor</div>
+  <div class="sd-bucket" data-key="map">Um <code>Map</code></div>
+  <div class="sd-bucket" data-key="list">Uma <code>List</code></div>
+  <div class="sd-item" data-key="one" data-why="Muitos totais passam a um: map e reduce.">Quanto faturou a loja em dezembro?</div>
+  <div class="sd-item" data-key="one" data-why="filter e count. Não precisas de agrupar para contar um só grupo.">Quantas encomendas estão por pagar?</div>
+  <div class="sd-item" data-key="map" data-why="«Por estado» é a key: groupingBy com counting.">Quantas encomendas há em cada estado?</div>
+  <div class="sd-item" data-key="map" data-why="«Por produto» é a key: groupingBy com uma soma dentro de cada caixa.">Quantas unidades se venderam de cada produto?</div>
+  <div class="sd-item" data-key="list" data-why="filter e toList: são as próprias encomendas, sem somar nem agrupar.">Que encomendas passam dos 100 €?</div>
+  <div class="sd-item" data-key="list" data-why="Um filter pelo cliente. Só há um cliente, por isso não há nada para agrupar.">Que encomendas tem a Rita?</div>
+</div>
+
+<h2>No caderno: o que imprime?</h2>
+<p>São quatro linhas. Desenha primeiro as caixas: o <code>String::length</code> dá o número de letras.</p>
+<pre><code class="language-java">void main() {
+    List&lt;String&gt; skus = List.of("MUG", "CAP", "POSTER", "PEN", "TSHIRT");
+    Map&lt;Integer, Long&gt; byLength = skus.stream()
+            .collect(Collectors.groupingBy(
+                    String::length, Collectors.counting()));
+    IO.println(byLength.get(3));
+    IO.println(byLength.get(6));
+    IO.println(byLength.get(4));
+    IO.println(skus.stream()
+            .map(String::length)
+            .reduce(0, (a, b) -> a + b));
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+<pre class="out"><code>3
+2
+null
+21</code></pre>
+  <p>Nenhum SKU tem 4 letras: não há caixa, e o <code>get</code> dá <code>null</code>, e não <code>0</code>. A última linha soma todas as letras: 3 + 3 + 6 + 3 + 6.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0042-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0042\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0042\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 7 testes da pasta <code>test</code>: estão os 7 vermelhos. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> no fim do mês, a contabilidade quer saber quanto entrou, e de quem. Só conta como dinheiro o que está pago.</p>
+<pre><code class="language-java">// A-1, of C-102, paid,    49.90
+// A-2, of C-102, unpaid, 120.90
+// A-3, of C-101, paid,   120.10
+// A-4, of C-102, paid,    15.00
+// A-5, of C-103, unpaid,  80.00
+report.revenue();              // 185.00
+report.ordersPerCustomer();    // C-101: 1, C-102: 3, C-103: 1
+report.spentPerCustomer();     // C-101: 120.10, C-102: 64.90
+report.spentBy("C-102");       // 64.90
+report.spentBy("C-103");       // 0</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> quatro methods, todos em <code>SalesReport</code>, <strong>sem nenhum <code>for</code> nem <code>while</code></strong>. As assinaturas já estão certas: não as
+  mudes. Nenhum argumento é <code>null</code>, e todas as encomendas têm cliente e total: não precisas de verificar. Tanto faz a ordem dos pares nos <code>Map</code>.</p>
+</div>
+
+<h4>Passo 1: <code>report.revenue()</code></h4>
+<p><strong>Objetivo:</strong> devolver a soma dos totais das encomendas pagas.</p>
+<table>
+  <tr><th>Situação</th><th>Resultado</th></tr>
+  <tr><td>há encomendas pagas</td><td>a soma exata, ao cêntimo</td></tr>
+  <tr><td>nenhuma está paga, ou não há encomendas</td><td><code>BigDecimal.ZERO</code></td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>revenueAddsOnlyThePaidOrders</code>, <code>revenueIsZeroWhenNothingWasPaid</code>.</p>
+
+<h4>Passo 2: <code>report.ordersPerCustomer()</code></h4>
+<p><strong>Objetivo:</strong> devolver quantas encomendas tem cada cliente, <strong>pagas ou não</strong>. Sem encomendas, o <code>Map</code> vem vazio.</p>
+<p><strong>Teste que fica verde:</strong> <code>everyOrderCountsPaidOrNot</code>.</p>
+
+<h4>Passo 3: <code>report.spentPerCustomer()</code></h4>
+<p><strong>Objetivo:</strong> devolver quanto pagou cada cliente.</p>
+<table>
+  <tr><th>Cliente</th><th>No <code>Map</code></th></tr>
+  <tr><td>com encomendas pagas</td><td>a soma dos totais <strong>pagos</strong></td></tr>
+  <tr><td>só com encomendas por pagar</td><td>não aparece</td></tr>
+</table>
+<p>Se ninguém pagou, o <code>Map</code> vem vazio. <strong>Testes que ficam verdes:</strong> <code>spentAddsThePaidOrdersOfEachCustomer</code>, <code>nobodyIsInTheMapWhenNothingWasPaid</code>.</p>
+
+<h4>Passo 4: <code>report.spentBy(customerId)</code></h4>
+<p><strong>Objetivo:</strong> devolver quanto pagou um cliente, sem voltar a escrever o que já fizeste no passo 3.</p>
+<table>
+  <tr><th><code>customerId</code></th><th>Resultado</th></tr>
+  <tr><td>com encomendas pagas</td><td>o total pago</td></tr>
+  <tr><td>só com encomendas por pagar</td><td><code>BigDecimal.ZERO</code></td></tr>
+  <tr><td>que a loja não conhece</td><td><code>BigDecimal.ZERO</code></td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>spentByGivesTheTotalOfOneCustomer</code>, <code>whoNeverPaidSpentZero</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Revenue: 185.00
+Orders of C-102: 3
+Customers who paid: 2
+Spent by C-101: 120.10
+Spent by C-102: 64.90
+Spent by C-103: 0</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0042-done">
+  <li><label><input type="checkbox"><span>Os 7 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Não há nenhum <code>for</code> nem <code>while</code> no <code>SalesReport</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Não copiei a lista <code>orders</code> antes de abrir a stream.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Não chega nenhum elemento, por isso o resultado é o valor de partida. É para isto que serve a identity.">
+  <p class="q">1. A lista <code>orders</code> está vazia. O que devolve este pipeline?</p>
+<pre><code class="language-java">orders.stream()
+        .map(Order::total)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);</code></pre>
+  <div class="opts">
+    <button>Zero, o valor de partida</button>
+    <button>Um <code>null</code>, sem nenhum erro</button>
+    <button>Um <code>Optional</code> que está vazio</button>
+    <button>Nada, porque lança uma exception</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Há uma key por cada cliente que apareceu nas encomendas. O groupingBy não sabe que os outros oito existem.">
+  <p class="q">2. A loja tem 10 clientes. As 6 encomendas de hoje são de 2 deles. Quantas keys tem <code>groupingBy(Order::customerId)</code>?</p>
+  <div class="opts">
+    <button>Duas: quem tem encomendas</button>
+    <button>Dez: todos os clientes</button>
+    <button>Seis: uma por encomenda</button>
+    <button>Uma: a lista completa</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O filter tirou a encomenda dele antes de as caixas serem criadas. Sem caixa, o get devolve null. O zero só aparece se fores tu a dá-lo, com getOrDefault.">
+  <p class="q">3. O João só tem uma encomenda, por pagar. O pipeline é <code>filter(Order::paid)</code> seguido do total por cliente. O que dá o <code>get</code> com o id do João?</p>
+  <div class="opts">
+    <button>Dá <code>null</code>: não tem caixa</button>
+    <button>Dá zero: não pagou nada</button>
+    <button>Dá o total por pagar</button>
+    <button>Dá uma lista sem encomendas</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O counting devolve Long, que é um object: o == compara references, e acima de 127 os dois 500 costumam ser objects diferentes. Usa equals (Lição 27).">
+  <p class="q">4. No <code>Map&lt;String, Long&gt; count</code>, dois clientes têm 500 encomendas cada um. Porque é que <code>count.get("C-1") == count.get("C-2")</code> pode dar <code>false</code>?</p>
+  <div class="opts">
+    <button>Compara references de <code>Long</code>, não números</button>
+    <button>O <code>counting</code> arredonda os números grandes</button>
+    <button>O <code>Map</code> não garante ordem nenhuma</button>
+    <button>O <code>get</code> devolve <code>null</code> nos dois</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): a loja quer dar um vale de 20 € aos "melhores clientes" do ano. Escolhes pelo total gasto ou pelo número de encomendas? Escolhe um, e diz
+porquê.</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Javadoc: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Collectors.html">class Collectors</a>. Lê só os exemplos do início, até ao primeiro method: é meia
+  dúzia de exemplos curtos, e dois deles são o que fizeste hoje. Resumo para consulta:
+  <a href="../reference/java-basico.html#streams-group">Referência: Java básico → Somar e agrupar</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no drag and drop, no caderno e no quiz final. Eu
+  corro os testes e os casos das tabelas. A seguir: datas com <code>java.time</code>, e a encomenda das 23:30 que cai no dia errado.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0041-stream-api-e-porque-e-lazy.html">← Lição 41: filtrar e transformar</a>
+    <a href="../reference/java-basico.html#streams-group">Referência: Java básico</a>
+    <a href="0043-datas-com-java-time.html">Lição 43: datas →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

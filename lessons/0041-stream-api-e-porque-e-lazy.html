@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 41 · Stream API: filtrar, transformar e porque é lazy</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stream-sim.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 41 · ~30 min · Fase 5: Java moderno · 7/9</p>
+  <h1>Stream API: filtrar, transformar e porque é lazy</h1>
+  <p class="subtitle">No fim desta lição, transformas uma lista de encomendas na lista que a app da Rita mostra, sem escreveres um ciclo. E sabes o que corre, e quando.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em backend</strong>: quase todos os endpoints que devolvem listas transformam o que veio da base de dados no que o cliente pode ver. O tutorial oficial do Spring fá-lo assim:
+    <code>orderRepository.findAll().stream().map(…)</code> (<a href="https://spring.io/guides/tutorials/rest">Building REST services</a>).</li>
+    <li><strong>Em entrevista</strong>: "o que quer dizer uma stream ser <em>lazy</em>?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Positivo quer dizer que o primeiro argumento vem depois. Só conta o sinal, e não o tamanho do número (Lição 40).">
+  <p class="q">1. O teu <code>compare(a, b)</code> devolve <code>3</code>. Como ficam os dois na lista?</p>
+  <div class="opts">
+    <button>O b antes do a</button>
+    <button>O a antes do b</button>
+    <button>O a três posições depois</button>
+    <button>Os dois ficam em empate</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A diferença é 0.30, e o intValue() corta as casas decimais: dá 0, que o sort lê como empate. O compareTo compara sem fazer contas (Lição 40).">
+  <p class="q">2. Dois totais, <code>10.40</code> e <code>10.10</code>, são comparados com <code>a.total().subtract(b.total()).intValue()</code>. O que conclui o <code>sort</code>?</p>
+  <div class="opts">
+    <button>Que os dois totais empatam</button>
+    <button>Que o 10.40 vem depois</button>
+    <button>Que o 10.10 vem depois</button>
+    <button>Nada: o cálculo dá overflow</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Recebe uma Order e devolve um BigDecimal: é uma Function<Order, BigDecimal>. Um Predicate devolve sempre boolean (Lição 39). Hoje vais entregar um de cada.">
+  <p class="q">3. Que functional interface é a lambda <code>order -&gt; order.total()</code>?</p>
+  <div class="opts">
+    <button><code>Function</code></button>
+    <button><code>Predicate</code></button>
+    <button><code>Consumer</code></button>
+    <button><code>Supplier</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Sobe a do corpo, que é a causa do problema. A do close() vai agarrada a ela, como suppressed exception: aparece no stack trace e em getSuppressed() (Lição 37).">
+  <p class="q">4. Num try-with-resources, o corpo lança <code>"Card declined"</code> e, a seguir, o <code>close()</code> lança <code>"Timeout"</code>. O que recebe o <code>catch</code>?</p>
+  <div class="opts">
+    <button>A "Card declined", com a "Timeout" agarrada</button>
+    <button>A "Timeout", com a "Card declined" agarrada</button>
+    <button>Só a "Timeout": a primeira perdeu-se</button>
+    <button>As duas, em dois catch seguidos</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="pipeline">1. Do ciclo ao pipeline</h2>
+<p>Queres os ids das encomendas pagas. Com um ciclo, dizes <strong>como</strong> se faz: cria uma lista, percorre, pergunta, acrescenta.</p>
+<pre><code class="language-java">List&lt;String&gt; ids = new ArrayList&lt;&gt;();
+for (Order order : orders) {
+    if (order.paid()) {
+        ids.add(order.id());
+    }
+}</code></pre>
+<p>Com uma <strong>stream</strong> (fluxo), dizes <strong>o que queres</strong>, um passo por linha:</p>
+<pre><code class="language-java">List&lt;String&gt; ids = orders.stream()
+        .filter(order -> order.paid())    // only the paid ones
+        .map(order -> order.id())         // of each one, the id
+        .toList();                        // put them in a list</code></pre>
+<p>Imagina um tapete rolante: as encomendas saem da lista uma a uma, passam por cada posto e chegam ao fim. A esta sequência chama-se <strong>pipeline</strong> (linha de montagem).</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  S["orders<br/>4 encomendas"] --> F["filter<br/>deixa passar?"]
+  F --> M["map<br/>transforma"]
+  M --> T["toList<br/>2 ids"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class F,M focus;
+</pre>
+<figcaption>O <code>filter</code> muda quantas passam. O <code>map</code> muda aquilo em que cada uma se transforma.</figcaption>
+</figure>
+<p>A lista <code>orders</code> fica como estava. E a que o <code>toList()</code> devolve é immutable (imutável), como as da Lição 33
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Stream.html#toList()">Javadoc</a>).</p>
+
+<h2 id="operations">2. As operations de que precisas</h2>
+<table>
+  <tr><th>Operation</th><th>Entregas-lhe</th><th>O que faz</th></tr>
+  <tr><td><code>filter</code></td><td>um <code>Predicate</code>: sim ou não</td><td>só deixa passar os "sim"</td></tr>
+  <tr><td><code>map</code></td><td>uma <code>Function</code></td><td>troca cada elemento pelo resultado</td></tr>
+  <tr><td><code>sorted</code></td><td>um <code>Comparator</code></td><td>ordena, como o <code>sort</code> da Lição 40</td></tr>
+  <tr><td><code>toList</code></td><td>nada</td><td>junta tudo numa <code>List</code></td></tr>
+  <tr><td><code>findFirst</code></td><td>nada</td><td>dá o primeiro, num <code>Optional</code></td></tr>
+  <tr><td><code>anyMatch</code></td><td>um <code>Predicate</code></td><td>diz se há pelo menos um "sim"</td></tr>
+</table>
+<p>As três primeiras devolvem outra stream, e por isso podes continuar a encadear: são <strong>intermediate operations</strong> (operações intermédias). As três últimas devolvem um resultado e fecham o pipeline: são
+<strong>terminal operations</strong> (operações terminais). Um pipeline tem as intermediates que quiseres, e uma só terminal, no fim.</p>
+
+<h2 id="lazy">3. Provoca a falha (3 min)</h2>
+<p>O <code>exercicios\0041\lab\Lazy.java</code> tem quatro encomendas: a <code>A-2</code> e a <code>A-3</code> estão pagas. O <code>isPaid</code> e o <code>idOf</code> imprimem uma linha sempre que correm.
+Prevê o que aparece, e corre <code>java Lazy.java</code>.</p>
+<pre><code class="language-java">void main() {
+    orders.stream()
+            .filter(order -> isPaid(order))
+            .map(order -> idOf(order));
+    IO.println("done");
+}</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="out"><code>done</code></pre>
+  <p>Mais nada. Nenhuma encomenda foi filtrada. Falta a terminal operation, e sem ela o pipeline é só um plano. Não há erro nem aviso.</p>
+</details>
+<p>As intermediate operations são <strong>lazy</strong> (preguiçosas): só registam o que há a fazer. Nenhum elemento sai da lista enquanto não houver uma terminal operation
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/package-summary.html#StreamOps">Javadoc</a>). É a mesma ideia da Lição 39: criar uma lambda não a corre.</p>
+
+<h2 id="um-a-um">4. Um elemento de cada vez</h2>
+<p>Agora junta a terminal. Antes de clicares, prevê por que ordem se enchem os quadrados: <strong>coluna a coluna, ou linha a linha?</strong> Começa com o <code>toList()</code>, e depois troca para o
+<code>findFirst()</code>.</p>
+<div class="stream-sim" data-terminals="toList findFirst none">
+<script type="application/json">
+{ "source": "orders",
+  "items": [["A-1", "por pagar"], ["A-2", "paga"], ["A-3", "paga"], ["A-4", "por pagar"]],
+  "stages": [
+    { "op": "filter", "code": "order -> order.paid()", "out": [false, true, true, false] },
+    { "op": "map", "code": "order -> order.id()", "out": [null, "\"A-2\"", "\"A-3\"", null] } ] }
+</script>
+</div>
+<details>
+  <summary>Depois de clicares: coluna a coluna, ou linha a linha?</summary>
+  <p>Linha a linha: cada encomenda faz o caminho todo antes de a seguinte sair. É por isso que o <code>findFirst()</code> pode parar cedo. Com um milhão de encomendas, se a segunda servir, só duas são vistas.</p>
+</details>
+<p>Confirma no <code>Lazy.java</code>: acrescenta <code>.toList()</code> depois do <code>map</code>, corre, e depois troca-o por <code>.findFirst()</code>.</p>
+<details>
+  <summary>Ver as duas saídas</summary>
+<pre class="out"><code>.toList()       .findFirst()
+filter A-1      filter A-1
+filter A-2      filter A-2
+map    A-2      map    A-2
+filter A-3      done
+map    A-3
+filter A-4
+done</code></pre>
+</details>
+<p>A exceção é o <code>sorted</code>: para saber quem é o primeiro, tem de esperar por todos. Por isso, faz o <code>filter</code> <strong>antes</strong> do <code>sorted</code>, para ordenares menos.</p>
+
+<h2 id="uma-vez">5. Uma stream só se usa uma vez</h2>
+<pre><code class="language-java">Stream&lt;Order&gt; stream = orders.stream();
+stream.toList();
+stream.toList();    // IllegalStateException</code></pre>
+<pre class="err"><code>IllegalStateException: stream has already been operated upon or closed</code></pre>
+<p>A stream não guarda as encomendas, só as faz passar. Para as percorrer outra vez, chama <code>orders.stream()</code> de novo: a lista continua lá.</p>
+
+<div class="sort-drop" data-prompt="Que operation resolve cada pedido?">
+  <div class="sd-bucket" data-key="filter"><code>filter</code></div>
+  <div class="sd-bucket" data-key="map"><code>map</code></div>
+  <div class="sd-bucket" data-key="any"><code>anyMatch</code></div>
+  <div class="sd-item" data-key="filter" data-why="Ficam menos produtos, mas continuam a ser produtos.">Mostrar só os produtos com stock</div>
+  <div class="sd-item" data-key="filter" data-why="Ficam só algumas encomendas, sem as transformar.">Tirar da lista as encomendas canceladas</div>
+  <div class="sd-item" data-key="map" data-why="São tantos emails quantos os clientes: cada cliente é trocado pelo seu email.">Ter o email de cada cliente</div>
+  <div class="sd-item" data-key="map" data-why="Ficam os mesmos produtos, cada um trocado pela versão que a app mostra.">Esconder o preço de custo antes de responder à app</div>
+  <div class="sd-item" data-key="any" data-why="A resposta é sim ou não, e pode parar no primeiro que encontrar.">Saber se o João tem alguma encomenda por pagar</div>
+  <div class="sd-item" data-key="any" data-why="Basta um produto esgotado para a resposta ser sim. Não precisas da lista.">Avisar se o carrinho tem algum produto esgotado</div>
+</div>
+
+<h2>No caderno: o que imprime?</h2>
+<p>São duas linhas. O <code>sorted()</code> sem argumento usa a ordem natural; em <code>String</code>, é a alfabética.</p>
+<pre><code class="language-java">void main() {
+    List&lt;String&gt; skus = List.of("MUG", "CAP", "POSTER", "PEN", "TSHIRT");
+    IO.println(skus.stream()
+            .filter(sku -> sku.length() == 3)
+            .sorted()
+            .map(sku -> sku + "-01")
+            .toList());
+    IO.println(skus);
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+<pre class="out"><code>[CAP-01, MUG-01, PEN-01]
+[MUG, CAP, POSTER, PEN, TSHIRT]</code></pre>
+  <p>A segunda linha não mudou: ao contrário do <code>List.sort</code>, o <code>sorted</code> não mexe na lista de origem.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0041-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0041\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0041\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 9 testes da pasta <code>test</code>: estão os 9 vermelhos. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> a loja tem uma lista com todas as encomendas. A app, a contabilidade e o apoio ao cliente pedem, cada um, uma parte diferente dessa lista.</p>
+<pre><code class="language-java">// from the oldest to the most recent
+// A-1, of C-102, paid,    49.90
+// A-2, of C-102, unpaid, 120.90
+// A-3, of C-101, unpaid, 120.10
+// A-4, of C-102, paid,    15.00
+// A-5, of C-101, unpaid, 120.90
+history.paidIds();                      // "A-1", "A-4"
+history.summariesOf("C-102");           // A-1, A-2, A-4: id and total
+history.unpaidLargestFirst();           // A-5, A-2, A-3
+history.first(order -> !order.paid());  // Optional with A-2</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> quatro methods, todos em <code>OrderHistory</code>, <strong>sem nenhum <code>for</code> nem <code>while</code></strong>. As assinaturas já estão certas: não as
+  mudes. Se a loja não tiver encomendas, os três primeiros devolvem uma lista vazia. Nenhum argumento é <code>null</code>: não precisas de verificar.</p>
+</div>
+
+<h4>Passo 1: <code>history.paidIds()</code></h4>
+<p><strong>Objetivo:</strong> devolver os ids das encomendas pagas, da mais antiga para a mais recente.</p>
+<p><strong>Teste que fica verde:</strong> <code>onlyThePaidOrdersAreListed</code>.</p>
+
+<h4>Passo 2: <code>history.summariesOf(customerId)</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas de um cliente, da mais antiga para a mais recente, cada uma como <code>OrderSummary</code>. Esse record já existe, e só tem o que a app mostra: o id e o total.</p>
+<table>
+  <tr><th><code>customerId</code></th><th>Resultado</th></tr>
+  <tr><td>um cliente com encomendas</td><td>um <code>OrderSummary</code> por encomenda, pagas ou não</td></tr>
+  <tr><td>o mesmo texto, mas noutro object (veio de um pedido HTTP)</td><td>o mesmo resultado</td></tr>
+  <tr><td>uma <code>A-9</code> e, depois dela, uma <code>A-10</code></td><td>primeiro a <code>A-9</code>: conta a ordem da loja, e não o texto do id</td></tr>
+  <tr><td>um cliente sem encomendas</td><td>uma lista vazia</td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>aCustomerSeesOnlyTheirOwnOrders</code>, <code>theCustomerIdMayComeFromOutside</code>, <code>aCustomerWithoutOrdersGetsAnEmptyList</code>, <code>theTenthOrderStillComesAfterTheNinth</code>.</p>
+
+<h4>Passo 3: <code>history.unpaidLargestFirst()</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas por pagar, pela ordem em que o apoio ao cliente vai telefonar.</p>
+<table>
+  <tr><th>Duas encomendas por pagar</th><th>Quem vem primeiro</th></tr>
+  <tr><td>totais diferentes, nem que seja só nos cêntimos</td><td>a de maior total</td></tr>
+  <tr><td>o mesmo total (<code>10.0</code> e <code>10.00</code> também são iguais)</td><td>a do <code>customerId</code> que vem antes por ordem alfabética</td></tr>
+  <tr><td>o mesmo total e o mesmo cliente</td><td>a mais antiga</td></tr>
+</table>
+<p><strong>Teste que fica verde:</strong> <code>unpaidGoesByLargestTotalAndThenByCustomer</code>.</p>
+
+<h4>Passo 4: <code>history.first(rule)</code></h4>
+<p><strong>Objetivo:</strong> devolver a encomenda mais antiga que cumpre a regra, sem ver mais encomendas do que as necessárias. A regra é entregue por quem chama.</p>
+<table>
+  <tr><th>Situação</th><th>Resultado</th></tr>
+  <tr><td>há uma ou mais que cumprem</td><td>um <code>Optional</code> com a mais antiga; as que vêm depois dela não chegam a ser testadas</td></tr>
+  <tr><td>nenhuma cumpre, ou não há encomendas</td><td><code>Optional.empty()</code></td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>theOldestMatchIsReturned</code>, <code>noMatchGivesAnEmptyOptional</code>, <code>theSearchStopsAtTheFirstMatch</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Paid: [A-1, A-4]
+C-102: A-1 49.90
+C-102: A-2 120.90
+C-102: A-4 15.00
+Unpaid: A-5 120.90 C-101
+Unpaid: A-2 120.90 C-102
+Unpaid: A-3 120.10 C-101
+First above 100: A-2</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0041-done">
+  <li><label><input type="checkbox"><span>Os 9 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Não há nenhum <code>for</code> nem <code>while</code> no <code>OrderHistory</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Falta a terminal operation. O filter e o map são lazy: só registam o que há a fazer, e nenhum email é enviado.">
+  <p class="q">1. O <code>send</code> envia um email e devolve <code>true</code>. A loja tem 50 clientes. Quantos emails envia esta linha?</p>
+<pre><code class="language-java">customers.stream().map(customer -> send(customer));</code></pre>
+  <div class="opts">
+    <button>Nenhum: falta a terminal operation</button>
+    <button>Cinquenta: um por cada cliente</button>
+    <button>Um: para no primeiro cliente</button>
+    <button>Nenhum: não chega a compilar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A primeira está por pagar e a segunda também: ficam de fora. A terceira passa, e o findFirst para. Foram vistas três, e a quarta e a quinta não.">
+  <p class="q">2. De 5 encomendas, só a 3.ª e a 5.ª estão pagas. Quantas vezes corre a lambda do <code>filter</code>?</p>
+<pre><code class="language-java">orders.stream().filter(order -> order.paid()).findFirst();</code></pre>
+  <div class="opts">
+    <button>Três vezes</button>
+    <button>Cinco vezes</button>
+    <button>Uma vez</button>
+    <button>Duas vezes</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O map troca cada elemento por outro, um para um: entram 4, saem 4. Quem reduz o número de elementos é o filter.">
+  <p class="q">3. Entram 4 encomendas em <code>.map(order -&gt; order.paid())</code>, e 2 estão pagas. O que sai?</p>
+  <div class="opts">
+    <button>Quatro valores, entre true e false</button>
+    <button>Duas encomendas, as que estão pagas</button>
+    <button>Quatro encomendas, com as pagas primeiro</button>
+    <button>Um valor, que é sempre true</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O sorted só ordena o que passa no pipeline. A lista orders fica pela ordem em que estava, ao contrário do que acontecia com orders.sort(…).">
+  <p class="q">4. Depois de <code>orders.stream().sorted(byTotal).toList()</code>, como está a lista <code>orders</code>?</p>
+  <div class="opts">
+    <button>Pela mesma ordem de antes</button>
+    <button>Ordenada pelo total das encomendas</button>
+    <button>Vazia: a stream consumiu tudo</button>
+    <button>Immutable: já não pode mudar</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): o João compra na loja há dez anos e tem 300 encomendas. Quando abre "As minhas encomendas", o que lhe mostras primeiro, e quantas?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Javadoc: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/package-summary.html">package java.util.stream</a>. Lê a introdução e a secção <em>Stream operations and
+  pipelines</em>, e para antes de <em>Parallelism</em>. É curto, e é a resposta de entrevista sobre lazy. Resumo para consulta:
+  <a href="../reference/java-basico.html#streams">Referência: Java básico → Stream API</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no drag and drop, no caderno e no quiz final. Eu
+  corro os testes e os casos das tabelas. A seguir: somar e agrupar com streams, por exemplo o total gasto por cliente.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0040-comparator-ordenar-por-varios-criterios.html">← Lição 40: Comparator</a>
+    <a href="../reference/java-basico.html#streams">Referência: Java básico</a>
+    <a href="0042-stream-api-somar-e-agrupar.html">Lição 42: somar e agrupar →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

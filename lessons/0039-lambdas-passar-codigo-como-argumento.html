@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 39 · Lambdas: passar código como argumento</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 39 · ~30 min · Fase 5: Java moderno · 5/8</p>
+  <h1>Lambdas: passar código como argumento</h1>
+  <p class="subtitle">No fim desta lição, escreves um só ciclo de procura, e quem o chama diz o que quer encontrar.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em Spring</strong>: <code>repository.findById(id).orElseThrow(() -&gt; new EmployeeNotFoundException(id))</code>. É uma linha do
+    <a href="https://spring.io/guides/tutorials/rest">tutorial oficial de REST</a>, e vais escrever uma igual no passo 4.</li>
+    <li><strong>Em entrevista</strong>: "o que é uma functional interface?" e "porque é que uma lambda não pode mudar uma variável local?".</li>
+  </ul>
+</div>
+
+<div class="callout">
+  <span class="label">Já viste lambdas noutro curso?</span>
+  <p>Faz primeiro o aquecimento e o <a href="#quiz-final">quiz final</a>. Se falhares no máximo uma pergunta em cada um, salta para o <a href="#exercicio">exercício</a>.</p>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Os argumentos são calculados antes de o method correr. O countByHand corre sempre, e o resultado é deitado fora porque já havia 12 (Lição 38). Hoje vais ver como o evitar.">
+  <p class="q">1. O <code>stockOf("MUG")</code> devolve um <code>Optional</code> com <code>12</code>. O que acontece ao <code>countByHand</code>, que demora 20 segundos?</p>
+<pre><code class="language-java">int units = stockOf("MUG").orElse(countByHand("MUG"));</code></pre>
+  <div class="opts">
+    <button>Corre uma vez, e o resultado perde-se</button>
+    <button>Não corre, porque já há stock registado</button>
+    <button>Corre só quando o units for lido</button>
+    <button>Não compila: o orElse só aceita valores</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O HashSet procura primeiro o bucket pelo hashCode, e só lá dentro usa o equals. Sem hashCode reescrito, cada object tem o seu, e o equals quase nunca chega a ser chamado (Lições 28 e 32).">
+  <p class="q">2. A class <code>Customer</code> tem um <code>equals</code> que compara o email, mas não tem <code>hashCode</code>. Juntas a um <code>HashSet</code> dois objects com o email da Rita. Quantos ficam?</p>
+  <div class="opts">
+    <button>Quase sempre 2: os hashCodes são diferentes</button>
+    <button>Sempre 1: o equals diz que coincidem</button>
+    <button>Sempre 1: o segundo substitui o primeiro</button>
+    <button>Nenhum dos dois: lança logo uma exception</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O final só impede que a variável aponte para outra lista. A lista em si continua mutable (Lições 11 e 33). Vais precisar desta diferença na secção 5.">
+  <p class="q">3. O que acontece?</p>
+<pre><code class="language-java">final List&lt;String&gt; codes = new ArrayList&lt;&gt;();
+codes.add("XMAS10");
+IO.println(codes.size());</code></pre>
+  <div class="opts">
+    <button>Imprime 1: só a variável é final</button>
+    <button>Não compila: a lista não pode mudar</button>
+    <button>Imprime 0: o add não faz nada</button>
+    <button>Lança uma exception quando corre o add</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="É o dynamic dispatch: o javac só confirma que o method existe no tipo da variável. O corpo que corre é o da class do object, escolhido em runtime (Lições 13 e 15).">
+  <p class="q">4. Tens <code>DiscountPolicy policy = new PercentOff(10);</code>. Em <code>policy.discountFor(total)</code>, quem escolhe o corpo que corre?</p>
+  <div class="opts">
+    <button>A class do object, ao correr</button>
+    <button>O tipo da variável, ao correr</button>
+    <button>A class do object, ao compilar</button>
+    <button>O tipo da variável, ao compilar</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="condicao">1. O que muda é só a condição</h2>
+<p>A loja quer ver as encomendas pagas. Amanhã, as acima de 100 €. Depois, as da Rita. O ciclo é sempre igual, e só muda a condição do <code>if</code>. Já sabes separar o que muda: com uma
+interface, como o <code>DiscountPolicy</code> da Lição 13.</p>
+<pre><code class="language-java">interface OrderFilter {
+    boolean accepts(Order order);
+}
+
+void show(OrderFilter filter) {
+    for (Order order : orders) {
+        if (filter.accepts(order)) {
+            IO.println(order.id());
+        }
+    }
+}</code></pre>
+<p>Falta dar-lhe a condição "acima de 100 €". Há três formas, e fazem o mesmo.</p>
+
+<h4>A. Uma class com nome</h4>
+<pre><code class="language-java">class LargeOrderFilter implements OrderFilter {
+    @Override
+    public boolean accepts(Order order) {
+        return order.total() > 100;
+    }
+}
+
+show(new LargeOrderFilter());</code></pre>
+
+<h4>B. Uma anonymous class</h4>
+<p>Uma <strong>anonymous class</strong> (classe anónima) é uma class sem nome, declarada e criada no mesmo sítio. Serve quando só a usas uma vez:</p>
+<pre><code class="language-java">show(new OrderFilter() {
+    @Override
+    public boolean accepts(Order order) {
+        return order.total() > 100;
+    }
+});</code></pre>
+
+<h4>C. Uma lambda</h4>
+<p>De todo aquele código, só há duas coisas que o javac não adivinha: o nome do parâmetro e a conta. Uma <strong>lambda</strong> (expressão lambda) é só isso:</p>
+<pre><code class="language-java">show(order -> order.total() > 100);</code></pre>
+<p>Lê-se "recebe uma <code>order</code>, devolve <code>order.total() &gt; 100</code>". O resto vem da interface: o <code>show</code> pede um <code>OrderFilter</code>, que só tem um method
+para preencher, e esse method recebe uma <code>Order</code> e devolve um <code>boolean</code>.</p>
+
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["main<br/>escreve a lambda"] --> B["show<br/>recebe-a em filter"]
+  B --> C["filter.accepts(order)"]
+  C --> D["só agora corre<br/>total > 100"]
+  D -->|"encomenda seguinte"| C
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class D focus;
+</pre>
+<figcaption>Tu escreves o código, mas é o <code>show</code> que o corre: uma vez por encomenda.</figcaption>
+</figure>
+
+<h2 id="functional-interface">2. Provoca a falha (5 min)</h2>
+<p>Na pasta <code>exercicios\0039\lab</code>, abre o <code>Filters.java</code> e troca a linha do <code>main</code> por <code>show(order -&gt; order.total() &gt; 100);</code>. Corre
+<code>java Filters.java</code>: aparecem a <code>A-2</code> e a <code>A-3</code>.</p>
+<p>Agora apaga a class <code>PaidFilter</code>, que já não é precisa, e acrescenta um segundo method à interface. Prevê: o que é que o javac vai dizer da lambda?</p>
+<pre><code class="language-java">interface OrderFilter {
+    boolean accepts(Order order);
+    String name();
+}</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>reason: argument mismatch; OrderFilter is not a functional interface
+    multiple non-overriding abstract methods found in interface OrderFilter</code></pre>
+  <p>A lambda é o corpo de <strong>um</strong> method. Com dois por preencher, o javac não sabe qual deles escreveste.</p>
+</details>
+<p>Uma <strong>functional interface</strong> (interface funcional) é uma interface com um só method abstract. É o único sítio onde cabe uma lambda. Pode ter também methods
+<code>default</code> e <code>static</code>, porque esses já têm corpo (<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/lambdaexpressions.html">Java Tutorials</a>).</p>
+
+<h4>Como se escreve</h4>
+<table>
+  <tr><th>O method recebe</th><th>Lambda</th></tr>
+  <tr><td>nada</td><td><code>() -&gt; new Cart(id, 0)</code></td></tr>
+  <tr><td>um parâmetro</td><td><code>order -&gt; order.total()</code></td></tr>
+  <tr><td>dois parâmetros</td><td><code>(a, b) -&gt; a + b</code></td></tr>
+  <tr><td>um, e o corpo tem várias linhas</td><td><code>order -&gt; { log(order); return order.total(); }</code></td></tr>
+</table>
+<p>Sem chavetas, o resultado da expressão é devolvido sozinho. Com chavetas, o <code>return</code> volta a ser teu.</p>
+
+<h2 id="quatro">3. As quatro que o JDK já traz</h2>
+<p>Não precisavas de escrever o <code>OrderFilter</code>: o JDK já tem functional interfaces genéricas em
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/package-summary.html"><code>java.util.function</code></a>. Estas quatro chegam para quase tudo:</p>
+<table>
+  <tr><th>Interface</th><th>Recebe</th><th>Devolve</th><th>Chama-se com</th><th>Exemplo</th></tr>
+  <tr><td><code>Predicate&lt;T&gt;</code></td><td>um <code>T</code></td><td><code>boolean</code></td><td><code>test(t)</code></td><td><code>order -&gt; order.total() &gt; 100</code></td></tr>
+  <tr><td><code>Function&lt;T, R&gt;</code></td><td>um <code>T</code></td><td>um <code>R</code></td><td><code>apply(t)</code></td><td><code>order -&gt; order.id()</code></td></tr>
+  <tr><td><code>Consumer&lt;T&gt;</code></td><td>um <code>T</code></td><td>nada</td><td><code>accept(t)</code></td><td><code>order -&gt; IO.println(order.id())</code></td></tr>
+  <tr><td><code>Supplier&lt;T&gt;</code></td><td>nada</td><td>um <code>T</code></td><td><code>get()</code></td><td><code>() -&gt; new Cart(id, 0)</code></td></tr>
+</table>
+<p>Para escolher, faz só duas perguntas: <strong>recebe alguma coisa?</strong> e <strong>o que devolve?</strong></p>
+
+<div class="sort-drop" data-prompt="Que interface serve para cada pedaço de código?">
+  <div class="sd-bucket" data-key="predicate"><code>Predicate</code></div>
+  <div class="sd-bucket" data-key="function"><code>Function</code></div>
+  <div class="sd-bucket" data-key="consumer"><code>Consumer</code></div>
+  <div class="sd-bucket" data-key="supplier"><code>Supplier</code></div>
+  <div class="sd-item" data-key="predicate" data-why="Recebe a encomenda e responde sim ou não.">Dizer se uma encomenda tem portes grátis</div>
+  <div class="sd-item" data-key="predicate" data-why="Recebe o cliente e responde sim ou não.">Decidir se um cliente pode pagar em prestações</div>
+  <div class="sd-item" data-key="function" data-why="Recebe um Customer e devolve uma String.">Obter o email de um cliente</div>
+  <div class="sd-item" data-key="function" data-why="Recebe uma encomenda e devolve outro valor: o total com IVA.">Calcular o total com IVA de uma encomenda</div>
+  <div class="sd-item" data-key="consumer" data-why="Recebe a encomenda, faz alguma coisa com ela, e não devolve nada.">Enviar por email a fatura de uma encomenda</div>
+  <div class="sd-item" data-key="consumer" data-why="Recebe a encomenda e escreve-a. Não há resultado.">Escrever uma encomenda no log</div>
+  <div class="sd-item" data-key="supplier" data-why="Não recebe nada, e devolve um carrinho.">Criar um carrinho vazio</div>
+  <div class="sd-item" data-key="supplier" data-why="Não recebe nada, e devolve o object da exception. É o que o orElseThrow pede.">Criar a exception a lançar, se for precisa</div>
+</div>
+
+<h2 id="orelseget">4. O código só corre quando alguém o chama</h2>
+<p>Na Lição 38, o <code>orElse(createCart(id))</code> gravava sempre um carrinho a mais. O <code>orElseGet</code> recebe um <code>Supplier</code>: em vez do carrinho, dás-lhe
+<strong>a forma de o criar</strong>. A Rita (<code>C-101</code>) tem um carrinho com 2 artigos. O João (<code>C-102</code>) não tem nenhum. Antes de cada clique, prevê o passo seguinte.</p>
+<div class="stack-sim code-wide">
+<pre><code class="language-java">void show(String id) {
+    Optional&lt;Cart&gt; found = findCart(id);
+    Cart cart = found.orElseGet(() -> createCart(id));
+    IO.println(cart.items() + " items");
+}
+
+void main() {
+    show("C-101");
+    show("C-102");
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 8, "say": "Começa pela Rita, que tem carrinho.",
+    "stack": [ { "name": "main" } ] },
+  { "line": 3, "say": "O argumento do <code>orElseGet</code> é a própria lambda. O Java cria-a, mas não corre o que está lá dentro. Prevê: o <code>createCart</code> vai correr?",
+    "stack": [ { "name": "main", "at": 8 }, { "name": "show", "vars": [["id", "C-101"], ["found", "Cart, 2 items"]] } ] },
+  { "line": 3, "say": "O <code>orElseGet</code> vê que há valor e devolve-o. Nunca chamou a lambda, por isso nada foi gravado.",
+    "stack": [ { "name": "main", "at": 8 }, { "name": "show", "at": 3, "vars": [["id", "C-101"], ["found", "Cart, 2 items"]] }, { "name": "orElseGet" } ],
+    "ret": "Cart, 2 items" },
+  { "line": 4, "say": "O carrinho é o da Rita.",
+    "stack": [ { "name": "main", "at": 8 }, { "name": "show", "vars": [["id", "C-101"], ["cart", "Cart, 2 items"]] } ],
+    "out": "2 items" },
+  { "line": 3, "say": "Agora o João: a caixa está vazia. Prevê as duas linhas seguintes da consola.",
+    "stack": [ { "name": "main", "at": 9 }, { "name": "show", "vars": [["id", "C-102"], ["found", "vazio"]] } ] },
+  { "line": 3, "say": "Não há valor, por isso o <code>orElseGet</code> chama a lambda, e a lambda chama o <code>createCart</code>.",
+    "stack": [ { "name": "main", "at": 9 }, { "name": "show", "at": 3, "vars": [["id", "C-102"], ["found", "vazio"]] }, { "name": "orElseGet" }, { "name": "lambda" }, { "name": "createCart", "vars": [["customerId", "C-102"]] } ],
+    "out": "New cart saved" },
+  { "line": 4, "say": "Um carrinho novo, só para quem não tinha.",
+    "stack": [ { "name": "main", "at": 9 }, { "name": "show", "vars": [["id", "C-102"], ["cart", "Cart, 0 items"]] } ],
+    "out": "0 items" }
+]
+</script>
+</div>
+
+<h4>Os methods do <code>Optional</code> que ficaram por ver</h4>
+<table>
+  <tr><th>Escreves</th><th>Com valor</th><th>Vazio</th></tr>
+  <tr><td><code>found.orElseGet(() -&gt; createCart(id))</code></td><td>o valor; a lambda não corre</td><td>o que a lambda devolver</td></tr>
+  <tr><td><code>found.orElseThrow(() -&gt; new CartNotFoundException(id))</code></td><td>o valor; a lambda não corre</td><td>lança a exception que a lambda criar</td></tr>
+  <tr><td><code>found.ifPresent(cart -&gt; send(cart))</code></td><td>corre a lambda</td><td>não faz nada</td></tr>
+  <tr><td><code>found.map(cart -&gt; cart.items())</code></td><td>um <code>Optional</code> com o resultado, <code>Optional[2]</code></td><td>continua vazio</td></tr>
+</table>
+<p>O <code>map</code> transforma o que está na caixa, sem a abrires: <code>found.map(cart -&gt; cart.items()).orElse(0)</code> dá os artigos, ou 0 se não houver carrinho.</p>
+
+<h2 id="effectively-final">5. O que uma lambda pode ler de fora</h2>
+<p>Na secção 4, a lambda leu o <code>id</code>, que é um parâmetro do <code>show</code>. Ler pode. E mudar? No <code>Filters.java</code>, tira o <code>String name();</code> da interface e troca o
+<code>main</code> por isto. Prevê o resultado:</p>
+<pre><code class="language-java">void main() {
+    int count = 0;
+    show(order -> {
+        count++;
+        return order.total() > 100;
+    });
+    IO.println(count);
+}</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>error: local variables referenced from a lambda expression must be final or effectively final
+        count++;
+        ^</code></pre>
+</details>
+<p><strong>Effectively final</strong> (final na prática) é uma variável local que nunca muda depois de receber o valor, mesmo sem a palavra <code>final</code>. Uma lambda só pode usar variáveis
+locais assim. Porquê? A lambda leva uma <strong>cópia</strong> do valor e pode correr muito depois, até noutra thread (outra linha de execução do programa). Se a variável mudasse, a cópia e o original
+diriam coisas diferentes. A especificação justifica a regra com os problemas de concorrência que isso traria
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.27.2">JLS §15.27.2</a>).</p>
+<p>A regra é sobre a variável, e não sobre o object: um <code>codes.add(…)</code> dentro de uma lambda compila, porque <code>codes</code> continua a apontar para a mesma lista. É o
+<code>final</code> do aquecimento. Para contar ou somar, usa um <code>for</code>; na lição das Streams vês outra forma.</p>
+
+<h2>No caderno: o que imprime, e por que ordem?</h2>
+<pre><code class="language-java">void main() {
+    Supplier&lt;String&gt; code = () -> {
+        IO.println("creating");
+        return "CTT-77";
+    };
+    IO.println("start");
+    IO.println(code.get());
+    IO.println(code.get());
+    Predicate&lt;Integer&gt; isLarge = total -> total > 100;
+    IO.println(isLarge.test(100));
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+<pre class="out"><code>start
+creating
+CTT-77
+creating
+CTT-77
+false</code></pre>
+  <p>Guardar a lambda numa variável não a corre. Cada <code>get()</code> corre-a outra vez, do início: o resultado não fica guardado.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0039-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0039\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0039\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 7 testes da pasta <code>test</code>: 6 vermelhos e 1 verde. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~10 min)</h2>
+<p><strong>A situação:</strong> o armazém pede as encomendas a enviar, e as finanças pedem as de valor alto. Em vez de um ciclo por pedido, a loja quer uma procura só, que receba a condição.</p>
+<pre><code class="language-java">// from the oldest to the most recent
+// A-1, of C-101, PAID,      49.90
+// A-2, of C-102, SHIPPED,   120.00
+// A-3, of C-101, CANCELLED, 200.00
+// A-4, of C-103, PAID,      100.00
+book.find(order -> order.customerId().equals("C-101"));   // A-1, A-3
+book.toShip();                                            // A-1, A-4
+book.above(new BigDecimal("100"));                        // A-2, A-3
+book.get("A-2");                                          // A-2
+book.get("A-9");                                          // OrderNotFoundException: "Order A-9 not found"</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> quatro methods, todos em <code>OrderBook</code>. As assinaturas já estão certas, e o <code>findById</code> e a <code>OrderNotFoundException</code> já
+  estão feitos: não os mudes. Nenhum argumento é <code>null</code>: não precisas de verificar.</p>
+</div>
+
+<h4>Passo 1: <code>book.find(condition)</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas que cumprem a condição, da mais antiga para a mais recente.</p>
+<table>
+  <tr><th>A condição aceita</th><th>Devolve</th></tr>
+  <tr><td>algumas encomendas</td><td>só essas, pela ordem em que estavam</td></tr>
+  <tr><td>todas</td><td>todas, pela mesma ordem</td></tr>
+  <tr><td>nenhuma, ou a loja não tem encomendas</td><td>uma lista vazia</td></tr>
+</table>
+<p>Tanto faz se a lista devolvida é mutable ou immutable. <strong>Testes que ficam verdes:</strong> <code>findKeepsTheMatchingOrdersFromOldestToMostRecent</code>,
+<code>findWithoutMatchesIsAnEmptyList</code>.</p>
+
+<h4>Passo 2: <code>book.toShip()</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas com o estado <code>PAID</code>, pela mesma ordem, <strong>sem escrever outro ciclo</strong>. Se não houver nenhuma, a lista vem vazia.</p>
+<p><strong>Teste que fica verde:</strong> <code>onlyPaidOrdersAreToShip</code>.</p>
+
+<h4>Passo 3: <code>book.above(limit)</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas com um total acima do limite, em qualquer estado, pela mesma ordem e também sem outro ciclo.</p>
+<table>
+  <tr><th>Total da encomenda</th><th>Limite</th><th>Entra?</th></tr>
+  <tr><td><code>120.00</code></td><td><code>100</code></td><td>sim</td></tr>
+  <tr><td><code>100.00</code></td><td><code>100</code></td><td>não: é igual</td></tr>
+  <tr><td><code>49.90</code></td><td><code>100</code></td><td>não</td></tr>
+  <tr><td><code>0.00</code></td><td><code>0</code></td><td>não: é igual</td></tr>
+</table>
+<p>Se nenhuma entrar, a lista vem vazia. <strong>Testes que ficam verdes:</strong> <code>aboveCountsAnyStatus</code>, <code>aTotalEqualToTheLimitIsNotAbove</code>.</p>
+
+<h4>Passo 4: <code>book.get(id)</code></h4>
+<p><strong>Objetivo:</strong> quando a encomenda não existe, o erro diz qual era. O method já existe, mas a mensagem dele não ajuda ninguém.</p>
+<table>
+  <tr><th>A encomenda</th><th>Hoje</th><th>Como tem de ficar</th></tr>
+  <tr><td>existe</td><td>devolve a encomenda</td><td>igual</td></tr>
+  <tr><td><code>A-9</code> não existe</td><td><code>NoSuchElementException</code>: <code>No value present</code></td><td><code>OrderNotFoundException</code>: <code>Order A-9 not found</code></td></tr>
+</table>
+<p><strong>Teste que fica verde:</strong> <code>anUnknownOrderSaysWhichOne</code>. O <code>getReturnsTheOrder</code> já está verde, e tem de continuar.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>To ship: A-1
+To ship: A-4
+Above 100: A-2
+Above 100: A-3
+A-2 is SHIPPED
+Order A-9 not found</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0039-done">
+  <li><label><input type="checkbox"><span>Os 7 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>O <code>toShip</code> e o <code>above</code> não têm nenhum ciclo.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="É uma functional interface: a lambda é o corpo desse único method. Uma abstract class não serve, mesmo só com um method abstract.">
+  <p class="q">1. Um method recebe um parâmetro, e queres passar-lhe uma lambda. De que tipo tem de ser o parâmetro?</p>
+  <div class="opts">
+    <button>Uma interface com um só method abstract</button>
+    <button>Uma abstract class com um só method</button>
+    <button>Uma interface, tenha os methods que tiver</button>
+    <button>Um record que tenha um só field</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O orElseGet recebe a lambda e só a chama se a caixa estiver vazia. No orElse(createCart(id)), o argumento era a própria chamada, e por isso corria sempre.">
+  <p class="q">2. A caixa <code>found</code> tem valor. Em <code>found.orElseGet(() -&gt; createCart(id))</code>, o <code>createCart</code> corre?</p>
+  <div class="opts">
+    <button>Não: a lambda nunca é chamada</button>
+    <button>Sim: os argumentos correm sempre antes</button>
+    <button>Sim, mas o resultado é ignorado</button>
+    <button>Não: o javac retira a chamada</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O status recebeu dois valores, por isso não é effectively final. Quem o impede é o javac: o programa nem chega a correr.">
+  <p class="q">3. O que acontece?</p>
+<pre><code class="language-java">String status = "PAID";
+status = "SHIPPED";
+show(order -> order.status().equals(status));</code></pre>
+  <div class="opts">
+    <button>Não compila: status mudou de valor</button>
+    <button>Mostra só as encomendas já SHIPPED</button>
+    <button>Mostra só as encomendas ainda PAID</button>
+    <button>Compila, mas lança exception ao correr</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Recebe uma encomenda e devolve outro valor, uma String: Function<Order, String>. O Predicate só devolve boolean, o Consumer não devolve nada e o Supplier não recebe nada.">
+  <p class="q">4. A partir de cada encomenda, a loja gera o texto de um email. A regra que gera o texto vem de fora, como lambda. Que interface a recebe?</p>
+  <div class="opts">
+    <button>Function</button>
+    <button>Predicate</button>
+    <button>Consumer</button>
+    <button>Supplier</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): todas as semanas, o marketing pede uma lista nova: "clientes que gastaram mais de 100 €", "clientes sem compras há 3 meses". Cada uma é
+uma lambda no código e um deploy. Continuas a escrevê-las, ou dás ao marketing um ecrã com filtros? Escolhe uma, e diz porquê.</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/lambdaexpressions.html">Lambda Expressions</a>. Lê as abordagens 1 a 6: vão da class com nome até ao
+  <code>Predicate</code>, como a secção 1. A página é do JDK 8, mas nada disto mudou. Resumo para consulta:
+  <a href="../reference/java-basico.html#lambdas">Referência: Java básico → Lambdas</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no drag and drop, no caderno e no quiz final. Eu
+  corro os testes e os casos das tabelas. A seguir: ordenar encomendas com <code>Comparator</code>, que também recebe lambdas.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0038-optional-a-ausencia-sem-null.html">← Lição 38: Optional</a>
+    <a href="../reference/java-basico.html#lambdas">Referência: Java básico</a>
+    <a href="0040-comparator-ordenar-por-varios-criterios.html">Lição 40: Comparator →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

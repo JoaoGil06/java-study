@@ -266,10 +266,31 @@ Um par key + value de um `Map`. Percorrem-se com `entrySet()`.
 **`HashMap`** vs **`LinkedHashMap`** vs **`TreeMap`**:
 Sem ordem garantida vs ordem de entrada vs ordenado pela key. O mesmo para `HashSet`, `LinkedHashSet` e `TreeSet`.
 
+**Resize** e **load factor**:
+Quando os pares passam de 75 % dos buckets (load factor 0,75), o `HashMap` duplica os buckets e volta a arrumar tudo. Mantém o `get` em O(1), e a ordem ao percorrer pode mudar.
+
+**Stream** (fluxo) e **pipeline** (linha de montagem):
+A stream faz passar os elementos de uma coleção, um a um, sem os guardar nem mexer na coleção. O pipeline é a sequência de operations por onde passam.
+_Evitar_: copiar a lista antes de abrir a stream (não é preciso)
+
+**Intermediate** vs **terminal operation** (operação intermédia vs terminal):
+As intermediate (`filter`, `map`, `sorted`) devolvem outra stream e são lazy: só registam o que há a fazer. A terminal (`toList`, `findFirst`, `anyMatch`) põe tudo a correr e fecha o pipeline.
+
 ## Erros
 
 **Exception** (exceção):
-Object que representa um erro ao correr. O `throw` interrompe o method; se ninguém o apanhar (com `try`/`catch`, fase 5), o programa para e imprime o stack trace.
+Object que representa um erro ao correr. O `throw` interrompe o method; se ninguém o apanhar (com `try`/`catch`, Lição 35), o programa para e imprime o stack trace.
 
 **IllegalArgumentException** vs **IllegalStateException**:
 `IllegalArgumentException`: o argumento recebido é inválido (quantidade 0). `IllegalStateException`: o pedido não é possível no estado atual do object (passar uma encomenda `CANCELLED` para `PAID`).
+
+**Resource** (recurso) e **try-with-resources**:
+Object que tem de ser fechado depois de usado, como uma ligação à base de dados. Implementa `AutoCloseable`, e o `try (…)` chama-lhe o `close()` à saída, com sucesso, exception ou `return`.
+
+**Resource leak** (fuga de recursos):
+Um recurso aberto que ninguém fechou. Num connection pool, cada fuga é uma ligação a menos, até os pedidos certos também falharem.
+_Evitar_: confundir com memory leak (memória que o garbage collector não pode libertar)
+
+**Suppressed exception** (exceção suprimida):
+A que o `close()` lança quando o corpo do `try (…)` já tinha lançado outra. Vai agarrada à primeira, que é a que sobe.
+_Evitar_: confundir com a cause (`Caused by`), que é a origem do erro

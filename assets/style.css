@@ -392,3 +392,90 @@ kbd { font-family: system-ui, sans-serif; font-size: .78em; color: #fff; backgro
 .gs-msg { color: #fff; }
 .gs-snap { color: #8be9fd; font-family: "Cascadia Code", Consolas, monospace; font-size: .68rem; }
 .gs-parent { text-align: center; font-size: .65rem; color: var(--muted); }
+
+/* buckets-sim: um HashMap por dentro (assets/buckets-sim.js). Reutiliza ss-say, ss-bar, ss-count e ss-ret do stack-sim. */
+.buckets-sim { width: min(56rem, 96vw); position: relative; left: 50%; transform: translateX(-50%); margin: 1.5rem 0; padding: 1rem 1.1rem;
+  border: 1px solid var(--rule); border-radius: 8px; background: #121215; }
+.buckets-sim:focus-visible { outline: none; border-color: var(--accent-2); }
+.bs-head { display: flex; gap: .8rem; align-items: baseline; flex-wrap: wrap; margin-bottom: .7rem; }
+.bs-call { color: #f1fa8c; font-size: 1rem; }
+.bs-info { font-family: system-ui, sans-serif; font-size: .75rem; color: var(--muted); }
+.bs-head .bs-info { margin-left: auto; }
+.bs-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .35rem; }
+@media (max-width: 760px) { .bs-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.bs-bucket { min-height: 4.6rem; padding: .25rem; border: 1px dashed #3a3a46; border-radius: 6px; display: flex; flex-direction: column; gap: .2rem; }
+.bs-bucket.bs-on { border: 1px solid var(--accent-2); background: #2e2540; }
+.bs-num { font-family: system-ui, sans-serif; font-size: .65rem; color: var(--muted); }
+.bs-entry { display: flex; justify-content: space-between; gap: .3rem; align-items: baseline; background: #1a1a20; border: 1px solid #3a3a46;
+  border-radius: 4px; padding: .1rem .3rem; font-size: .72rem; overflow: hidden; }
+.bs-entry code { color: #8be9fd; font-size: .72rem; background: none; padding: 0; } .bs-entry span { color: #ffb86c; }
+.bs-entry.bs-mark { border-color: var(--ok); }
+.bs-own { margin-top: .8rem; padding-top: .8rem; border-top: 1px solid var(--rule); }
+.bs-own input { font: inherit; font-size: .8rem; width: 7rem; color: var(--fg); background: #1a1a20; border: 1px solid #3a3a46; border-radius: 5px; padding: .3rem .5rem; }
+.bs-own input[type="number"] { width: 5rem; }
+@media print { .buckets-sim .ss-bar { display: none; } }
+
+/* stream-sim: um stream pipeline, elemento a elemento (assets/stream-sim.js). Reutiliza ss-say, ss-bar, ss-count, ss-ret e bs-info. */
+.stream-sim { margin: 1.5rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: 8px; background: #121215; }
+.stream-sim:focus-visible { outline: none; border-color: var(--accent-2); }
+.st-call { margin: .8rem 0; font-size: .8rem; color: #f1fa8c; }
+.st-wrap { overflow-x: auto; }
+.st-table { width: 100%; margin: 0; table-layout: fixed; font-size: .85rem; }
+.st-table th { text-transform: none; }
+.st-table .st-cell { border: 1px dashed #3a3a46; height: 2.4rem; color: var(--muted); }
+.st-table .st-yes { color: var(--ok); }
+.st-table .st-no { color: var(--bad); }
+.st-table .st-on { border: 1px solid var(--accent-2); background: #2e2540; }
+.st-table .st-unseen { opacity: .35; }
+@media print { .stream-sim .ss-bar { display: none; } }
+
+/* group-sim: somar e agrupar numa stream, elemento a elemento (assets/group-sim.js). Reutiliza st-call, ss-say, ss-bar, ss-count e ss-ret. */
+.group-sim { margin: 1.5rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: 8px; background: #121215; }
+.group-sim:focus-visible { outline: none; border-color: var(--accent-2); }
+.gb-area { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; min-height: 11.5rem; align-items: start; }
+.gb-queue, .gb-boxes { display: flex; flex-direction: column; gap: .35rem; }
+.gb-item, .gb-box { display: flex; justify-content: space-between; gap: .6rem; padding: .3rem .6rem; font-size: .8rem;
+  border: 1px solid #3a3a46; border-radius: 6px; background: #1a1a20; }
+.gb-item code { justify-self: start; }
+.gb-item { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+.gb-item span { color: var(--muted); }
+.gb-item span:last-child { text-align: right; }
+.gb-item.gb-done { opacity: .35; }
+.gb-box { border-color: #8be9fd55; padding: .5rem .6rem; }
+.gb-key { color: #8be9fd; font-weight: 600; }
+.gb-box code { color: #ffb86c; }
+.group-sim .gb-on { border-color: var(--accent-2); background: #2e2540; }
+.gb-ret { margin: 0 0 .6rem; min-height: 1.4em; overflow-wrap: anywhere; }
+@media print { .group-sim .ss-bar { display: none; } }
+
+/* zone-sim: o mesmo instante em vários relógios (assets/zone-sim.js). Reutiliza ss-say, ss-bar, ss-count e bs-info. */
+.zone-sim { margin: 1.5rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: 8px; background: #121215; }
+.zone-sim:focus-visible { outline: none; border-color: var(--accent-2); }
+.zs-instant { margin: .9rem 0 .6rem; }
+.zs-instant code { color: #f1fa8c; }
+.zs-rows { display: flex; flex-direction: column; gap: .4rem; }
+.zs-row { display: grid; grid-template-columns: minmax(0, 2fr) 1fr 1fr; align-items: center; gap: .6rem; padding: .5rem .8rem;
+  border: 1px solid #3a3a46; border-radius: 6px; background: #1a1a20; }
+.zs-row strong { font-size: 1.25rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.zs-day { text-align: right; font-variant-numeric: tabular-nums; }
+.zs-other { border-color: var(--accent); background: #2b1a26; }
+.zs-other .zs-day { color: var(--accent); }
+@media print { .zone-sim .ss-bar { display: none; } }
+
+/* graph-sim: o grafo de commits do Git (assets/graph-sim.js). Prefixo gg- (o gs- é do git-sim). Reutiliza ss-say, ss-bar e ss-count. */
+.graph-sim { margin: 1.5rem 0; padding: 1rem 1.1rem; border: 1px solid var(--rule); border-radius: 8px; background: #121215; }
+.graph-sim:focus-visible { outline: none; border-color: var(--accent-2); }
+.gg-cmd { margin: .8rem 0; font-size: .8rem; color: #f1fa8c; min-height: 4.8rem; }
+.gg-svg { display: block; width: 100%; height: auto; font-family: "Cascadia Code", Consolas, monospace; }
+.gg-line { stroke: #6272a4; stroke-width: 2.5; }
+.gg-commit circle { fill: #282a36; stroke: #8be9fd; stroke-width: 2; }
+.gg-commit text { fill: #f8f8f2; font-size: 15px; font-weight: 600; }
+.gg-commit.gg-new circle { fill: #2e2540; stroke: var(--accent-2); stroke-width: 3.5; }
+.gg-ref rect { fill: #1a1a20; stroke: #6272a4; }
+.gg-ref text { fill: #f8f8f2; font-size: 12px; }
+.gg-ref.gg-remote rect { stroke-dasharray: 4 3; }
+.gg-ref.gg-head rect { stroke: var(--accent); }
+.gg-ref.gg-head text { fill: var(--accent); }
+.gg-ref.gg-new rect { fill: #2e2540; }
+.gg-line.gg-ghost, .gg-commit.gg-ghost { opacity: .25; stroke-dasharray: 5 4; }
+@media print { .graph-sim .ss-bar { display: none; } }

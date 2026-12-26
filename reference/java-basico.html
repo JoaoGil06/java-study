@@ -714,6 +714,273 @@ for (Map.Entry&lt;String, Integer&gt; e : count.entrySet()) {
 </table>
 <p><strong>Armadilhas:</strong> <code>put</code> numa key existente substitui (devolve o value antigo); <code>int x = map.get(key)</code> com a key em falta dá <code>NullPointerException</code> (unboxing de <code>null</code>); uma class tua como key precisa de <code>equals</code> e <code>hashCode</code>.</p>
 
+<h2 id="hashmap-por-dentro">HashMap por dentro (fase 4)</h2>
+<p>Lição: <a href="../lessons/0032-hashmap-por-dentro.html">32</a>. Fontes: Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/HashMap.html"><code>HashMap</code></a>; Princeton, <a href="https://algs4.cs.princeton.edu/34hash/">Hash Tables</a>.</p>
+<ol class="steps">
+  <li><code>key.hashCode()</code> → número → <strong>bucket</strong> (posição num array).</li>
+  <li>Dentro desse bucket, <code>equals</code> com cada key que lá está.</li>
+  <li>Encontrou: devolve ou substitui o value. Não encontrou: <code>get</code> dá <code>null</code>, <code>put</code> acrescenta o par.</li>
+</ol>
+<table>
+  <thead><tr><th>Facto</th><th>Porquê / consequência</th></tr></thead>
+  <tbody>
+    <tr><td><code>get</code>/<code>put</code> em O(1), em média</td><td>só olha para um bucket, com poucos pares</td></tr>
+    <tr><td><strong>Collision</strong>: keys diferentes no mesmo bucket</td><td>normal; o <code>equals</code> distingue-as</td></tr>
+    <tr><td><strong>Resize</strong>: 16 buckets; dobra quando os pares passam de 75 %</td><td>mantém os buckets quase vazios; a ordem pode mudar</td></tr>
+    <tr><td>Falta o <code>hashCode</code> (só há <code>equals</code>)</td><td><code>get</code> com uma key igual dá <code>null</code></td></tr>
+    <tr><td>Muda um field usado no <code>hashCode</code> depois do <code>put</code></td><td>o par fica lá, mas ninguém o encontra (leak)</td></tr>
+    <tr><td><code>hashCode</code> sempre igual</td><td>resultados certos, mas O(n)</td></tr>
+    <tr><td><code>hash % n</code> pode ser negativo</td><td><code>Math.floorMod(hash, n)</code> dá sempre de 0 a n − 1</td></tr>
+  </tbody>
+</table>
+
+<h2 id="immutable-collections">Coleções immutable e defensive copies (fase 4)</h2>
+<p>Lição: <a href="../lessons/0033-colecoes-immutable-e-defensive-copies.html">33</a>. Fontes: Oracle, <a href="https://docs.oracle.com/en/java/javase/25/core/creating-immutable-lists-sets-and-maps.html">Creating Unmodifiable Lists, Sets, and Maps</a>; Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html"><code>List</code></a>.</p>
+<table>
+  <thead><tr><th></th><th>Mostra as mudanças do original?</th><th>Aceita <code>add</code>?</th></tr></thead>
+  <tbody>
+    <tr><td><code>x = cart</code> (com ou sem <code>final</code>)</td><td>sim: é a mesma lista</td><td>sim</td></tr>
+    <tr><td><code>Collections.unmodifiableList(cart)</code> (janela)</td><td>sim</td><td>não</td></tr>
+    <tr><td><code>new ArrayList&lt;&gt;(cart)</code></td><td>não</td><td>sim</td></tr>
+    <tr><td><code>List.copyOf(cart)</code> (fotografia)</td><td>não</td><td>não</td></tr>
+  </tbody>
+</table>
+<p>"Não aceita" = <code>UnsupportedOperationException</code>, em runtime. <code>Set.copyOf</code> e <code>Map.copyOf</code>: iguais. Nenhum aceita <code>null</code> lá dentro.</p>
+<ul>
+  <li><strong>Duas portas:</strong> copiar à entrada (constructor) e não entregar a lista interna à saída (accessor).</li>
+  <li><strong><code>record</code> com uma <code>List</code></strong> não é immutable sozinho: copiar no compact constructor.</li>
+  <li><strong>Cópia superficial:</strong> os elementos são os mesmos objects; se puderem mudar, a mudança vê-se na cópia.</li>
+</ul>
+
+<h2 id="iterator">Iterator e ConcurrentModificationException (fase 4)</h2>
+<p>Lição: <a href="../lessons/0034-iterator-e-concurrentmodificationexception.html">34</a>. Fontes: Java Tutorials, <a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/collection.html">The Collection Interface</a>; Javadoc de <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Iterator.html"><code>Iterator</code></a>.</p>
+<pre><code class="language-java">Iterator&lt;String&gt; it = skus.iterator();   // for each does this behind the scenes
+while (it.hasNext()) {
+    if (it.next().equals("MUG")) {        // next() once per turn
+        it.remove();                      // the iterator, not the list
+    }
+}</code></pre>
+<table>
+  <thead><tr><th>Remover num ciclo</th><th>Resultado</th></tr></thead>
+  <tbody>
+    <tr><td>for each + <code>list.remove(x)</code></td><td><code>ConcurrentModificationException</code> no <code>next()</code> seguinte; se for o penúltimo, sem erro, mas salta o último</td></tr>
+    <tr><td><code>for</code> com <code>i++</code> + <code>list.remove(i)</code></td><td>sem erro, mas salta o vizinho</td></tr>
+    <tr><td><code>it.remove()</code></td><td>certo, também em <code>map.entrySet().iterator()</code></td></tr>
+    <tr><td>lista nova com os que ficam</td><td>certo, numa só passagem</td></tr>
+  </tbody>
+</table>
+<p>Basta uma thread. A deteção é best-effort: não haver exception não prova que o ciclo está certo. Num <code>Map</code>, <code>put</code> numa key existente não conta como mudança.</p>
+
+<h2 id="exceptions">Exceptions: try, catch, finally (fase 5)</h2>
+<p>Lição: <a href="../lessons/0035-exceptions-try-catch-finally.html">35</a>. Fontes: <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.3">JLS §11.3</a> e <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.2">§14.20.2</a>.</p>
+<pre><code class="language-java">warehouse.open();                         // outside the try
+try {
+    pack(order);
+} catch (IllegalArgumentException e) {    // specific first
+    throw new IllegalStateException("Not packed: " + id, e);  // cause
+} finally {
+    warehouse.close();                    // success, exception or return
+}</code></pre>
+<table>
+  <thead><tr><th>O que sai do <code>try</code></th><th>O que corre</th></tr></thead>
+  <tbody>
+    <tr><td>nada</td><td><code>finally</code>, e segue depois do bloco</td></tr>
+    <tr><td>exception que um <code>catch</code> aceita</td><td>esse <code>catch</code>, <code>finally</code>, e segue depois do bloco</td></tr>
+    <tr><td>exception que nenhum <code>catch</code> aceita</td><td><code>finally</code>, o frame sai da stack e a exception sobe</td></tr>
+    <tr><td><code>return</code></td><td><code>finally</code>, e só depois o valor é entregue</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>Sabes resolver? Apanha. Falta contexto? Relança com a cause. Nenhum dos dois? Deixa subir.</li>
+  <li>Nunca: <code>catch</code> vazio, <code>catch (Exception e)</code> para continuar, <code>return</code> no <code>finally</code> (faz desaparecer a exception).</li>
+</ul>
+
+<h2 id="checked-unchecked">Checked vs unchecked (fase 5)</h2>
+<p>Lição: <a href="../lessons/0036-checked-vs-unchecked-e-exceptions-de-dominio.html">36</a>. Fontes: <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.1.1">JLS §11.1.1</a>; Java Tutorials, <a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html">Unchecked Exceptions: The Controversy</a>.</p>
+<p>A pergunta que as separa: <strong>o javac obriga quem chama a pensar nesta falha?</strong> Ao correr, são iguais: sobem pela stack e apanham-se com o mesmo <code>catch</code>.</p>
+<table>
+  <thead><tr><th></th><th>Checked</th><th>Unchecked</th></tr></thead>
+  <tbody>
+    <tr><td>Superclass</td><td><code>Exception</code>, fora da <code>RuntimeException</code></td><td><code>RuntimeException</code> (e <code>Error</code>)</td></tr>
+    <tr><td>O javac obriga</td><td>a apanhar ou a declarar com <code>throws</code></td><td>a nada</td></tr>
+    <tr><td>Exemplos</td><td><code>IOException</code>, <code>SQLException</code></td><td><code>IllegalStateException</code>, <code>NullPointerException</code></td></tr>
+    <tr><td>Spring, por omissão</td><td>não desfaz a transação</td><td>desfaz a transação</td></tr>
+    <tr><td>As tuas</td><td>raramente</td><td>quase sempre</td></tr>
+  </tbody>
+</table>
+<pre><code class="language-java">public class OutOfStockException extends RuntimeException {   // domain exception
+    private final int available;
+
+    public OutOfStockException(String sku, int available) {
+        super("Only " + available + " left of " + sku);       // getMessage()
+        this.available = available;
+    }
+
+    public int available() { return available; }              // data for the catch
+}</code></pre>
+<p>Cria um tipo novo só quando alguém o vai apanhar para fazer algo diferente. No <code>catch</code>, usa os dados, nunca o texto da mensagem.</p>
+
+<h2 id="try-with-resources">try-with-resources (fase 5)</h2>
+<p>Lição: <a href="../lessons/0037-try-with-resources.html">37</a>. Fontes: <a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/tryResourceClose.html">Java Tutorials</a> e <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.3">JLS §14.20.3</a>.</p>
+<pre><code class="language-java">class Connection implements AutoCloseable {
+    @Override
+    public void close() { ... }           // no "throws": callers have nothing to catch
+}
+
+try (Connection connection = open();      // opened first, closed last
+     Statement statement = connection.createStatement()) {
+    statement.save(order);
+}                                         // both closed: success, exception or return</code></pre>
+<table>
+  <thead><tr><th>Pergunta</th><th>Resposta</th></tr></thead>
+  <tbody>
+    <tr><td>O que entra nos parênteses?</td><td>só o que implementa <code>AutoCloseable</code></td></tr>
+    <tr><td>Por que ordem fecham?</td><td>do último para o primeiro, e antes do <code>catch</code> e do <code>finally</code></td></tr>
+    <tr><td>O corpo e o <code>close()</code> falham?</td><td>sobe a do corpo; a do <code>close()</code> vai em <code>Suppressed</code></td></tr>
+    <tr><td>Quem fecha?</td><td>quem abriu; nunca feches o que recebeste como parâmetro</td></tr>
+  </tbody>
+</table>
+<p>Fechar duas vezes deve ser inofensivo: o Javadoc do <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/AutoCloseable.html"><code>AutoCloseable</code></a> recomenda-o.</p>
+
+<h2 id="optional">Optional (fase 5)</h2>
+<p>Lição: <a href="../lessons/0038-optional-a-ausencia-sem-null.html">38</a>. Fonte: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html">Javadoc</a>.</p>
+<pre><code class="language-java">Optional&lt;Order&gt; findById(String id) {            // the signature says: maybe nothing
+    return Optional.ofNullable(orders.get(id));
+}
+
+Optional&lt;Order&gt; found = findById("A-9");
+if (found.isEmpty()) {
+    return "Order not found";
+}
+Order order = found.get();                       // safe: already checked</code></pre>
+<table>
+  <thead><tr><th>Pergunta</th><th>Resposta</th></tr></thead>
+  <tbody>
+    <tr><td><code>of</code> ou <code>ofNullable</code>?</td><td><code>of(null)</code> lança <code>NullPointerException</code>; <code>ofNullable(null)</code> fica vazio</td></tr>
+    <tr><td>O que faz <code>get()</code> ou <code>orElseThrow()</code> num vazio?</td><td><code>NoSuchElementException</code></td></tr>
+    <tr><td>O que pôr no <code>orElse</code>?</td><td>só um valor que já tens: o argumento é calculado sempre, haja valor ou não</td></tr>
+    <tr><td>Podem ser vários resultados?</td><td><code>List</code> vazia, sem <code>Optional</code></td></tr>
+    <tr><td>Não haver é um erro?</td><td>exception, sem <code>Optional</code></td></tr>
+    <tr><td>Onde não se usa?</td><td>em fields e em parâmetros; e nunca devolvas <code>null</code> no lugar de um <code>Optional</code></td></tr>
+  </tbody>
+</table>
+
+<h2 id="lambdas">Lambdas e functional interfaces (fase 5)</h2>
+<p>Lição: <a href="../lessons/0039-lambdas-passar-codigo-como-argumento.html">39</a>. Fonte: <a href="https://docs.oracle.com/javase/tutorial/java/javaOO/lambdaexpressions.html">Java Tutorials</a>.</p>
+<pre><code class="language-java">Predicate&lt;Order&gt; isLarge = order -> order.total() > 100;   // nothing runs yet
+isLarge.test(order);                                       // runs now
+
+Order order = findById(id).orElseThrow(() -> new OrderNotFoundException(id));</code></pre>
+<table>
+  <thead><tr><th>Interface</th><th>Recebe</th><th>Devolve</th><th>Method</th></tr></thead>
+  <tbody>
+    <tr><td><code>Predicate&lt;T&gt;</code></td><td><code>T</code></td><td><code>boolean</code></td><td><code>test</code></td></tr>
+    <tr><td><code>Function&lt;T, R&gt;</code></td><td><code>T</code></td><td><code>R</code></td><td><code>apply</code></td></tr>
+    <tr><td><code>Consumer&lt;T&gt;</code></td><td><code>T</code></td><td>nada</td><td><code>accept</code></td></tr>
+    <tr><td><code>Supplier&lt;T&gt;</code></td><td>nada</td><td><code>T</code></td><td><code>get</code></td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>Pergunta</th><th>Resposta</th></tr></thead>
+  <tbody>
+    <tr><td>Onde cabe uma lambda?</td><td>numa functional interface: um só method abstract</td></tr>
+    <tr><td>Quando corre?</td><td>quando alguém chama o method da interface, e de novo a cada chamada</td></tr>
+    <tr><td><code>orElse</code> ou <code>orElseGet</code>?</td><td><code>orElse</code> para um valor que já tens; <code>orElseGet</code> se for preciso criar ou ir buscar</td></tr>
+    <tr><td>Que variáveis locais pode usar?</td><td>só as <em>effectively final</em>: as que nunca mudam depois de receber o valor</td></tr>
+  </tbody>
+</table>
+
+<h2 id="comparator">Comparator e Comparable (fase 5)</h2>
+<p>Lição: <a href="../lessons/0040-comparator-ordenar-por-varios-criterios.html">40</a>. Fonte: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Comparator.html">Javadoc</a>.</p>
+<pre><code class="language-java">orders.sort(Comparator.comparing(Order::total));              // smallest first
+orders.sort(Comparator.comparing(Order::total).reversed());   // largest first
+orders.sort(Comparator.comparing(Order::priority)
+        .thenComparing(Order::total));                        // total only breaks ties</code></pre>
+<table>
+  <thead><tr><th>Pergunta</th><th>Resposta</th></tr></thead>
+  <tbody>
+    <tr><td>O que devolve <code>compare(a, b)</code>?</td><td>negativo: <code>a</code> antes; zero: empate; positivo: <code>a</code> depois</td></tr>
+    <tr><td><code>Comparable</code> ou <code>Comparator</code>?</td><td><code>Comparable</code>: uma ordem óbvia, dentro da class; <code>Comparator</code>: várias ordens, fora dela</td></tr>
+    <tr><td>O <code>sort</code> devolve uma lista nova?</td><td>não, muda a própria; numa immutable, <code>UnsupportedOperationException</code></td></tr>
+    <tr><td>E os empates?</td><td>ficam pela ordem em que estavam (<em>stable sort</em>)</td></tr>
+    <tr><td>Porque não <code>a.x() - b.x()</code>?</td><td>overflow: o sinal troca, sem exception</td></tr>
+    <tr><td>E <code>a.total().subtract(b.total()).intValue()</code>?</td><td>o <code>intValue()</code> corta os cêntimos: <code>0.80</code> passa a <code>0</code>, um falso empate</td></tr>
+    <tr><td><code>cannot find symbol</code> antes de <code>.reversed()</code>?</td><td>usa <code>Order::total</code> em vez de <code>order -&gt; order.total()</code></td></tr>
+  </tbody>
+</table>
+
+<h2 id="streams">Stream API (fase 5)</h2>
+<p>Lição: <a href="../lessons/0041-stream-api-e-porque-e-lazy.html">41</a>. Fonte: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/package-summary.html">Javadoc</a>.</p>
+<pre><code class="language-java">List&lt;String&gt; ids = orders.stream()
+        .filter(order -> order.paid())    // keep the "yes"
+        .map(order -> order.id())         // swap each one for something else
+        .toList();                        // nothing runs without a terminal operation</code></pre>
+<table>
+  <thead><tr><th>Operation</th><th>Tipo</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><code>filter(Predicate)</code></td><td>intermediate</td><td>só deixa passar os "sim"</td></tr>
+    <tr><td><code>map(Function)</code></td><td>intermediate</td><td>troca cada elemento pelo resultado, um para um</td></tr>
+    <tr><td><code>sorted(Comparator)</code></td><td>intermediate</td><td>ordena o que passa; espera por todos, por isso filtra antes</td></tr>
+    <tr><td><code>toList()</code></td><td>terminal</td><td>uma <code>List</code> immutable</td></tr>
+    <tr><td><code>findFirst()</code></td><td>terminal</td><td>o primeiro, num <code>Optional</code>; para logo que o encontra</td></tr>
+    <tr><td><code>anyMatch(Predicate)</code></td><td>terminal</td><td><code>true</code> se houver pelo menos um; para logo que o encontra</td></tr>
+  </tbody>
+</table>
+<table>
+  <thead><tr><th>Pergunta</th><th>Resposta</th></tr></thead>
+  <tbody>
+    <tr><td>O que quer dizer lazy?</td><td>as intermediate operations só correm quando há uma terminal, e só para os elementos necessários</td></tr>
+    <tr><td>Por que ordem corre?</td><td>um elemento de cada vez, pelo pipeline todo</td></tr>
+    <tr><td>Muda a lista de origem?</td><td>não, ao contrário do <code>List.sort</code></td></tr>
+    <tr><td><code>stream has already been operated upon or closed</code>?</td><td>usaste a mesma stream duas vezes: chama <code>.stream()</code> de novo</td></tr>
+  </tbody>
+</table>
+
+<h3 id="streams-group">Somar e agrupar</h3>
+<p>Lição: <a href="../lessons/0042-stream-api-somar-e-agrupar.html">42</a>. Fonte: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Collectors.html">Javadoc de <code>Collectors</code></a>.</p>
+<pre><code class="language-java">BigDecimal sum = orders.stream()
+        .map(Order::total)
+        .reduce(BigDecimal.ZERO, BigDecimal::add);    // start, how to join
+
+Map&lt;String, BigDecimal&gt; totalByCustomer = orders.stream()
+        .collect(Collectors.groupingBy(
+                Order::customerId,
+                Collectors.reducing(
+                        BigDecimal.ZERO, Order::total, BigDecimal::add)));</code></pre>
+<table>
+  <thead><tr><th>Queres</th><th>Terminal</th><th>Recebes</th></tr></thead>
+  <tbody>
+    <tr><td>contar</td><td><code>count()</code></td><td><code>long</code></td></tr>
+    <tr><td>um total</td><td><code>reduce(start, join)</code></td><td>um valor; o <code>start</code> se não houver elementos</td></tr>
+    <tr><td>os de cada grupo</td><td><code>collect(groupingBy(key))</code></td><td><code>Map&lt;K, List&lt;T&gt;&gt;</code></td></tr>
+    <tr><td>quantos por grupo</td><td><code>collect(groupingBy(key, counting()))</code></td><td><code>Map&lt;K, Long&gt;</code> (compara com <code>equals</code>)</td></tr>
+    <tr><td>o total por grupo</td><td><code>collect(groupingBy(key, reducing(start, what, join)))</code></td><td><code>Map&lt;K, V&gt;</code></td></tr>
+  </tbody>
+</table>
+<p>Um grupo sem elementos <strong>não aparece</strong> no <code>Map</code>: o <code>get</code> dá <code>null</code>, por isso usa <code>getOrDefault</code>. A ordem das keys não é garantida.</p>
+
+<h2 id="java-time">Datas com <code>java.time</code> (fase 5)</h2>
+<p>Lição: <a href="../lessons/0043-datas-com-java-time.html">43</a>. Fonte: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/package-summary.html">Javadoc</a>.</p>
+<table>
+  <thead><tr><th>Tipo</th><th>O que guarda</th><th>Exemplo</th></tr></thead>
+  <tbody>
+    <tr><td><code>Instant</code></td><td>o momento exato, igual para todos</td><td>quando foi paga a encomenda</td></tr>
+    <tr><td><code>LocalDate</code></td><td>um dia do calendário, sem horas</td><td>nascimento, último dia para devolver</td></tr>
+    <tr><td><code>LocalDateTime</code></td><td>dia e hora, sem fuso: não é um instante</td><td>o que vem de um formulário</td></tr>
+    <tr><td><code>ZonedDateTime</code></td><td>dia, hora e fuso</td><td>"abre às 9:00, em Lisboa"</td></tr>
+  </tbody>
+</table>
+<pre><code class="language-java">ZoneId lisbon = ZoneId.of("Europe/Lisbon");
+LocalDate day = placedAt.atZone(lisbon).toLocalDate();    // Instant to day
+day.plusDays(14);                                         // a new date
+day.isAfter(limit);                                       // false on the same day</code></pre>
+<ul>
+  <li>O que aconteceu guarda-se como <code>Instant</code>; o dia calcula-se com um fuso escolhido por ti.</li>
+  <li><code>ZoneId.systemDefault()</code>, <code>LocalDate.now()</code> e <code>LocalDateTime.now()</code> usam o fuso do computador: dão respostas diferentes no PC e no servidor. Testar: <code>java "-Duser.timezone=UTC" Main.java</code>.</li>
+  <li>São todos immutable: guarda o resultado. Compara com <code>equals</code>, <code>isBefore</code> e <code>isAfter</code>.</li>
+  <li><code>plusMonths</code> encurta para o último dia do mês: conta sempre a partir da data original.</li>
+</ul>
+
 <h2>Ler um compilation error (erro de compilação)</h2>
 <pre class="err"><code>Order.java:3: error: incompatible types: String cannot be converted to int
     int quantity = "three";

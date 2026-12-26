@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 35 · Exceptions: try, catch, finally</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 35 · ~25 min · Fase 5: Java moderno · 1/8</p>
+  <h1>Exceptions: <code>try</code>, <code>catch</code>, <code>finally</code></h1>
+  <p class="subtitle">Já sabes lançar exceptions. Agora decides quem as apanha, o que corre pelo caminho, e como um cartão recusado não estraga a cobrança de
+  todos os outros clientes.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em produção</strong>: um job noturno para a meio porque um cliente em 500 falhou, ou uma ligação que nunca é fechada.</li>
+    <li><strong>Em entrevista</strong>: "o <code>finally</code> corre sempre?" e "porque é que <code>catch (Exception e)</code> é má ideia?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="A linha isPaid = true correu antes de o authorize() lançar a exception, e nada a desfaz. Uma exception interrompe o method, mas não repõe os fields. Por isso, muda o estado só depois de a operação correr bem (Lição 14).">
+  <p class="q">1. O <code>authorize()</code> lança uma exception: o cartão foi recusado. Quanto vale <code>isPaid</code> depois?</p>
+<pre><code class="language-java">public void pay() {
+    isPaid = true;
+    authorize();
+}</code></pre>
+  <div class="opts">
+    <button>true: a linha já tinha corrido</button>
+    <button>false: a exception repõe o valor</button>
+    <button>false: o method não chegou ao fim</button>
+    <button>null: o field ficou sem valor</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O final do record só impede trocar a reference. A lista é a mesma dentro e fora, por isso o add vê-se nos dois lados. Resolve-se com lines = List.copyOf(lines) no compact constructor (Lição 33).">
+  <p class="q">2. O que dá a última linha?</p>
+<pre><code class="language-java">record Order(List&lt;String&gt; lines) { }
+
+List&lt;String&gt; skus = new ArrayList&lt;&gt;(List.of("MUG"));
+Order order = new Order(skus);
+skus.add("CAP");
+order.lines().size();</code></pre>
+  <div class="opts">
+    <button>2: a lista é partilhada</button>
+    <button>1: o record é immutable</button>
+    <button>1: o record copiou a lista</button>
+    <button>Uma exception: a lista é final</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O equals diz que são a mesma key, por isso o put substitui o value: fica 3, e as 5 azuis desaparecem sem erro (Lições 31 e 32).">
+  <p class="q">3. O <code>Variant</code> só compara <code>sku</code> e <code>size</code> no <code>equals</code>. Guardas 5 unidades da M azul e depois 3 da M vermelha, com o
+  mesmo SKU. O que fica no <code>Map</code>?</p>
+  <div class="opts">
+    <button>Um par, com 3 unidades</button>
+    <button>Um par, com 5 unidades</button>
+    <button>Um par, com 8 unidades</button>
+    <button>Dois pares, com 5 e 3</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O MUG é o primeiro de três: a lista muda, e o next() seguinte dá pela diferença. Só escapava sem erro se fosse o penúltimo (Lição 34).">
+  <p class="q">4. A lista <code>cart</code> tem MUG, CAP, HAT. Um for each chama <code>cart.remove("MUG")</code> quando encontra o MUG. O que acontece?</p>
+  <div class="opts">
+    <button>Rebenta no next() seguinte</button>
+    <button>Rebenta na linha do remove</button>
+    <button>Remove o MUG e salta o CAP</button>
+    <button>Remove o MUG e visita todos</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. Três blocos</h2>
+<table>
+  <tr><th>Bloco</th><th>Quando corre</th></tr>
+  <tr><td><code>try</code> (tentar)</td><td>sempre, até ao fim ou até à primeira exception</td></tr>
+  <tr><td><code>catch</code> (apanhar)</td><td>só se sair do <code>try</code> uma exception do tipo que ele declara</td></tr>
+  <tr><td><code>finally</code> (no fim)</td><td>nos dois casos, à saída</td></tr>
+</table>
+<p>Quando há um <code>throw</code>, a JVM procura um <code>catch</code> que sirva. Se o method atual não o tem, o frame dele sai da stack e a procura continua em quem o
+chamou. Chama-se <strong>stack unwinding</strong> (desenrolar da stack). A especificação diz que o controlo passa para "<em>the nearest dynamically enclosing catch
+clause</em>": o <code>catch</code> mais próximo, a subir pela call stack
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.3">JLS §11.3</a>).</p>
+
+<p>O cartão é recusado no <code>charge()</code>. Antes de cada clique, prevê a linha seguinte:</p>
+<div class="stack-sim code-wide">
+<pre><code class="language-java">void main() {
+    try {
+        checkout();
+        IO.println("Order paid");
+    } catch (IllegalStateException e) {
+        IO.println("Try again: " + e.getMessage());
+    }
+    IO.println("Page sent");
+}
+void checkout() {
+    IO.println("Stock locked");
+    try {
+        charge();
+        IO.println("Email sent");
+    } finally {
+        IO.println("Stock released");
+    }
+    IO.println("Invoice created");
+}
+void charge() {
+    throw new IllegalStateException("Card declined");
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 3, "say": "O <code>main</code> entra no <code>try</code> e chama o <code>checkout()</code>.",
+    "stack": [ { "name": "main" } ] },
+  { "line": 11, "say": "O <code>checkout()</code> reserva o stock. Se algo correr mal a partir daqui, alguém tem de o libertar.",
+    "stack": [ { "name": "main", "at": 3 }, { "name": "checkout" } ],
+    "out": "Stock locked" },
+  { "line": 13, "say": "Entra no <code>try</code> dele e chama o <code>charge()</code>.",
+    "stack": [ { "name": "main", "at": 3 }, { "name": "checkout" } ] },
+  { "line": 21, "say": "O <code>throw</code> interrompe o <code>charge()</code>, que não tem <code>catch</code>. Prevê: que linha corre a seguir?",
+    "stack": [ { "name": "main", "at": 3 }, { "name": "checkout", "at": 13 }, { "name": "charge", "vars": [["exception", "Card declined"]] } ] },
+  { "line": 16, "say": "O frame do <code>charge()</code> saiu. O <code>checkout()</code> também não tem <code>catch</code>, mas tem <code>finally</code>: corre antes de o frame sair. A linha 14 foi saltada. E a 18, vai correr?",
+    "stack": [ { "name": "main", "at": 3 }, { "name": "checkout", "vars": [["exception", "a caminho"]] } ],
+    "out": "Stock released" },
+  { "line": 6, "say": "Não. A exception continua a subir, e o frame do <code>checkout()</code> sai. O <code>main</code> tem um <code>catch</code> do tipo certo: a exception para aqui.",
+    "stack": [ { "name": "main", "vars": [["e", "Card declined"]] } ],
+    "out": "Try again: Card declined" },
+  { "line": 8, "say": "Depois do <code>catch</code>, o programa segue normalmente a seguir ao bloco. Não volta à linha 4.",
+    "stack": [ { "name": "main" } ],
+    "out": "Page sent" }
+]
+</script>
+</div>
+<p>Se nenhum method tiver um <code>catch</code> que sirva, a thread acaba e o stack trace é impresso. É o que tens visto até aqui.</p>
+
+<h2>2. Qual dos <code>catch</code> corre</h2>
+<p>O primeiro, de cima para baixo, cujo tipo sirva à exception. Uma superclass também serve, por isso o mais específico vem primeiro:</p>
+<pre><code class="language-java">try {
+    quantity = Integer.parseInt(text);
+} catch (NumberFormatException e) {      // specific first
+    quantity = 1;
+} catch (RuntimeException e) {           // its superclass after
+    report(e);
+}</code></pre>
+<p>Pela ordem inversa não compila: o segundo nunca podia correr.</p>
+<pre class="err"><code>error: exception NumberFormatException has already been caught</code></pre>
+<p>Se dois tipos têm a mesma resposta, junta-os: <code>catch (NumberFormatException | NullPointerException e)</code>.</p>
+
+<h2>3. O <code>finally</code> é para arrumar</h2>
+<p>Liberta stock, fecha ligações, apaga ficheiros temporários. Corre mesmo que haja um <code>return</code> dentro do <code>try</code>
+(<a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/finally.html">Java Tutorials</a>). A exceção à regra é a JVM desligar-se a meio.</p>
+<pre><code class="language-java">warehouse.open();            // outside: if it fails, nothing to close
+try {
+    pack(order);
+} finally {
+    warehouse.close();       // success, exception or return
+}</code></pre>
+<div class="callout">
+  <span class="label">A armadilha</span>
+  <p>Nunca ponhas <code>return</code> dentro do <code>finally</code>. Substitui a exception que ia a subir, e ela desaparece: "<em>discarded and forgotten</em>", nas palavras da
+  <a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.2">JLS §14.20.2</a>.</p>
+</div>
+
+<h2>4. Apanhar, deixar subir ou relançar</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  Q["Pode sair uma exception daqui"]
+  Q -->|"sei o que fazer"| A["catch: resolve e continua"]
+  Q -->|"não sei, mas falta contexto"| B["catch e relança com a causa"]
+  Q -->|"não sei"| C["sem catch: deixa subir"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class C focus;
+</pre>
+<figcaption>Deixar subir é a escolha por omissão. Só apanhas quando tens uma resposta melhor do que parar.</figcaption>
+</figure>
+<p>Ao relançar, passa a exception original como último argumento, a <strong>cause</strong> (causa):</p>
+<pre><code class="language-java">int parseQuantity(String text) {
+    try {
+        return Integer.parseInt(text);
+    } catch (NumberFormatException e) {
+        throw new IllegalArgumentException("Bad quantity: " + text, e);
+    }
+}</code></pre>
+<pre class="err"><code>java.lang.IllegalArgumentException: Bad quantity: three
+	at ...
+Caused by: java.lang.NumberFormatException: For input string: "three"</code></pre>
+<p>Sem o <code>e</code>, o <code>Caused by</code> desaparece, e com ele a pista para o sítio onde tudo começou.</p>
+
+<h3>Dois erros que escondem bugs</h3>
+<pre><code class="language-java">try {
+    sendInvoice(order);
+} catch (IllegalStateException e) {
+    // nothing: the invoice was never sent, and nobody knows
+}
+
+try {
+    total = calculateTotal(order);
+} catch (Exception e) {      // also catches your own bugs
+    total = BigDecimal.ZERO;
+}</code></pre>
+<ul>
+  <li>O primeiro <strong>engole</strong> (swallow) a exception. No mínimo, regista-a.</li>
+  <li>O segundo apanha demais: um bug teu passa a ser uma encomenda de 0 €. Apanha o tipo que esperas, e só esse.</li>
+</ul>
+<p>Ignorar exceptions é o Item 77 do <em>Effective Java</em>; traduzir uma exception e guardar a causa é o Item 73.</p>
+
+<h2>Apanhar aqui ou não?</h2>
+<div class="sort-drop" data-prompt="O que fazes no sítio descrito em cada cartão?">
+  <div class="sd-bucket" data-key="catch">Apanha, resolve e continua</div>
+  <div class="sd-bucket" data-key="wrap">Apanha e relança com a causa</div>
+  <div class="sd-bucket" data-key="up">Deixa subir</div>
+  <div class="sd-item" data-key="catch" data-why="Há uma resposta: regista a recusa deste cliente e passa ao seguinte.">Num job que cobra 500 clientes, o cartão de um deles é recusado</div>
+  <div class="sd-item" data-key="catch" data-why="A encomenda está paga. Regista-se a falha e tenta-se o email mais tarde.">A encomenda já está paga, e o envio do email de confirmação falha</div>
+  <div class="sd-item" data-key="catch" data-why="As sugestões são secundárias: a página abre sem elas.">Na página de um produto, falha o serviço que dá "também podes gostar"</div>
+  <div class="sd-item" data-key="up" data-why="É um bug. Apanhá-lo aqui só o esconde: corrige-se o cálculo.">O cálculo do total lança uma <code>NullPointerException</code></div>
+  <div class="sd-item" data-key="up" data-why="Este method não sabe falar com o cliente. Quem recebeu o pedido sabe.">Um method interno cria uma linha com quantidade 0, e o constructor recusa-a com uma mensagem clara</div>
+  <div class="sd-item" data-key="up" data-why="Sem base de dados, este method não consegue dar uma resposta certa. Uma lista vazia seria mentira.">O method que lê as encomendas perde a ligação à base de dados, a meio</div>
+  <div class="sd-item" data-key="wrap" data-why="A mensagem original não diz a linha. Relança com ela, e guarda a causa.">Ao importar um ficheiro, sai <code>For input string: "x"</code>, e quem chama precisa de saber em que linha</div>
+  <div class="sd-item" data-key="wrap" data-why="Falta dizer que encomenda era. Acrescentas esse contexto e guardas a causa.">Sai só <code>Timeout</code> de um serviço externo, e quem investiga precisa do número da encomenda</div>
+</div>
+
+<h2>No caderno: que linhas saem?</h2>
+<p>Escreve a saída completa, por ordem. Atenção à terceira chamada.</p>
+<pre><code class="language-java">void main() {
+    IO.println(ship("P-1"));
+    IO.println(ship(""));
+    IO.println(ship(null));
+}
+String ship(String parcel) {
+    try {
+        if (parcel.isEmpty()) {
+            throw new IllegalArgumentException("Empty");
+        }
+        IO.println("packed " + parcel);
+        return "sent";
+    } catch (IllegalArgumentException e) {
+        IO.println("refused");
+        return "kept";
+    } finally {
+        IO.println("label printed");
+    }
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+<pre class="out"><code>packed P-1
+label printed
+sent
+refused
+label printed
+kept
+label printed
+Exception in thread "main" java.lang.NullPointerException: ...</code></pre>
+  <p>O <code>finally</code> corre antes de o valor do <code>return</code> chegar ao <code>main</code>. Na terceira chamada, a <code>NullPointerException</code> não é uma
+  <code>IllegalArgumentException</code>: o <code>catch</code> não serve, o <code>finally</code> corre, e a exception sobe.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0035-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0035\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0035\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 7 testes da pasta <code>test</code>: 4 vermelhos e 3 verdes. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~10 min, um só method)</h2>
+<p><strong>A situação:</strong> todas as noites a loja cobra as subscrições. Hoje, o primeiro cartão recusado para a cobrança de toda a gente, e a ligação à empresa dos
+cartões fica aberta.</p>
+<pre><code class="language-java">// The card of C-102 is refused
+List&lt;String&gt; customerIds = List.of("C-101", "C-102", "C-103");
+ChargeReport report = billing.chargeAll(customerIds);
+report.charged();        // 2
+report.failures();       // [C-102: Card declined]
+                         // and the connection is closed</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> corrigir <code>chargeAll(customerIds)</code> em <code>SubscriptionBilling.java</code>. É o único ficheiro que mudas.</p>
+  <p>O <code>gateway.charge(customerId)</code> lança <code>IllegalStateException</code> quando o cartão é recusado, com o motivo na mensagem. Qualquer outra exception quer dizer
+  que algo mais grave falhou.</p>
+</div>
+
+<h4>Passo 1: um cartão recusado não para os outros</h4>
+<p>Cada cliente é cobrado uma vez, pela ordem da lista. Uma recusa entra em <code>failures</code> como <code>id: motivo</code>, também por essa ordem.</p>
+<table>
+  <tr><th>Clientes</th><th>Recusados</th><th><code>charged</code></th><th><code>failures</code></th></tr>
+  <tr><td>C-101, C-102</td><td>nenhum</td><td>2</td><td>vazia</td></tr>
+  <tr><td>C-101, C-102, C-103</td><td>C-102 (Card declined)</td><td>2</td><td><code>C-102: Card declined</code></td></tr>
+  <tr><td>C-101, C-102, C-103</td><td>o primeiro e o último</td><td>1</td><td>dois textos</td></tr>
+  <tr><td>C-101</td><td>C-101 (Card expired)</td><td>0</td><td><code>C-101: Card expired</code></td></tr>
+  <tr><td>C-101, C-101 (repetido)</td><td>nenhum</td><td>2</td><td>vazia</td></tr>
+  <tr><td>lista vazia</td><td>nenhum</td><td>0</td><td>vazia</td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>oneRefusedCardDoesNotStopTheOthers</code>, <code>onlyCustomerIsRefused</code>.</p>
+
+<h4>Passo 2: a ligação fecha sempre</h4>
+<p>Se a ligação abriu, <code>disconnect()</code> é chamado exatamente uma vez, no fim.</p>
+<table>
+  <tr><th>O que acontece</th><th><code>disconnect()</code></th><th>Resultado de <code>chargeAll</code></th></tr>
+  <tr><td>corre tudo, com ou sem recusas (também com a lista vazia)</td><td>1 vez</td><td>o <code>ChargeReport</code></td></tr>
+  <tr><td><code>charge</code> lança outra exception (ex.: Connection lost)</td><td>1 vez</td><td>essa mesma exception sobe; os clientes seguintes não são cobrados</td></tr>
+  <tr><td><code>connect()</code> lança uma exception, de qualquer tipo</td><td>nenhuma</td><td>essa mesma exception sobe</td></tr>
+</table>
+<p>O <code>disconnect()</code> nunca falha. <strong>Teste que fica verde:</strong> <code>disconnectsWhenTheRunBlowsUp</code>. O
+<code>doesNotDisconnectWhenConnectFails</code> já está verde, e tem de continuar.</p>
+
+<h4>Passo 3: recusar valores inválidos</h4>
+<table>
+  <tr><th>Valor inválido</th><th>Resultado</th></tr>
+  <tr><td><code>customerIds</code> é <code>null</code></td><td><code>IllegalArgumentException</code>: <code>Customers are required</code>, sem chegar a chamar <code>connect()</code></td></tr>
+</table>
+<p>Os ids dentro da lista nunca são <code>null</code>: não precisas de verificar. <strong>Teste que fica verde:</strong> <code>rejectsNullListBeforeConnecting</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Charged: 2
+Failures: [C-102: Card declined]
+Connection open: false</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0035-done">
+  <li><label><input type="checkbox"><span>Os 7 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli o enunciado: o meu código trata cada linha das tabelas.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="O finally corre à saída do try, e o checkout não tem catch: a exception continua a subir, por isso as linhas depois do bloco não correm.">
+  <p class="q">1. Um method tem <code>try</code> e <code>finally</code>, sem <code>catch</code>. Sai uma exception do <code>try</code>. O que corre nesse method?</p>
+  <div class="opts">
+    <button>O finally, e a exception sobe</button>
+    <button>O finally, e o method continua</button>
+    <button>Nada: a exception sobe logo</button>
+    <button>Nada: sem catch não compila</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O overflow de int não lança exception nenhuma: dá a volta em silêncio. A conta dá 705032704, e o catch nunca corre. Quem lança ArithmeticException é o Math.multiplyExact (Lição 8).">
+  <p class="q">2. O que imprime?</p>
+<pre><code class="language-java">try {
+    int cents = 50_000_000 * 100;
+    IO.println(cents);
+} catch (ArithmeticException e) {
+    IO.println("Too big");
+}</code></pre>
+  <div class="opts">
+    <button>705032704, um número errado</button>
+    <button>5000000000, o número certo</button>
+    <button>Too big, vindo do catch</button>
+    <button>Nada, porque não compila</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Uma NullPointerException é uma Exception, e o catch apanha-a. O bug do cálculo fica escondido, e a loja recebe um total errado em vez de um erro.">
+  <p class="q">3. Porque é que <code>catch (Exception e) { total = ZERO; }</code> é perigoso?</p>
+  <div class="opts">
+    <button>Esconde também os teus próprios bugs</button>
+    <button>Impede o bloco finally de correr</button>
+    <button>Obriga quem chama a ter um catch</button>
+    <button>Apanha só exceptions de runtime</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O segundo argumento é a cause. É ela que põe o Caused by no stack trace, com a linha onde o problema nasceu.">
+  <p class="q">4. Em <code>throw new IllegalArgumentException("Invalid quantity", e)</code>, para que serve o <code>e</code>?</p>
+  <div class="opts">
+    <button>Guarda a origem no stack trace</button>
+    <button>Relança as duas ao mesmo tempo</button>
+    <button>Escolhe o catch que a vai apanhar</button>
+    <button>Junta as duas mensagens numa só</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): o cartão da Rita foi recusado na cobrança desta noite. A loja deve cancelar já a subscrição?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/catch.html">The catch Blocks</a> e
+  <a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/finally.html">The finally Block</a> (duas páginas curtas; o <em>try-with-resources</em> de que falam é a
+  terceira lição desta fase). Resumo para consulta: <a href="../reference/java-basico.html#exceptions">Referência: Java básico → Exceptions</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no caderno, na classificação
+  (1.ª verificação) e no quiz final. Eu corro os testes e os casos das tabelas. A seguir: checked vs unchecked, e exceptions com o nome do teu negócio.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0034-iterator-e-concurrentmodificationexception.html">← Lição 34: Iterator</a>
+    <a href="../reference/java-basico.html#exceptions">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

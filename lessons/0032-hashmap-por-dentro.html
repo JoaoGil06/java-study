@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 32 · HashMap por dentro: buckets, collisions e o contrato</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/buckets-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 32 · ~30 min · Fase 4: Coleções e algoritmos · 4/6</p>
+  <h1><code>HashMap</code> por dentro</h1>
+  <p class="subtitle">Já sabes usar um <code>Map</code>. No fim desta lição sabes explicar porque é que o <code>get</code> é rápido, e porque é que uma key sem
+  <code>hashCode</code> "desaparece". Depois escreves um tu.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em entrevista</strong>: "como funciona um <code>HashMap</code> por dentro?" é das perguntas mais comuns em Java.</li>
+    <li><strong>Em bugs reais</strong>: puseste o value no <code>Map</code>, a key é igual, e o <code>get</code> devolve <code>null</code>.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O + avalia-se da esquerda para a direita. &quot;Order &quot; + 1 já é uma String, por isso o 2 é colado a seguir: Order 12. Para somar primeiro, precisavas de parênteses: &quot;Order &quot; + (1 + 2) (Lição 7).">
+  <p class="q">1. O que dá <code>"Order " + 1 + 2</code>?</p>
+  <div class="opts">
+    <button>Order 12</button>
+    <button>Order 3</button>
+    <button>Order 1 2</button>
+    <button>Não compila</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O put devolve o value antigo. Como a key CAP é nova, devolve null, e guardar null num int faz unboxing: NullPointerException (Lições 27 e 31). O par CAP → 4 chegou a entrar no Map; o que rebenta é a atribuição.">
+  <p class="q">2. O <code>stock</code> é um <code>Map&lt;String, Integer&gt;</code> vazio. O que acontece em <code>int old = stock.put("CAP", 4);</code>?</p>
+  <div class="opts">
+    <button>Lança NullPointerException no unboxing</button>
+    <button>old fica com 0, porque a key é nova</button>
+    <button>old fica com 4, o value que entrou</button>
+    <button>Não compila: o put não devolve nada</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O Map é static e continua a apontar para a encomenda, por isso ela é alcançável. O GC só recupera o que já ninguém alcança: não sabe que a encomenda deixou de interessar. É um memory leak (Lição 25). Resolve-se com um remove quando a encomenda é entregue.">
+  <p class="q">3. Um <code>static Map&lt;Long, Order&gt;</code> guarda as encomendas em curso. Uma é entregue, mas ninguém a tira do <code>Map</code>. O que faz o GC?</p>
+  <div class="opts">
+    <button>Nada: o Map ainda aponta para ela</button>
+    <button>Recupera-a: já não vai ser precisa</button>
+    <button>Recupera-a quando o method terminar</button>
+    <button>Recupera só o value e deixa a key</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="equals(Customer) é um overload, não reescreve o equals(Object) (Lições 15 e 28). O contains chama equals(Object), que continua a ser o herdado de Object: compara references. São dois objects, por isso dá false. O @Override teria apanhado o erro ao compilar.">
+  <p class="q">4. A class <code>Customer</code> só tem <code>equals(Customer other)</code>, que compara emails. <code>a</code> e <code>b</code> são dois objects com o mesmo email. O que dá <code>List.of(a).contains(b)</code>?</p>
+  <div class="opts">
+    <button>false: chama o equals herdado</button>
+    <button>true: os dois emails são iguais</button>
+    <button>false: falta escrever o hashCode</button>
+    <button>Não compila: falta o @Override</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. A ideia: calcular onde está, em vez de procurar</h2>
+<p>Numa <code>List</code>, para saberes se há <code>MUG</code>, vais elemento a elemento. Um <code>HashMap</code> guarda os pares num array de
+<strong>buckets</strong> (gavetas), e a própria key diz em qual deles está:</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  K["key: MUG"] -->|"hashCode()"| H["76703"]
+  H -->|"nº de buckets"| B["bucket 14"]
+  B -->|"equals"| V["value: 5"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class B focus;
+</pre>
+<figcaption>O <code>hashCode</code> escolhe o bucket. O <code>equals</code> só compara com o que está lá dentro.</figcaption>
+</figure>
+<p>Com 10 ou com 10 milhões de pares, são os mesmos três passos. Daí o O(1), desde que cada bucket tenha poucos pares. É essa a condição do Javadoc:
+"<em>assuming the hash function disperses the elements properly among the buckets</em>"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/HashMap.html">HashMap</a>).</p>
+
+<h2>2. Vê acontecer</h2>
+<p>Estes hash codes e buckets são os verdadeiros do JDK 25. Em cada <code>put</code> e <code>get</code>, prevê antes de clicar: com quantas keys vai
+comparar?</p>
+<div class="buckets-sim" data-buckets="16" data-more="HAT BAG PEN MAT BELT SCARF GLOVES MASK">
+<script type="application/json">
+[
+  ["put", "TSHIRT", 12],
+  ["put", "MUG", 5],
+  ["put", "CAP", 4],
+  ["put", "SOCKS", 9],
+  ["put", "KEY", 3, "Prevê: o que acontece ao <code>MUG</code>, que já lá está?"],
+  ["put", "MUG", 8, "Neste bucket há agora duas keys. Prevê: o que devolve este <code>put</code>?"],
+  ["get", "KEY"],
+  ["get", "POSTER", "Prevê: quantas comparações até responder?"],
+  ["get", "CUP"]
+]
+</script>
+</div>
+<p>No fim, usa a linha "Experimenta tu". Mete <code>Aa</code> e <code>BB</code>, que têm o mesmo hash code. Depois carrega no botão dos 8 SKUs e vê o
+resize.</p>
+<p>Repara em três coisas:</p>
+<ul>
+  <li><strong>Collision</strong> (colisão) não é erro. <code>MUG</code> e <code>KEY</code> ficam no mesmo bucket, e o <code>equals</code> distingue-as.</li>
+  <li><strong>A ordem ao percorrer é a dos buckets.</strong> Por isso é que na <a href="0031-map-e-set-na-pratica.html">Lição 31</a> saía CAP, TSHIRT, SOCKS,
+  MUG: buckets 3, 8, 9 e 14.</li>
+  <li><strong>Resize</strong>: começa com 16 buckets e, quando os pares passam de 75 % desse número, duplica-os e volta a arrumar tudo. Assim os buckets continuam
+  quase vazios. É a ideia do <code>ArrayList</code> que cresce (<a href="0029-array-vs-arraylist-e-big-o.html">Lição 29</a>). A ordem pode mudar aqui.</li>
+</ul>
+<p class="note inline">Um <code>HashSet</code> é um <code>HashMap</code> em que só interessam as keys. Tudo o que vês aqui vale para os dois.</p>
+
+<h2>3. Do hash code ao número do bucket</h2>
+<p>Com 4 buckets, precisas de um número de 0 a 3. O resto da divisão por 4 quase serve, mas um hash code pode ser negativo, e em Java o resto fica com o sinal:</p>
+<pre><code class="language-java">"MUG".hashCode();                      // 76703
+"TSHIRT".hashCode();                   // -1811248638
+
+76703 % 4;                             // 3
+-1811248638 % 4;                       // -2   not a valid position
+Math.floorMod(-1811248638, 4);         // 2    always from 0 to 3</code></pre>
+<p>O <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Math.html#floorMod(int,int)"><code>Math.floorMod(x, n)</code></a> dá sempre um
+número de 0 a n − 1, se n for positivo. O <code>HashMap</code> do JDK chega lá de outra forma: mistura os bits do hash code e usa sempre 16, 32, 64… buckets, o que
+torna a conta mais barata. Por isso, <code>MUG</code> fica no bucket 14 do JDK, e não no 15 que o <code>floorMod</code> daria
+(<a href="https://github.com/openjdk/jdk/blob/jdk-25%2B36/src/java.base/share/classes/java/util/HashMap.java">código do <code>HashMap</code></a>).</p>
+
+<h3 id="de-onde-vem">De onde vem o 76703?</h3>
+<p>Cada class decide a sua conta. A da <code>String</code> parte de 0 e, para cada letra, faz <strong>resultado × 31 + número da letra</strong> (cada
+<code>char</code> é um número: M = 77, U = 85, G = 71):</p>
+<table>
+  <tr><th>Letra</th><th>Conta</th><th>Resultado</th></tr>
+  <tr><td>M</td><td>0 × 31 + 77</td><td>77</td></tr>
+  <tr><td>U</td><td>77 × 31 + 85</td><td>2472</td></tr>
+  <tr><td>G</td><td>2472 × 31 + 71</td><td><strong>76703</strong></td></tr>
+</table>
+<p>O × 31 faz com que a ordem conte: <code>MUG</code> e <code>GUM</code> dão números diferentes. Em textos maiores, a conta passa o limite do <code>int</code> e
+dá overflow (<a href="0008-type-casting-divisao-e-overflow.html">Lição 8</a>): é por isso que o de <code>TSHIRT</code> é negativo. Aqui não faz mal, porque só
+interessa que o mesmo texto dê sempre o mesmo número. A fórmula está no
+<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html#hashCode()">Javadoc do <code>String.hashCode</code></a>.</p>
+<details>
+  <summary>Experimenta: com C = 67, A = 65 e P = 80, quanto dá <code>CAP</code>?</summary>
+  <p>67 → 67 × 31 + 65 = 2142 → 2142 × 31 + 80 = <strong>66482</strong>. Confirma no simulador.</p>
+</details>
+
+<h2>4. O contrato <code>equals</code>/<code>hashCode</code>, agora com razões</h2>
+<p>Na <a href="0028-equals-e-hashcode-o-contrato.html">Lição 28</a> eram regras. Agora vês o que cada uma protege. Testado no JDK 25:</p>
+<table>
+  <tr><th>A class da key…</th><th>O que acontece</th><th>Resultado</th></tr>
+  <tr><td>tem <code>equals</code>, falta o <code>hashCode</code></td><td>duas keys iguais têm hash codes diferentes, e o <code>get</code> não encontra a que lá está</td><td><code>null</code> em 1000 de 1000 tentativas</td></tr>
+  <tr><td>usa no <code>hashCode</code> um field que mudou depois do <code>put</code></td><td>o par ficou guardado pelo hash code antigo</td><td><code>get</code> dá <code>null</code>, mas o <code>size</code> é 1</td></tr>
+  <tr><td>devolve sempre <code>1</code> no <code>hashCode</code></td><td>está certo, mas vai tudo para o mesmo bucket</td><td>40 000 <code>put</code>: 6,4 s em vez de menos de 1 ms</td></tr>
+</table>
+<p>O último caso cumpre o contrato e dá os resultados certos. Só perde o O(1): cada procura passa a O(n), como numa <code>List</code>.</p>
+<p>Sobre keys que mudam, o Javadoc do <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Map.html"><code>Map</code></a> avisa:
+"<em>great care must be exercised if mutable objects are used as map keys</em>". Na dúvida, usa como key algo que não muda: uma <code>String</code>, um enum ou um
+record com fields imutáveis.</p>
+
+<h2>Este <code>hashCode</code> serve?</h2>
+<div class="sort-drop" data-prompt="Um Customer é igual a outro se tiver o mesmo email; o nome pode mudar. Um Variant é igual se tiver o mesmo sku e size. Onde fica cada hashCode?">
+  <div class="sd-bucket" data-key="good">Certo e rápido</div>
+  <div class="sd-bucket" data-key="slow">Certo, mas lento</div>
+  <div class="sd-bucket" data-key="bad">Parte o contrato</div>
+  <div class="sd-item" data-key="good" data-why="Usa exatamente o field do equals, e o hashCode da String espalha bem."><code>Customer</code>: <code>email.hashCode()</code></div>
+  <div class="sd-item" data-key="good" data-why="Os mesmos dois fields do equals, misturados."><code>Variant</code>: <code>Objects.hash(sku, size)</code></div>
+  <div class="sd-item" data-key="good" data-why="O record gera equals e hashCode a partir dos mesmos components."><code>record Variant(String sku, String size)</code>, sem escrever mais nada</div>
+  <div class="sd-item" data-key="slow" data-why="Iguais dão o mesmo número, por isso é legal. Mas fica tudo no mesmo bucket: O(n)."><code>Customer</code>: <code>return 1;</code></div>
+  <div class="sd-item" data-key="slow" data-why="Emails iguais têm o mesmo comprimento, por isso é legal. Mas quase todos os emails têm entre 10 e 30 caracteres: poucos números diferentes para milhares de clientes."><code>Customer</code>: <code>email.length()</code></div>
+  <div class="sd-item" data-key="bad" data-why="Dois Customer iguais (o mesmo email) com nomes diferentes dão números diferentes. E, se o nome mudar, a key perde-se."><code>Customer</code>: <code>Objects.hash(email, name)</code></div>
+  <div class="sd-item" data-key="bad" data-why="O hashCode herdado de Object não olha para os teus fields: dois objects iguais dão, quase sempre, números diferentes."><code>Customer</code> só com o <code>equals</code> escrito</div>
+  <div class="sd-item" data-key="bad" data-why="O mesmo object dá um número diferente em cada chamada. O get procura num sítio diferente daquele onde o put guardou."><code>Customer</code>: um número ao acaso em cada chamada</div>
+</div>
+
+<h2>No caderno: arruma os buckets</h2>
+<p>Um hash map com 4 buckets usa o <code>floorMod</code>. Os hash codes já dão estes restos: CAP → 2, MUG → 3, SHOES → 0, SOCKS → 3, TSHIRT → 2. Fazes
+<code>put</code> dos cinco, por esta ordem, e depois outro <code>put("SOCKS", 1)</code>.</p>
+<ol>
+  <li>Desenha os 4 buckets com as keys lá dentro.</li>
+  <li>Qual é o <code>size</code>?</li>
+  <li>Num <code>get("SOCKS")</code>, com que keys é que a <code>SOCKS</code> é comparada?</li>
+</ol>
+<details>
+  <summary>Solução</summary>
+  <p><strong>1.</strong> 0: SHOES. 1: vazio. 2: CAP, TSHIRT. 3: MUG, SOCKS. <strong>2.</strong> 5: o segundo <code>put</code> de SOCKS substitui o value.
+  <strong>3.</strong> Com MUG (<code>false</code>) e depois com SOCKS (<code>true</code>). As outras três nem são vistas.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0032-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0032\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0032\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 15 testes da pasta <code>test</code>: 12 vermelhos e 3 verdes. É o ponto de partida.</span></label></li>
+</ul>
+<p>O exercício da Lição 31 passou para <code>exercicios-passados\0031</code>, porque os dois usam o package <code>shop</code>.</p>
+
+<h2 id="exercicio">Exercício</h2>
+<p><strong>A situação:</strong> vais escrever um pequeno hash map à mão, <code>SkuMap</code>, que guarda unidades por SKU. Depois arranjas uma class que está a ser usada
+como key e que o <code>HashMap</code> do Java não consegue encontrar.</p>
+<pre><code class="language-java">SkuMap units = new SkuMap(4);       // 4 buckets
+units.bucketOf("MUG");              // 3
+units.put("MUG", 10);               // null   new SKU
+units.put("SOCKS", 7);              // null   same bucket as MUG
+units.put("MUG", 25);               // 10     the old units
+units.get("MUG");                   // 25
+units.get("HAT");                   // null
+units.size();                       // 2
+
+Map&lt;Variant, Integer&gt; stock = new HashMap&lt;&gt;();
+stock.put(new Variant("TSHIRT", "M", "T-shirt M"), 12);
+stock.get(new Variant("TSHIRT", "M", "Medium T-shirt"));   // 12</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> completar <code>SkuMap.java</code> (passos 1 a 4, e 6) e <code>Variant.java</code> (passo 5). No <code>SkuMap</code> não podes usar
+  <code>Map</code> nem <code>Set</code>; <code>List</code>, arrays e classes ou records teus, sim. O número de buckets nunca muda: não há resize.</p>
+</div>
+
+<h4>Passo 1: <code>new SkuMap(bucketCount)</code> e <code>bucketOf(sku)</code></h4>
+<p>O constructor cria um map vazio com <code>bucketCount</code> buckets. O <code>bucketOf</code> devolve o bucket do SKU: o <code>floorMod</code> do
+<code>hashCode</code> pelo número de buckets. Perguntar não guarda nada.</p>
+<table>
+  <tr><th>Buckets</th><th>Chamada</th><th>Resultado</th></tr>
+  <tr><td>4</td><td><code>bucketOf("MUG")</code></td><td>3</td></tr>
+  <tr><td>4</td><td><code>bucketOf("CAP")</code></td><td>2</td></tr>
+  <tr><td>4</td><td><code>bucketOf("SOCKS")</code></td><td>3</td></tr>
+  <tr><td>4</td><td><code>bucketOf("TSHIRT")</code></td><td>2 (hash code negativo)</td></tr>
+  <tr><td>16</td><td><code>bucketOf("POSTER")</code></td><td>13 (hash code negativo)</td></tr>
+  <tr><td>1</td><td><code>bucketOf("MUG")</code></td><td>0</td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>findsTheBucket</code>, <code>negativeHashCodeStillGivesABucket</code>.</p>
+
+<h4>Passo 2: <code>put(sku, units)</code></h4>
+<p>Guarda as unidades do SKU, no bucket dele. Se o SKU já existe, as novas unidades <strong>substituem</strong> as antigas. Devolve as unidades antigas, ou
+<code>null</code> se o SKU é novo.</p>
+<table>
+  <tr><th>Antes</th><th>Chamada</th><th>Devolve</th></tr>
+  <tr><td>vazio</td><td><code>put("MUG", 10)</code></td><td><code>null</code></td></tr>
+  <tr><td>MUG 10</td><td><code>put("MUG", 25)</code></td><td>10</td></tr>
+  <tr><td>MUG 10, depois MUG 25</td><td><code>put("MUG", 30)</code></td><td>25</td></tr>
+  <tr><td>MUG 0</td><td><code>put("MUG", 5)</code></td><td>0</td></tr>
+  <tr><td>MUG 10</td><td><code>put("SOCKS", 7)</code></td><td><code>null</code> (mesmo bucket, outro SKU)</td></tr>
+</table>
+<p>As unidades não são validadas. <strong>Teste que fica verde:</strong> <code>putReturnsTheOldUnits</code>.</p>
+
+<h4>Passo 3: <code>get(sku)</code></h4>
+<p>Devolve as unidades do SKU, ou <code>null</code> se não existe. Procurar não guarda nada. Cada <code>SkuMap</code> tem os seus próprios pares.</p>
+<table>
+  <tr><th>Buckets</th><th>Antes</th><th>Chamada</th><th>Devolve</th></tr>
+  <tr><td>4</td><td>MUG 10, SOCKS 7</td><td><code>get("SOCKS")</code></td><td>7 (e <code>get("MUG")</code> dá 10)</td></tr>
+  <tr><td>4</td><td>MUG 10, SOCKS 7, SOCKS 8</td><td><code>get("SOCKS")</code></td><td>8 (e <code>get("MUG")</code> dá 10)</td></tr>
+  <tr><td>4</td><td>MUG 0</td><td><code>get("MUG")</code></td><td>0</td></tr>
+  <tr><td>4</td><td>MUG 10</td><td><code>get("SOCKS")</code></td><td><code>null</code></td></tr>
+  <tr><td>4</td><td>MUG 10</td><td><code>get("mug")</code></td><td><code>null</code>: maiúsculas contam</td></tr>
+  <tr><td>16</td><td>Aa 1, BB 2 (o mesmo hash code)</td><td><code>get("Aa")</code></td><td>1 (e <code>get("BB")</code> dá 2)</td></tr>
+  <tr><td>1</td><td>MUG 1, CAP 2, HAT 3</td><td><code>get("CAP")</code></td><td>2</td></tr>
+</table>
+<p>Uma <code>String</code> diferente com o mesmo texto é o mesmo SKU. <strong>Testes que ficam verdes:</strong> <code>getReturnsTheLastUnits</code>,
+<code>missingSkuGivesNull</code>, <code>collisionsKeepBothSkus</code>.</p>
+
+<h4>Passo 4: <code>size()</code></h4>
+<p>Devolve quantos SKUs diferentes estão guardados.</p>
+<table>
+  <tr><th>Antes</th><th>Resultado</th></tr>
+  <tr><td>vazio, ou só com <code>get</code> e <code>bucketOf</code></td><td>0</td></tr>
+  <tr><td>MUG 10, SOCKS 7</td><td>2</td></tr>
+  <tr><td>MUG 10, SOCKS 7, MUG 25</td><td>2</td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>sizeCountsEachSkuOnce</code>, <code>handlesManySkusQuickly</code>. Este último mete 100 000 SKUs em 100 000
+buckets, lê-os todos e tem de acabar em menos de 2 segundos.</p>
+
+<h4>Passo 5: <code>Variant</code> como key</h4>
+<p>Um <code>Variant</code> é um tamanho de um produto. O <code>label</code> é só o texto que aparece no site, e pode mudar.</p>
+<div class="quiz" data-correct="0" data-why="Sem equals nem hashCode próprios, o Variant herda os de Object: cada object só é igual a si mesmo, e tem o seu hash code. O segundo Variant é outro object, por isso o Map nunca o reconhece.">
+  <p class="q">Antes de mexeres: hoje, o <code>stock.get(new Variant("TSHIRT", "M", …))</code> do exemplo devolve <code>null</code>. Porquê?</p>
+  <div class="opts">
+    <button>O Map usa a identity: é outro object</button>
+    <button>O label dos dois objects é diferente</button>
+    <button>Um HashMap só aceita String como key</button>
+    <button>O put guardou uma cópia do Variant</button>
+  </div>
+</div>
+<p>Dois <code>Variant</code> são o mesmo se tiverem o mesmo <code>sku</code> e o mesmo <code>size</code>. Muda a class para isto funcionar em qualquer coleção. Tem de
+continuar a ser uma <code>class</code>, com o <code>relabel</code>.</p>
+<table>
+  <tr><th>Comparado com <code>("TSHIRT", "M", "T-shirt M")</code></th><th>É igual?</th></tr>
+  <tr><td><code>("TSHIRT", "M", "Medium T-shirt")</code></td><td>sim, nos dois sentidos</td></tr>
+  <tr><td><code>("TSHIRT", "L", …)</code> ou <code>("HOODIE", "M", …)</code></td><td>não</td></tr>
+  <tr><td><code>("TSHIRT", "m", …)</code></td><td>não: maiúsculas contam</td></tr>
+  <tr><td><code>null</code>, ou a <code>String</code> <code>"TSHIRT"</code></td><td>não, sem exception</td></tr>
+</table>
+<p>Verifico também que: um <code>HashSet</code> com dois iguais fica com 1; <code>List.contains</code> encontra um igual; depois de um <code>relabel</code>,
+<code>get</code> e <code>remove</code> ainda encontram a key; e que 100 SKUs diferentes não dão quase todos o mesmo hash code. O <code>sku</code> e o <code>size</code>
+nunca são <code>null</code>.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>sameSkuAndSizeAreEqual</code>, <code>worksAsAMapKey</code>. Os outros três do <code>VariantTest</code> já estão verdes
+e têm de continuar.</p>
+
+<h4>Passo 6: recusar valores inválidos no <code>SkuMap</code></h4>
+<p>Nestes casos, lança <code>IllegalArgumentException</code> com a mensagem exata:</p>
+<table>
+  <tr><th>Method</th><th>Valor inválido</th><th>Mensagem</th></tr>
+  <tr><td>constructor</td><td><code>bucketCount</code> é 0 ou negativo</td><td><code>Bucket count must be at least 1</code></td></tr>
+  <tr><td><code>bucketOf</code>, <code>put</code> e <code>get</code></td><td><code>sku</code> é <code>null</code></td><td><code>SKU is required</code></td></tr>
+</table>
+<p>Um <code>put</code> recusado não muda o map. <strong>Testes que ficam verdes:</strong> <code>rejectsLessThanOneBucket</code>, <code>rejectsNullSku</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Bucket of MUG: 3
+Old value: 10
+MUG: 25
+SOCKS: 7
+HAT: null
+Size: 2
+T-shirt M: 12</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0032-done">
+  <li><label><input type="checkbox"><span>Os 15 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli as tabelas e o meu código trata cada linha.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="É uma collision. As duas ficam no bucket, e o equals diz qual é qual. Nada se perde.">
+  <p class="q">1. Duas keys diferentes calham no mesmo bucket. O que acontece?</p>
+  <div class="opts">
+    <button>Ficam as duas, e o equals distingue-as</button>
+    <button>A segunda apaga a primeira do bucket</button>
+    <button>O put lança uma exception de collision</button>
+    <button>A segunda passa para o bucket seguinte</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Primeiro o hashCode escolhe o bucket; só depois o equals compara com as keys que lá estão. Se o hashCode mandar para o sítio errado, o equals nem chega a ser chamado.">
+  <p class="q">2. Num <code>get</code>, por que ordem são usados os dois methods?</p>
+  <div class="opts">
+    <button>hashCode para o bucket, depois equals</button>
+    <button>equals em todas as keys, depois hashCode</button>
+    <button>só o hashCode, porque nunca se repete</button>
+    <button>só o equals, até encontrar a key certa</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Objects iguais dão o mesmo número, por isso o contrato está cumprido e os resultados estão certos. Mas todas as keys caem no mesmo bucket e cada procura compara com todas: O(n).">
+  <p class="q">3. O <code>hashCode</code> de uma key devolve sempre <code>1</code>, e o <code>equals</code> está certo. Como se comporta o <code>Map</code>?</p>
+  <div class="opts">
+    <button>Dá respostas certas, mas em O(n)</button>
+    <button>Dá respostas erradas, mas em O(1)</button>
+    <button>Só guarda uma key e perde as outras</button>
+    <button>Lança uma exception no segundo put</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O par ficou guardado pelo hash code antigo. O get calcula o novo e não o encontra. O par continua lá, conta para o size e ninguém lhe chega pela key: um leak.">
+  <p class="q">4. Uma key muda, depois do <code>put</code>, um field que o <code>hashCode</code> usa. O que acontece ao par?</p>
+  <div class="opts">
+    <button>Fica no Map, mas o get não o encontra</button>
+    <button>Passa sozinho para o bucket correto</button>
+    <button>É apagado do Map na mudança do field</button>
+    <button>Continua a ser encontrado pelo equals</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): a loja vai passar a vender as T-shirts em várias cores, e alguém acrescenta só um field
+<code>color</code> ao <code>Variant</code>. O que vai acontecer ao stock? O que perguntavas antes de mudar a regra?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Princeton, <em>Algorithms</em>: <a href="https://algs4.cs.princeton.edu/34hash/">3.4 Hash Tables</a>, até ao fim da parte <em>Hashing with separate
+  chaining</em>, que é o que acabaste de escrever. Podes saltar as demonstrações. Resumo para consulta:
+  <a href="../reference/java-basico.html#hashmap-por-dentro">Referência: Java básico → HashMap por dentro</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no caderno, na
+  classificação (1.ª verificação) e no quiz final. Eu corro os testes e os casos das tabelas.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0031-map-e-set-na-pratica.html">← Lição 31: Map e Set</a>
+    <a href="../reference/java-basico.html#hashmap-por-dentro">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

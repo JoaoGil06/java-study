@@ -86,7 +86,8 @@
 As lições a partir da fase 3 são um <strong>plano</strong>: a ordem pode mudar, e podem entrar lições de reforço se um teste mostrar pontos fracos. Por isso só têm número
 quando são criadas. Cada lição tem ~20–35 min. Ritmo atual: cerca de uma lição por dia.
 As <strong>adendas</strong> são páginas curtas (~10 min), geradas quando o projeto precisa do tema (regex, wildcards, fusos horários…):
-estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam nada. Ver o <a href="mapa-do-curso.html">mapa do curso</a>.
+estão no sítio onde devem aparecer, mas não bloqueiam nada.
+As barras contam <strong>só lições</strong>: testes, revisões, entrevistas simuladas, adendas e projetos aparecem na lista, mas não entram nas contas. Ver o <a href="mapa-do-curso.html">mapa do curso</a>.
 </p>
 <div class="tools">
   <button type="button" id="openAll">Abrir todas as fases</button>
@@ -165,25 +166,26 @@ estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam n
     { n: 4, st: "A", name: "Coleções e algoritmos", lessons: [
       { n: 29, t: "Array vs ArrayList: um array que cresce, por dentro (e o Big-O de get e contains)", s: "done", f: "0029-array-vs-arraylist-e-big-o.html" },
       { n: 30, t: "Generics: List<OrderLine>, type erasure e var", s: "done", f: "0030-generics-type-erasure-e-var.html" },
-      { n: 31, t: "Map e Set na prática: usar antes de abrir (List, Set ou Map?)", s: "current", f: "0031-map-e-set-na-pratica.html" },
-      P("HashMap por dentro: hashCode, buckets, collisions (e porque é O(1)); o contrato equals/hashCode revisto"),
-      P("Coleções immutable e defensive copies: o record Order com uma List"),
-      P("Iterator e ConcurrentModificationException: remover linhas durante o ciclo"),
-      P("Teste da fase 4", "test")
+      { n: 31, t: "Map e Set na prática: usar antes de abrir (List, Set ou Map?)", s: "done", f: "0031-map-e-set-na-pratica.html" },
+      { n: 32, t: "HashMap por dentro: hashCode, buckets, collisions (e porque é O(1)); o contrato equals/hashCode revisto", s: "done", f: "0032-hashmap-por-dentro.html" },
+      { n: 33, t: "Coleções immutable e defensive copies: o record Order com uma List", s: "done", f: "0033-colecoes-immutable-e-defensive-copies.html" },
+      { n: 34, t: "Iterator e ConcurrentModificationException: remover linhas durante o ciclo", s: "done", f: "0034-iterator-e-concurrentmodificationexception.html" },
+      P("Teste da fase 4 (adiado)", "test")
     ]},
     { n: 5, st: "A", name: "Java moderno", lessons: [
-      P("Exceptions: try/catch/finally e a stack a desenrolar"),
-      P("Checked vs unchecked e exceptions de domínio"),
-      P("try-with-resources: o recurso que fica aberto"),
-      P("Optional: a ausência sem null"),
-      P("Lambdas e functional interfaces (a partir das anonymous classes)"),
-      P("Ordenar: Comparable e Comparator.comparing"),
-      P("Stream API e porque é lazy"),
-      P("Datas com java.time: Instant, LocalDateTime e ZonedDateTime"),
-      P("Teste da fase 5", "test")
+      { n: 35, t: "Exceptions: try/catch/finally e a stack a desenrolar", s: "done", f: "0035-exceptions-try-catch-finally.html" },
+      { n: 36, t: "Checked vs unchecked e exceptions de domínio", s: "done", f: "0036-checked-vs-unchecked-e-exceptions-de-dominio.html" },
+      { n: 37, t: "try-with-resources: o recurso que fica aberto", s: "done", f: "0037-try-with-resources.html" },
+      { n: 38, t: "Optional: dizer \"não há\" sem null", s: "done", f: "0038-optional-a-ausencia-sem-null.html" },
+      { n: 39, t: "Lambdas e functional interfaces: passar código como argumento", s: "done", f: "0039-lambdas-passar-codigo-como-argumento.html" },
+      { n: 40, t: "Comparator: ordenar por vários critérios (e Comparable)", s: "done", f: "0040-comparator-ordenar-por-varios-criterios.html" },
+      { n: 41, t: "Stream API: filtrar, transformar e porque é lazy", s: "done", f: "0041-stream-api-e-porque-e-lazy.html" },
+      { n: 42, t: "Stream API: somar e agrupar encomendas (reduce e groupingBy)", s: "done", f: "0042-stream-api-somar-e-agrupar.html" },
+      { n: 43, t: "Datas com java.time: Instant, LocalDate, LocalDateTime e ZonedDateTime", s: "done", f: "0043-datas-com-java-time.html" },
+      P("Teste da fase 5 (adiado)", "test")
     ]},
     { n: 6, st: "A", name: "Ferramentas e testes", lessons: [
-      P("Git em equipa: branches, pull requests, merge vs rebase"),
+      { n: 44, t: "Git em equipa: branches, pull requests, merge vs rebase", s: "current", f: "0044-git-em-equipa.html" },
       P("Maven: do código ao .jar"),
       P("Dependency management: semver, transitive dependencies e conflitos de versões"),
       P("Logging com SLF4J e Logback"),
@@ -581,7 +583,10 @@ estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam n
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const ICON = { done: "✓", current: "●", ready: "○", planned: "·" };
   const href = f => f.startsWith("../") ? f : "../lessons/" + f;
-  const isUnit = l => (l.k || "lesson") === "lesson" || l.k === "test";
+  // As barras contam só lições: ficam de fora testes, revisões, entrevistas, adendas e as fases de projeto (P1, P2, P3, F1, F2).
+  const isProject = p => /^[PF]\d/.test(String(p.n));
+  const isUnit = l => (l.k || "lesson") === "lesson";
+  const isStep = l => isUnit(l) || l.k === "test"; // uma fase só fica concluída com o teste feito
   const isDone = l => l.s === "done";
 
   // Onde estou
@@ -593,18 +598,19 @@ estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam n
   document.getElementById("here").innerHTML =
     `<p class="lbl">Estás aqui</p>
      <p class="big">${cur.f ? `<a href="${href(cur.f)}">${cur.n ? "Lição " + cur.n + " · " : ""}${esc(cur.t)}</a>` : `${cur.n ? "Lição " + cur.n + " · " : ""}${esc(cur.t)} (por criar)`}</p>
-     <p class="path">${esc(stage.name)} › Fase ${curPhase.n} · ${esc(curPhase.name)} › lição ${units.indexOf(cur) + 1} de ${units.length} da fase</p>
+     <p class="path">${esc(stage.name)} › Fase ${curPhase.n} · ${esc(curPhase.name)} › ${isUnit(cur) ? `lição ${units.indexOf(cur) + 1} de ${units.length} da fase` : "teste da fase"}</p>
      <div class="bar"><span style="width:${Math.round(100 * units.filter(isDone).length / units.length)}%"></span></div>
-     <div class="bar-row"><span>Fase ${curPhase.n}: ${units.filter(isDone).length} de ${units.length} concluídas</span></div>` +
+     <div class="bar-row"><span>Fase ${curPhase.n}: ${units.filter(isDone).length} de ${units.length} lições concluídas</span></div>` +
     (after ? `<p class="next">A seguir: ${after.n ? "Lição " + after.n + " · " : ""}${after.f ? `<a href="${href(after.f)}">${esc(after.t)}</a>` : esc(after.t)}${after.s === "ready" ? " (já criada)" : ""}</p>` : "");
 
   // Barras: curso e etapas
-  const all = PHASES.flatMap(p => p.lessons).filter(isUnit);
+  const all = PHASES.filter(p => !isProject(p)).flatMap(p => p.lessons).filter(isUnit);
   const pct = (a, b) => Math.round(100 * a / b);
   let bars = `<div class="bar"><span style="width:${pct(all.filter(isDone).length, all.length)}%"></span></div>
-    <div class="bar-row"><span>Curso: ${all.filter(isDone).length} de ~${all.length} lições e testes</span><span>${pct(all.filter(isDone).length, all.length)}%</span></div>`;
+    <div class="bar-row"><span>Curso: ${all.filter(isDone).length} de ~${all.length} lições</span><span>${pct(all.filter(isDone).length, all.length)}%</span></div>`;
   for (const s of STAGES) {
-    const u = PHASES.filter(p => p.st === s.id).flatMap(p => p.lessons).filter(isUnit);
+    const u = PHASES.filter(p => p.st === s.id && !isProject(p)).flatMap(p => p.lessons).filter(isUnit);
+    if (!u.length) continue; // etapa só com projetos: sem barra
     const d = u.filter(isDone).length;
     bars += `<div class="bar"><span style="width:${pct(d, u.length)}%"></span></div>
       <div class="bar-row"><span>${esc(s.name)}</span><span>${d} de ~${u.length}</span></div>`;
@@ -621,7 +627,7 @@ estão no sítio onde devem aparecer, mas não contam nas barras nem bloqueiam n
   };
   const phaseStatus = p => {
     const u = p.lessons.filter(isUnit), d = u.filter(isDone).length;
-    if (d === u.length) return `<span class="pstat done">✓ ${esc(p.note || "concluída")}</span>`;
+    if (p.lessons.filter(isStep).every(isDone)) return `<span class="pstat done">✓ ${esc(p.note || "concluída")}</span>`;
     if (p === curPhase) return `<span class="pstat cur">● ${d} de ${u.length}</span>`;
     return `<span class="pstat">${p.lessons.filter(l => (l.k || "lesson") === "lesson").length} lições</span>`;
   };

@@ -36,6 +36,20 @@ Fontes de confiança do curso, agrupadas pela parte do mapa onde se usam. Cada l
   "recurses too deeply"; um `Error` é algo que "a reasonable application should not try to catch"; tamanho da stack por plataforma (Windows: "depends on virtual memory"; medido no JDK 25 deste PC: ~22 000 chamadas de um method simples). Usar para: Lição 22.
 - [README do jackson-core (limites de processamento)](https://github.com/FasterXML/jackson-core/blob/2.16/README.md)
   Profundidade máxima de escrita: 1000 níveis por omissão, desde a 2.16. Usar para: fase 10 (entities com relações nos dois sentidos em JSON); citado de passagem na Lição 22.
+- [Java Tutorials: The catch Blocks](https://docs.oracle.com/javase/tutorial/essential/exceptions/catch.html) · [The finally Block](https://docs.oracle.com/javase/tutorial/essential/exceptions/finally.html) · [Chained Exceptions](https://docs.oracle.com/javase/tutorial/essential/exceptions/chained.html)
+  Escritos para o JDK 8; o essencial não mudou. Verificados em 2026-12-24. Fonte principal da Lição 35.
+- [JLS §11.3: Run-Time Handling of an Exception](https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.3) · [§14.20.2: try-finally](https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.2)
+  A procura do `catch` pela call stack; o `finally` que descarta a exception. Usar para: Lição 35.
+- [Java Tutorials: Unchecked Exceptions — The Controversy](https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html) · [JLS §11.1.1](https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.1.1)
+  Quando usar checked ou unchecked; a definição exata. Verificados em 2026-12-24. Fonte principal da Lição 36.
+- [Spring Framework: Rolling Back a Declarative Transaction](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html)
+  Rollback por omissão só com unchecked (e `Error`). Usar para: Lição 36 e transações na fase 10.
+- [Java Tutorials: The try-with-resources Statement](https://docs.oracle.com/javase/tutorial/essential/exceptions/tryResourceClose.html) · [JLS §14.20.3](https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.20.3) · [Javadoc de `AutoCloseable`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/AutoCloseable.html)
+  Ordem inversa, fecho antes do `catch`, suppressed; `close()` idempotente recomendado. Verificados em 2026-12-24. Fonte principal da Lição 37.
+- [HikariCP: configuração](https://github.com/brettwooldridge/HikariCP#gear-configuration-knobs-baby)
+  `maximumPoolSize` 10 e `connectionTimeout` 30 s por omissão; `leakDetectionThreshold` regista ligações por devolver. Usar para: Lição 37 e fase 7.
+- [Stripe: Decline codes](https://docs.stripe.com/declines/codes)
+  Que motivos se dizem ao cliente: `expired_card` sim ("use another card"); `lost_card`, `stolen_card` e `fraudulent` como recusa genérica. Usar para: pagamentos (Produto da Lição 36).
 - [dev.java: Control Flow Statements](https://dev.java/learn/language/constructs/basics/controlling-flow/)
   `if`, `for`, `while`, `switch`. Usar para: Lição 4 e o reforço da ponte (`while`, `do-while`, `break`, `continue`).
 - [JLS §15.23: Conditional-And Operator &&](https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.23) · [§14.12: The while Statement](https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.12)
@@ -89,7 +103,19 @@ Fontes de confiança do curso, agrupadas pela parte do mapa onde se usam. Cada l
 - [Liskov & Wing (1994): A Behavioral Notion of Subtyping (PDF)](https://www.cs.cmu.edu/~wing/publications/LiskovWing94.pdf) · [Wikipedia: Liskov substitution principle](https://en.wikipedia.org/wiki/Liskov_substitution_principle)
   O artigo original (PDF digitalizado, sem texto pesquisável) e um resumo com as regras de preconditions, postconditions e invariants. Usar para: Lição 15 e fase 13 (SOLID).
 - [Javadoc `java.util.Optional` (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html) · [Tony Hoare: Null References, The Billion Dollar Mistake (QCon 2009)](https://www.infoq.com/presentations/Null-References-The-Billion-Dollar-Mistake-Tony-Hoare/)
-  O `Optional` como tipo de retorno quando "sem resultado" é uma resposta legítima; o inventor do null sobre o custo dele. Usar para: fase 5 (começar pelo erro do null no contrato, LR 0016 e 0017).
+  O `Optional` como tipo de retorno quando "sem resultado" é uma resposta legítima; o inventor do null sobre o custo dele. Fonte principal da Lição 38. Verificados em 2026-12-24.
+- [Spring Data JPA: Null Handling of Repository Methods](https://docs.spring.io/spring-data/jpa/reference/repositories/null-handling.html)
+  Os methods que devolvem um só object podem usar `Optional`; coleções vazias em vez de `null`. Usar para: Lição 38 e fase 10.
+- [Java Tutorials: Lambda Expressions](https://docs.oracle.com/javase/tutorial/java/javaOO/lambdaexpressions.html) · [Javadoc `java.util.function` (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/function/package-summary.html) · [JLS §15.27.2: Lambda Body](https://docs.oracle.com/javase/specs/jls/se25/html/jls-15.html#jls-15.27.2)
+  Da class com nome à lambda, em 9 abordagens (JDK 8); as functional interfaces do JDK; a regra das variáveis effectively final e o porquê (concorrência). Fonte principal da Lição 39. Verificados em 2026-12-26.
+- [Spring: Building REST services](https://spring.io/guides/tutorials/rest)
+  Tutorial oficial; usa `findById(id).orElseThrow(() -> new EmployeeNotFoundException(id))`. Usar para: Lição 39 e fase 9.
+- [Java Tutorials: Object Ordering](https://docs.oracle.com/javase/tutorial/collections/interfaces/order.html) · [Javadoc `Comparator` (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Comparator.html) · [Java Tutorials: Method References](https://docs.oracle.com/javase/tutorial/java/javaOO/methodreferences.html)
+  `Comparable` vs `Comparator` e natural ordering (anterior às lambdas); `comparing`, `thenComparing`, `reversed`; `Order::total`. Fonte principal da Lição 40. Verificados em 2026-12-26.
+- [Javadoc `java.util.stream` (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/package-summary.html) · [Javadoc `Stream`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/stream/Stream.html)
+  Intermediate vs terminal, lazy, uma stream só se usa uma vez, `sorted` precisa de todos; o `toList()` devolve uma lista unmodifiable. Fonte principal da Lição 41. Verificados em 2026-12-26.
+- [Spring Data: Defining Query Methods (Sort)](https://docs.spring.io/spring-data/commons/reference/repositories/query-methods-details.html)
+  `Sort.by(…).ascending().and(…)`, a mesma ideia do `thenComparing` feita na base de dados. Usar para: Lição 40 e fase 10.
 - [JEP 513: Flexible Constructor Bodies](https://openjdk.org/jeps/513)
   Código antes do `super(...)`, definitivo no JDK 25. Usar para: Lição 14.
 - [Java Tutorials: Nested Classes](https://docs.oracle.com/javase/tutorial/java/javaOO/nested.html)
@@ -116,6 +142,8 @@ Fontes de confiança do curso, agrupadas pela parte do mapa onde se usam. Cada l
   Definições, ordem de cada implementação, o que devolvem `put`/`get`/`add`. Usar para: Lição 31 (fonte principal: Map).
 - [Princeton, _Algorithms_ 4.ª ed., 1.4 Analysis of Algorithms](https://algs4.cs.princeton.edu/14analysis/)
   Order of growth e notação Big-O, com medições. Usar para: Lição 29 e toda a fase 4.
+- [Princeton, _Algorithms_ 4.ª ed., 3.4 Hash Tables](https://algs4.cs.princeton.edu/34hash/) · [código do `HashMap` (JDK 25)](https://github.com/openjdk/jdk/blob/jdk-25%2B36/src/java.base/share/classes/java/util/HashMap.java)
+  Hash functions, collisions e separate chaining; no código, a mistura dos bits, 16 buckets e load factor 0,75. Usar para: Lição 32 (fonte principal: Princeton).
 - [`java.time` (JDK 25)](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/package-summary.html)
   `Instant`, `LocalDateTime`, `ZonedDateTime`. Usar para: fase 5 (datas) e adenda da fase 9 (fusos horários).
 - [dev.java: Annotations](https://dev.java/learn/annotations/) · [Reflection](https://dev.java/learn/reflection/) · [Javadoc `java.lang.reflect.Proxy`](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/reflect/Proxy.html)
@@ -283,6 +311,12 @@ Fontes de confiança do curso, agrupadas pela parte do mapa onde se usam. Cada l
   Para que serve um design doc, o que leva e quando não vale a pena. Usar para: o design doc do Marco 2.
 - [MIT CAPD: Using the STAR method for your next behavioral interview](https://capd.mit.edu/resources/the-star-method-for-behavioral-interviews/)
   Situação, tarefa, ação, resultado, com uma folha de preparação. Usar para: a parte comportamental das entrevistas simuladas dos Marcos 2 e 3.
+
+- [Oracle Core Libraries: "Creating Unmodifiable Lists, Sets, and Maps"](https://docs.oracle.com/en/java/javase/25/core/creating-immutable-lists-sets-and-maps.html)
+  `List.of`/`copyOf`, unmodifiable vs immutable, poupança de espaço. Com o Javadoc de `List`, `Collections.unmodifiableList` (view) e `Record` ("shallowly immutable"). Verificadas em 2026-12-23. Fonte principal da Lição 33.
+
+- [Java Tutorials: "The Collection Interface"](https://docs.oracle.com/javase/tutorial/collections/interfaces/collection.html) · [JLS §14.14.2](https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.14.2)
+  O for each traduzido para `Iterator`, e `Iterator.remove`. Com o Javadoc de `ArrayList` (fail-fast, best-effort) e de `ConcurrentModificationException` (basta uma thread). Verificadas em 2026-12-23. Fonte principal da Lição 34.
 
 ## Wisdom (Communities)
 

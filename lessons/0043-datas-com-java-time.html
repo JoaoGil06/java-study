@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 43 · Datas com java.time</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/zone-sim.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 43 · ~30 min · Fase 5: Java moderno · 9/9</p>
+  <h1>Datas com <code>java.time</code>: a encomenda que cai no dia errado</h1>
+  <p class="subtitle">No fim desta lição, sabes que tipo usar para cada data da loja, e o teu código dá o mesmo dia no teu PC e no servidor.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em backend</strong>: quando foi paga a encomenda, até quando se devolve, em que mês entra a fatura. Na fase 7, estes tipos ligam-se às colunas do PostgreSQL.</li>
+    <li><strong>Em entrevista</strong>: "qual é a diferença entre <code>Instant</code> e <code>LocalDateTime</code>, e qual guardas na base de dados?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="A stream só faz passar as encomendas: não tira nenhuma da lista de origem. As 2 pagas foram para a lista nova (Lição 41).">
+  <p class="q">1. A lista <code>orders</code> tem 5 encomendas, e 2 estão pagas. Quanto vale <code>orders.size()</code> depois desta linha?</p>
+<pre><code class="language-java">List&lt;Order&gt; paid = orders.stream().filter(Order::paid).toList();</code></pre>
+  <div class="opts">
+    <button>Cinco</button>
+    <button>Duas</button>
+    <button>Três</button>
+    <button>Zero</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A primeira já responde à pergunta, e o anyMatch para aí. É o mesmo que o findFirst faz: só pede à stream o que precisa (Lição 41).">
+  <p class="q">2. Há 1000 encomendas, e a primeira está paga. Quantas vê o <code>orders.stream().anyMatch(Order::paid)</code>?</p>
+  <div class="opts">
+    <button>Uma</button>
+    <button>Mil</button>
+    <button>Nenhuma</button>
+    <button>Duas</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O groupingBy só cria um grupo quando lhe chega um elemento. O filter tirou a encomenda do João, por isso ele não tem key, e o get devolve null (Lição 42).">
+  <p class="q">3. O João só tem uma encomenda, por pagar. Fazes <code>filter(Order::paid)</code> e depois <code>groupingBy</code> por cliente. O que dá o <code>get</code> com o id do João?</p>
+  <div class="opts">
+    <button>Um <code>null</code></button>
+    <button>Uma lista vazia</button>
+    <button>A encomenda dele</button>
+    <button>Uma exception</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Por omissão, o Spring só faz rollback com unchecked exceptions. Com uma checked, o que já foi escrito fica gravado, a não ser que o configures (Lição 36).">
+  <p class="q">4. Num method com transação do Spring, sem configuração extra, gravas a encomenda e a seguir sai de lá uma <strong>checked</strong> exception. O que acontece à encomenda?</p>
+  <div class="opts">
+    <button>Fica gravada: não há rollback</button>
+    <button>Desaparece: há sempre um rollback</button>
+    <button>Fica pendente até alguém confirmar</button>
+    <button>Nada: o código não compila</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="falha">1. Provoca a falha (3 min)</h2>
+<p>O João faz uma encomenda em Lisboa, já depois da meia-noite: é 1 de agosto, 00:30. O programa pergunta em que dia foi.</p>
+<pre><code class="language-java">Instant placedAt = Instant.parse("2026-07-31T23:30:00Z");
+ZoneId zone = ZoneId.systemDefault();    // the zone of this computer
+IO.println("Day of the order: " + placedAt.atZone(zone).toLocalDate());</code></pre>
+<p>Na pasta <code>exercicios\0043\lab</code>, corre-o duas vezes. A segunda finge que estás num servidor, que costuma ter o relógio em UTC. Prevê as duas respostas.</p>
+<pre><code class="language-text">java Midnight.java
+java "-Duser.timezone=UTC" Midnight.java</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="out"><code>Zone: Europe/Lisbon
+Day of the order: 2026-08-01
+
+Zone: UTC
+Day of the order: 2026-07-31</code></pre>
+  <p>É o mesmo código e a mesma encomenda, em dois dias e <strong>dois meses</strong> diferentes. No teu PC os testes passam; no servidor, a encomenda entra na faturação de julho.</p>
+</details>
+
+<h2 id="instante">2. Um instante, vários dias</h2>
+<p>Um <strong><code>Instant</code></strong> (instante) é um ponto na linha do tempo, igual para todos. Escreve-se em <strong>UTC</strong>, a hora de referência mundial: é o que quer dizer o <code>Z</code> no fim.
+O que muda de sítio para sítio é o que o relógio e o calendário mostram nesse instante. Essas regras são o <strong>time zone</strong> (fuso horário), em Java um <code>ZoneId</code>.</p>
+<p>Avança hora a hora. Antes de cada clique, prevê <strong>quem muda de dia</strong>.</p>
+<div class="zone-sim">
+<script type="application/json">
+{ "zones": [["UTC", "o servidor"], ["Europe/Lisbon", "a loja"], ["America/New_York", "uma cliente"]],
+  "scenes": [
+    { "name": "Noite de verão", "start": "2026-07-31T21:30:00Z", "steps": 5, "ask": "Prevê: quem chega primeiro a 1 de agosto, o servidor ou a loja?" },
+    { "name": "Noite de inverno", "start": "2026-12-31T22:30:00Z", "steps": 4, "ask": "Agora é inverno. Prevê: a loja continua uma hora à frente do servidor?" },
+    { "name": "O relógio atrasa", "start": "2026-10-24T23:30:00Z", "steps": 4, "ask": "Madrugada de 25 de outubro de 2026: o relógio atrasa uma hora em Lisboa. Prevê: que hora aparece duas vezes?" } ] }
+</script>
+</div>
+<p>No inverno, Lisboa e UTC têm a mesma hora: o bug só aparece no verão, e só entre a meia-noite e a uma. É por isso que escapa aos testes.</p>
+
+<h2 id="tipos">3. Que tipo para cada data</h2>
+<table>
+  <tr><th>Tipo</th><th>O que guarda</th><th>Na loja</th></tr>
+  <tr><td><code>Instant</code></td><td>o momento exato, igual para todos</td><td>quando foi paga a encomenda</td></tr>
+  <tr><td><code>LocalDate</code></td><td>um dia do calendário, sem horas</td><td>data de nascimento, último dia para devolver</td></tr>
+  <tr><td><code>LocalDateTime</code></td><td>dia e hora, <strong>sem dizer onde</strong></td><td>o que a Rita escreve num formulário</td></tr>
+  <tr><td><code>ZonedDateTime</code></td><td>dia, hora e fuso</td><td>"a promoção abre às 9:00, em Lisboa"</td></tr>
+</table>
+<p>O nome engana: <em>local</em> não quer dizer "de Lisboa", quer dizer "sem fuso". O Javadoc avisa que um <code>LocalDateTime</code> não consegue representar um instante sem mais informação
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/LocalDateTime.html">Javadoc</a>). Viste porquê na animação: a 25 de outubro, há duas 01:30.</p>
+<p>A regra: <strong>o que aconteceu guarda-se como <code>Instant</code></strong>. O dia calcula-se quando é preciso, dizendo de que relógio é:</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  I["Instant<br/>31 jul, 23:30 Z"] -- "atZone(Lisbon)" --> Z["ZonedDateTime<br/>1 ago, 00:30"]
+  Z -- "toLocalDate()" --> D["LocalDate<br/>1 ago"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class Z focus;
+</pre>
+<figcaption>O fuso é uma decisão tua, e entra sempre no meio.</figcaption>
+</figure>
+<pre><code class="language-java">ZoneId lisbon = ZoneId.of("Europe/Lisbon");
+LocalDate day = placedAt.atZone(lisbon).toLocalDate();  // 2026-08-01</code></pre>
+<p>Desconfia de tudo o que usa o relógio do PC sem o dizer: <code>ZoneId.systemDefault()</code>, <code>LocalDate.now()</code> e <code>LocalDateTime.now()</code>. O <code>Instant.now()</code> não tem este problema.</p>
+
+<h2 id="contas">4. Contas com dias e meses</h2>
+<pre><code class="language-java">LocalDate day = LocalDate.of(2026, 8, 3);    // year, month, day
+day.plusDays(14);                            // 2026-08-17
+day.isBefore(LocalDate.of(2026, 8, 17));     // true
+day.isAfter(day);                            // false</code></pre>
+<p>Duas coisas a saber:</p>
+<ul>
+  <li><strong>São todos immutable</strong>, como a <code>String</code> e o <code>BigDecimal</code>: o <code>plusDays</code> devolve uma data nova, e a original fica igual. Para comparar, usa <code>equals</code>,
+  <code>isBefore</code> e <code>isAfter</code>, nunca <code>==</code>.</li>
+  <li><strong>Os meses não têm todos o mesmo tamanho.</strong> 31 de janeiro mais um mês não pode ser 31 de fevereiro: o <code>plusMonths</code> dá o último dia que existe, 28
+  (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/LocalDate.html#plusMonths(long)">Javadoc</a>).</li>
+</ul>
+
+<div class="sort-drop" data-prompt="Que tipo escolhes para cada dado?">
+  <div class="sd-bucket" data-key="i"><code>Instant</code></div>
+  <div class="sd-bucket" data-key="d"><code>LocalDate</code></div>
+  <div class="sd-bucket" data-key="z"><code>ZonedDateTime</code></div>
+  <div class="sd-item" data-key="i" data-why="Já aconteceu, num momento exato. O dia calcula-se depois, no relógio que interessar.">O momento em que o João pagou</div>
+  <div class="sd-item" data-key="i" data-why="É um acontecimento, e os servidores podem estar em países diferentes: só o Instant se compara sem contas.">A hora de um erro no log do servidor</div>
+  <div class="sd-item" data-key="d" data-why="É um dia no calendário. Com horas e fuso, a Rita podia fazer anos no dia errado.">A data de nascimento da Rita</div>
+  <div class="sd-item" data-key="d" data-why="A regra fala em dias, e o último conta por inteiro. Não há hora nenhuma.">O último dia para devolver uma encomenda</div>
+  <div class="sd-item" data-key="z" data-why="É uma hora combinada num sítio. O que conta é o relógio de Lisboa marcar 9:00, seja verão ou inverno.">A promoção que abre às 9:00 em Lisboa</div>
+  <div class="sd-item" data-key="z" data-why="Dia, hora e sítio: 15:00 no Porto. Sem o fuso, quem liga de Nova Iorque entra à hora errada.">Uma videochamada marcada para as 15:00 do Porto</div>
+</div>
+
+<h2>No caderno: o que imprime?</h2>
+<p>São quatro linhas. Cuidado com a primeira.</p>
+<pre><code class="language-java">void main() {
+    LocalDate start = LocalDate.of(2026, 12, 26);
+    start.plusDays(14);
+    IO.println(start);
+    LocalDate later = start.plusDays(14);
+    IO.println(later);
+    IO.println(start.isBefore(later));
+    IO.println(LocalDate.of(2026, 8, 31).plusMonths(1));
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+<pre class="out"><code>2026-12-26
+2027-01-09
+true
+2026-09-30</code></pre>
+  <p>Na linha 3 do código, o resultado do <code>plusDays</code> perdeu-se: ninguém o guardou, e o <code>start</code> não muda. Setembro tem 30 dias.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0043-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0043\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0043\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 9 testes da pasta <code>test</code>: estão os 9 vermelhos. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> a loja é em Lisboa e o servidor está em UTC. As encomendas e as entregas chegam como <code>Instant</code>, mas as regras da loja falam em dias: os dias do relógio da loja.</p>
+<pre><code class="language-java">ShopCalendar calendar = new ShopCalendar(ZoneId.of("Europe/Lisbon"));
+
+calendar.dayOf(Instant.parse("2026-07-31T23:30:00Z"));  // 2026-08-01
+calendar.ordersOn(LocalDate.of(2026, 8, 1), orders);    // that day
+
+Instant deliveredAt = Instant.parse("2026-08-03T15:00:00Z");
+calendar.lastReturnDay(deliveredAt);                    // 2026-08-17
+calendar.canReturn(deliveredAt, now);                   // true/false
+
+calendar.renewalDay(LocalDate.of(2026, 1, 31), 1);      // 2026-02-28</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> cinco methods, todos em <code>ShopCalendar</code>. As assinaturas já estão certas: não as mudes. O fuso da loja é o que entra no constructor, e os testes também usam
+  uma loja em Tóquio. Nenhum argumento é <code>null</code>: não precisas de verificar.</p>
+</div>
+
+<h4>Passo 1: <code>calendar.dayOf(moment)</code></h4>
+<p><strong>Objetivo:</strong> devolver o dia que o calendário da loja mostrava nesse momento.</p>
+<table>
+  <tr><th>Loja</th><th><code>moment</code></th><th>Resultado</th></tr>
+  <tr><td>Lisboa, no verão</td><td><code>2026-07-31T23:30:00Z</code></td><td><code>2026-08-01</code></td></tr>
+  <tr><td>Lisboa, no inverno</td><td><code>2026-12-31T23:30:00Z</code></td><td><code>2026-12-31</code></td></tr>
+  <tr><td>Tóquio</td><td><code>2026-07-31T16:00:00Z</code></td><td><code>2026-08-01</code></td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>inSummerLisbonIsAlreadyOnTheNextDay</code>, <code>inWinterLisbonIsStillOnTheSameDay</code>, <code>theZoneIsTheOneOfTheShop</code>.</p>
+
+<h4>Passo 2: <code>calendar.ordersOn(day, orders)</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas feitas nesse dia, no relógio da loja, pela mesma ordem em que estão em <code>orders</code>. Se não houver nenhuma, a lista vem vazia.</p>
+<p><strong>Teste que fica verde:</strong> <code>ordersOnADayFollowTheClockOfTheShop</code>.</p>
+
+<h4>Passo 3: <code>calendar.lastReturnDay(deliveredAt)</code></h4>
+<p><strong>Objetivo:</strong> devolver o último dia em que o cliente pode devolver: 14 dias depois do dia da entrega, no relógio da loja. Entregue a 3 de agosto, o último dia é 17 de agosto. Fins de semana e
+feriados não mudam nada.</p>
+<p><strong>Teste que fica verde:</strong> <code>theFourteenDaysStartOnTheDeliveryDay</code>.</p>
+
+<h4>Passo 4: <code>calendar.canReturn(deliveredAt, now)</code></h4>
+<p><strong>Objetivo:</strong> dizer se, no momento <code>now</code>, o cliente ainda pode devolver.</p>
+<table>
+  <tr><th>No relógio da loja, <code>now</code> é</th><th>Resultado</th></tr>
+  <tr><td>antes do último dia</td><td><code>true</code></td></tr>
+  <tr><td>o próprio último dia, até à meia-noite</td><td><code>true</code></td></tr>
+  <tr><td>o dia a seguir, ou mais tarde</td><td><code>false</code></td></tr>
+</table>
+<p>O <code>now</code> nunca é anterior à entrega: não precisas de verificar. <strong>Testes que ficam verdes:</strong> <code>theWholeLastDayStillCounts</code>, <code>afterMidnightItIsTooLate</code>.</p>
+
+<h4>Passo 5: <code>calendar.renewalDay(firstPayment, number)</code></h4>
+<p><strong>Objetivo:</strong> a Rita tem uma subscrição mensal. Devolver o dia da renovação número <code>number</code>: a 1 é um mês depois do primeiro pagamento, a 2 é dois meses depois. O dia do mês é o do
+primeiro pagamento ou, se esse mês não o tiver, o último dia do mês.</p>
+<table>
+  <tr><th><code>firstPayment</code></th><th><code>number</code></th><th>Resultado</th></tr>
+  <tr><td>31 de janeiro de 2026</td><td>0</td><td>31 de janeiro de 2026</td></tr>
+  <tr><td>31 de janeiro de 2026</td><td>1</td><td>28 de fevereiro de 2026</td></tr>
+  <tr><td>31 de janeiro de 2026</td><td>2</td><td><strong>31</strong> de março de 2026</td></tr>
+</table>
+<p>O <code>number</code> nunca é negativo: não precisas de verificar. <strong>Testes que ficam verdes:</strong> <code>aShortMonthRenewsOnItsLastDay</code>, <code>aShortMonthDoesNotChangeTheNextOnes</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Day of A-10: 2026-08-01
+On August 1st: A-10
+On August 1st: A-11
+Last return day: 2026-08-17
+Late on the last day: true
+One hour later: false
+Renewals: 2026-02-28, 2026-03-31</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0043-done">
+  <li><label><input type="checkbox"><span>Os 9 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Nenhum method usa o fuso do meu PC.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="É um acontecimento: guarda-se o momento exato. Com um LocalDateTime, perdia-se a informação de que relógio era, e na noite em que a hora atrasa há duas 01:30.">
+  <p class="q">1. A loja vai guardar o momento em que cada encomenda foi paga. Que tipo escolhes?</p>
+  <div class="opts">
+    <button><code>Instant</code></button>
+    <button><code>LocalDateTime</code></button>
+    <button><code>LocalDate</code></button>
+    <button><code>String</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O LocalDate.now() usa o fuso do computador onde corre. No servidor em UTC, no verão, entre a meia-noite e a uma de Lisboa ainda é o dia anterior.">
+  <p class="q">2. O código usa <code>LocalDate.now()</code> para saber que dia é na loja, em Lisboa. O servidor está em UTC. Quando falha?</p>
+  <div class="opts">
+    <button>No verão, logo depois da meia-noite</button>
+    <button>No inverno, logo depois da meia-noite</button>
+    <button>Sempre, a qualquer hora do dia</button>
+    <button>Nunca: o Java sabe onde estamos</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O LocalDate é immutable: o plusDays devolve uma data nova, que aqui ninguém guardou. Falta day = day.plusDays(1).">
+  <p class="q">3. O que imprime?</p>
+<pre><code class="language-java">LocalDate day = LocalDate.of(2026, 5, 10);
+day.plusDays(1);
+IO.println(day);</code></pre>
+  <div class="opts">
+    <button><code>2026-05-10</code></button>
+    <button><code>2026-05-11</code></button>
+    <button><code>2026-06-10</code></button>
+    <button><code>null</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="De 31 de janeiro passa a 28 de fevereiro, e a partir daí a conta já parte do dia 28. Contar sempre a partir da data original não perde o dia 31.">
+  <p class="q">4. Um colega calcula as renovações somando um mês à <strong>renovação anterior</strong>. A subscrição começou a 31 de janeiro de 2026. Em que dia cai a de março?</p>
+  <div class="opts">
+    <button>No dia 28</button>
+    <button>No dia 31</button>
+    <button>No dia 30</button>
+    <button>No dia 1</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): a Rita vive em Nova Iorque e compra na loja de Lisboa. O email diz "Podes devolver até 17 de agosto". Até à meia-noite de quem? Escolhe, e diz o
+que escreves no email.</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Javadoc: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/package-summary.html">package java.time</a>. Lê só a secção <em>Dates and Times</em>: são poucas frases por tipo, e é a
+  resposta de entrevista. Resumo para consulta: <a href="../reference/java-basico.html#java-time">Referência: Java básico → Datas</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no drag and drop, no caderno e no quiz final. Eu
+  corro os testes e os casos das tabelas. É a última lição da fase 5: a seguir vem o teste.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0042-stream-api-somar-e-agrupar.html">← Lição 42: somar e agrupar</a>
+    <a href="../reference/java-basico.html#java-time">Referência: Java básico</a>
+    <a href="0044-git-em-equipa.html">Lição 44: Git em equipa →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 34 · Iterator e ConcurrentModificationException</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 34 · ~25 min · Fase 4: Coleções e algoritmos · 6/6</p>
+  <h1><code>Iterator</code> e <code>ConcurrentModificationException</code></h1>
+  <p class="subtitle">Tirar da lista os artigos esgotados, enquanto a percorres, às vezes rebenta e às vezes parece funcionar. No fim desta lição sabes porquê, e
+  removes sem surpresas.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em bugs reais</strong>: um ciclo que apaga elementos passa nos testes e rebenta em produção, com outros dados.</li>
+    <li><strong>Em entrevista</strong>: "como removes elementos de uma <code>List</code> enquanto a percorres?" é uma pergunta clássica.</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="A entrada está fechada: o constructor copiou. Mas o accessor entrega a lista interna, e quem a recebe pode mudá-la. É a porta de saída, que se fecha com return List.copyOf(emails) (Lição 33).">
+  <p class="q">1. O que dá a última linha?</p>
+<pre><code class="language-java">public class Newsletter {
+    private final List&lt;String&gt; emails;
+
+    public Newsletter(List&lt;String&gt; emails) {
+        this.emails = new ArrayList&lt;&gt;(emails);
+    }
+    public List&lt;String&gt; emails() { return emails; }
+}
+
+Newsletter n = new Newsletter(List.of("rita@shop.pt", "joao@shop.pt"));
+n.emails().clear();
+n.emails().size();</code></pre>
+  <div class="opts">
+    <button>0: o accessor entrega a lista interna</button>
+    <button>2: o constructor guardou uma cópia</button>
+    <button>2: o final protege a lista interna</button>
+    <button>Uma exception: a lista está fechada</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="MUG e SOCKS podem calhar no mesmo bucket. O número do bucket não diz qual dos pares é o da SOCKS: é o equals com a key guardada que decide (Lição 32, a class Entry do SkuMap).">
+  <p class="q">2. No <code>SkuMap</code> da Lição 32, porque é que cada <code>Entry</code> guarda o SKU, e não só as unidades?</p>
+  <div class="opts">
+    <button>Para o equals distinguir pares do mesmo bucket</button>
+    <button>Para o hashCode ser calculado só uma vez</button>
+    <button>Para o map devolver os SKUs por ordem</button>
+    <button>Para o bucket saber quantos pares tem</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Há dois overloads: remove(int index) e remove(Object o). O javac escolhe pelo tipo declarado, e id é um int: é o do índice. A lista tem 3 elementos, por isso o índice 20 não existe (Lições 27 e 15).">
+  <p class="q">3. O que faz a última linha?</p>
+<pre><code class="language-java">List&lt;Integer&gt; ids = new ArrayList&lt;&gt;(List.of(10, 20, 30));
+int id = 20;
+ids.remove(id);</code></pre>
+  <div class="opts">
+    <button>Lança uma exception: não há índice 20</button>
+    <button>Remove o 20, e ficam o 10 e o 30</button>
+    <button>Não faz nada: o 20 não é um object</button>
+    <button>Não compila: o remove pede um Integer</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O equals do BigDecimal compara também a scale: 5.50 tem 2 casas e 5.5 tem 1, por isso são diferentes. Para comparar só o valor usa-se compareTo (Lições 9 e 10).">
+  <p class="q">4. Um <code>HashSet&lt;BigDecimal&gt;</code> recebe <code>new BigDecimal("5.50")</code> e depois <code>new BigDecimal("5.5")</code>. Qual é o
+  <code>size</code>?</p>
+  <div class="opts">
+    <button>2: a scale conta para o equals</button>
+    <button>1: os dois valem o mesmo dinheiro</button>
+    <button>2: um Set compara as references</button>
+    <button>1: o segundo substitui o primeiro</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. O for each é um <code>Iterator</code> disfarçado</h2>
+<p>Um <strong><code>Iterator</code></strong> (iterador) é um object que percorre uma coleção e sabe em que ponto vai. Tem três methods:</p>
+<table>
+  <tr><th>Method</th><th>O que faz</th></tr>
+  <tr><td><code>hasNext()</code></td><td>diz se ainda falta algum elemento</td></tr>
+  <tr><td><code>next()</code></td><td>devolve o elemento seguinte e avança</td></tr>
+  <tr><td><code>remove()</code></td><td>remove da coleção o último elemento que o <code>next()</code> devolveu</td></tr>
+</table>
+<p>Quando escreves um for each sobre uma coleção, o javac transforma-o nisto
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-14.html#jls-14.14.2">JLS §14.14.2</a>):</p>
+<pre><code class="language-java">for (String sku : cart) {              // what you write
+    System.out.println(sku);
+}
+
+Iterator&lt;String&gt; it = cart.iterator(); // what runs
+while (it.hasNext()) {
+    String sku = it.next();
+    System.out.println(sku);
+}</code></pre>
+<p>No for each, o iterator existe, mas não tens uma variável para ele.</p>
+
+<h2>2. Porque é que rebenta</h2>
+<p>Se mudas a lista a meio, o iterator fica com uma ideia errada do ponto em que vai. Para dar por isso, o <code>ArrayList</code> conta as vezes que ganhou ou perdeu
+elementos (<code>modCount</code>), e o iterator guarda esse número quando nasce. Prevê cada passo:</p>
+<div class="stack-sim code-wide" data-heap-title="Heap">
+<pre><code class="language-java">void main() {
+    List&lt;String&gt; cart = new ArrayList&lt;&gt;(List.of("MUG", "CAP", "HAT"));
+    Iterator&lt;String&gt; it = cart.iterator();
+    while (it.hasNext()) {
+        String sku = it.next();
+        if (sku.equals("MUG")) {
+            cart.remove(sku);
+        }
+    }
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 3, "say": "O iterator nasce na posição 0 (<code>cursor</code>) e guarda o contador da lista: <code>expected</code> 0.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["it", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "MUG"], ["[1]", "CAP"], ["[2]", "HAT"], ["modCount", "0"]] }, { "id": "#2", "type": "Iterator", "fields": [["cursor", "0"], ["expected", "0"]], "mark": [0, 1] } ] },
+  { "line": 5, "say": "O <code>next()</code> compara os contadores (0 e 0, tudo bem), devolve <code>MUG</code> e avança o <code>cursor</code>.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["it", "→ #2"], ["sku", "\"MUG\""]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "MUG"], ["[1]", "CAP"], ["[2]", "HAT"], ["modCount", "0"]] }, { "id": "#2", "type": "Iterator", "fields": [["cursor", "1"], ["expected", "0"]], "mark": [0] } ] },
+  { "line": 7, "say": "Removes pela <strong>lista</strong>. O <code>CAP</code> e o <code>HAT</code> andam uma casa para a esquerda e o <code>modCount</code> passa a 1. Prevê: quem avisa o iterator?",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["it", "→ #2"], ["sku", "\"MUG\""]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "CAP"], ["[1]", "HAT"], ["modCount", "1"]], "mark": [0, 1, 2] }, { "id": "#2", "type": "Iterator", "fields": [["cursor", "1"], ["expected", "0"]] } ] },
+  { "line": 4, "say": "Ninguém. O <code>hasNext()</code> só pergunta se <code>cursor</code> (1) é diferente do <code>size</code> (2). É, por isso o ciclo continua. Repara que a posição 1 já é o <code>HAT</code>: o <code>CAP</code> ia ser saltado.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["it", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "CAP"], ["[1]", "HAT"], ["modCount", "1"]] }, { "id": "#2", "type": "Iterator", "fields": [["cursor", "1"], ["expected", "0"]] } ] },
+  { "line": 5, "say": "O <code>next()</code> compara os contadores: 1 e 0. São diferentes, e lança a exception. A linha que rebenta é a do <code>next()</code>, não a do <code>remove</code>.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["it", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "fields": [["[0]", "CAP"], ["[1]", "HAT"], ["modCount", "1"]], "mark": [2] }, { "id": "#2", "type": "Iterator", "fields": [["cursor", "1"], ["expected", "0"]], "mark": [1] } ],
+    "out": "ConcurrentModificationException" }
+]
+</script>
+</div>
+<p>O nome engana: "concurrent" faz pensar em várias threads, mas basta uma. O Javadoc diz que a exception
+"<em>does not always indicate that an object has been concurrently modified by a different thread</em>"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ConcurrentModificationException.html">ConcurrentModificationException</a>).</p>
+
+<h2>3. Quando não rebenta, é pior</h2>
+<p>O mesmo for each, sempre com MUG, CAP, HAT. Só muda o SKU que se remove (verificado no JDK 25):</p>
+<table>
+  <tr><th>Remove</th><th>O que acontece</th></tr>
+  <tr><td>MUG, o primeiro</td><td><code>ConcurrentModificationException</code></td></tr>
+  <tr><td>CAP, o penúltimo</td><td><strong>nenhum erro</strong>, mas o HAT nunca é visitado</td></tr>
+  <tr><td>HAT, o último</td><td><code>ConcurrentModificationException</code></td></tr>
+</table>
+<p>No caso do CAP, o <code>cursor</code> vale 2 e o <code>size</code> desce para 2. O <code>hasNext()</code> diz que acabou, e o <code>next()</code> que ia detetar o
+problema já não é chamado. Se o HAT também fosse para remover, ficava lá, sem aviso.</p>
+<p>Por isso, o Javadoc do <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/ArrayList.html"><code>ArrayList</code></a> avisa que esta
+deteção (<strong>fail-fast</strong>, falhar cedo) é "<em>best-effort</em>" e que deve servir "<em>only to detect bugs</em>". Não contes com ela para te proteger.</p>
+
+<h3>A armadilha do índice</h3>
+<p>Com um <code>for</code> de índice não há iterator, logo não há exception. Mas os elementos andam para a esquerda quando removes, e o <code>i++</code> salta o
+vizinho:</p>
+<pre><code class="language-java">List&lt;String&gt; cart = new ArrayList&lt;&gt;(List.of("MUG", "MUG", "CAP"));
+for (int i = 0; i &lt; cart.size(); i++) {
+    if (cart.get(i).equals("MUG")) {
+        cart.remove(i);
+    }
+}
+// cart is [MUG, CAP]: one MUG is still there</code></pre>
+
+<h2>4. Como se remove bem</h2>
+<p>Pede a remoção ao <strong>iterator</strong>. Ele tira o elemento, acerta o <code>cursor</code> e atualiza o seu contador:</p>
+<pre><code class="language-java">Iterator&lt;String&gt; it = emails.iterator();
+while (it.hasNext()) {
+    if (it.next().endsWith("@spam.com")) {
+        it.remove();                       // the iterator, not the list
+    }
+}</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  Q["Vou remover num ciclo"]
+  Q -->|"mudar esta coleção"| A["it.remove()"]
+  Q -->|"posso criar outra"| B["lista nova com os que ficam"]
+  Q -->|"o ciclo só lê"| C["for each"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class A,B focus;
+</pre>
+<figcaption>As duas formas a roxo estão certas. A lista nova também evita andar com os elementos para a esquerda em cada remoção.</figcaption>
+</figure>
+<ul>
+  <li>Chama <code>next()</code> <strong>uma vez por volta</strong>. Se precisares do elemento duas vezes, guarda-o numa variável.</li>
+  <li>Um <code>remove()</code> sem um <code>next()</code> antes, ou dois seguidos, lança <code>IllegalStateException</code>.</li>
+  <li>Numa lista de <code>List.copyOf</code>, o <code>it.remove()</code> é recusado com <code>UnsupportedOperationException</code>, como na
+  <a href="0033-colecoes-immutable-e-defensive-copies.html">Lição 33</a>.</li>
+  <li>Percorrer <code>List.copyOf(cart)</code> e remover de <code>cart</code> também funciona: percorres a fotografia, e mudas a lista verdadeira.</li>
+</ul>
+<p class="note inline">Há um atalho numa só linha, o <code>removeIf</code>. Fica para a fase 5, porque recebe uma lambda.</p>
+
+<h3>E num <code>Map</code>?</h3>
+<p>As regras são as mesmas. Percorres os pares com o iterator do <code>entrySet()</code> (<a href="0031-map-e-set-na-pratica.html">Lição 31</a>), e o
+<code>it.remove()</code> tira o par do <code>Map</code>:</p>
+<pre><code class="language-java">Iterator&lt;Map.Entry&lt;String, Integer&gt;&gt; it = visits.entrySet().iterator();
+while (it.hasNext()) {
+    Map.Entry&lt;String, Integer&gt; entry = it.next();
+    if (entry.getValue() &lt; 10) {
+        it.remove();
+    }
+}</code></pre>
+<p>Só conta como mudança acrescentar ou tirar pares. Um <code>put</code> numa key que já existe só troca o value, e o ciclo continua sem erro
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/HashMap.html">HashMap</a>).</p>
+
+<h2>Rebenta, engana ou está certo?</h2>
+<div class="sort-drop" data-prompt="cart é um ArrayList com MUG, MUG, CAP, HAT; stock é um HashMap com 3 SKUs. O que acontece em cada caso?">
+  <div class="sd-bucket" data-key="cme">Lança ConcurrentModificationException</div>
+  <div class="sd-bucket" data-key="silent">Sem erro, mas o ciclo salta um elemento</div>
+  <div class="sd-bucket" data-key="ok">Está certo</div>
+  <div class="sd-item" data-key="cme" data-why="Depois de remover a 1.ª MUG, o next() seguinte vê os contadores diferentes.">for each em <code>cart</code>, com <code>cart.remove(sku)</code> na 1.ª MUG</div>
+  <div class="sd-item" data-key="cme" data-why="Acrescentar também muda o modCount. O next() seguinte rebenta.">for each em <code>cart</code>, com <code>cart.add("PEN")</code> na 1.ª volta</div>
+  <div class="sd-item" data-key="cme" data-why="Tirar um par é uma mudança de estrutura. Ainda faltam keys, e o próximo next() rebenta.">for each em <code>stock.keySet()</code>, com <code>stock.remove(sku)</code> na 1.ª volta</div>
+  <div class="sd-item" data-key="silent" data-why="É o penúltimo. O size desce para 3, o cursor também vale 3, e o ciclo acaba sem visitar o HAT.">for each em <code>cart</code>, com <code>cart.remove(sku)</code> só no CAP</div>
+  <div class="sd-item" data-key="silent" data-why="A 2.ª MUG passa para a posição 0, mas o i já vai em 1.">for com <code>i++</code>, com <code>cart.remove(i)</code> em cada MUG</div>
+  <div class="sd-item" data-key="ok" data-why="O iterator remove e acerta o cursor e o contador."><code>it.remove()</code> em cada MUG</div>
+  <div class="sd-item" data-key="ok" data-why="O iterator é o da fotografia, que não muda.">for each em <code>List.copyOf(cart)</code>, com <code>cart.remove(sku)</code> em cada MUG</div>
+  <div class="sd-item" data-key="ok" data-why="Trocar o value de uma key que já existe não acrescenta nem tira pares.">for each em <code>stock.keySet()</code>, com <code>stock.put(sku, 0)</code></div>
+</div>
+
+<h2>No caderno: o índice que salta</h2>
+<p>Faz a trace table (<code>i</code>, <code>cart.size()</code>, <code>cart</code>) do ciclo da armadilha, agora com MUG, MUG, CAP, MUG. O que fica no
+<code>cart</code>?</p>
+<details>
+  <summary>Solução</summary>
+  <table>
+    <tr><th><code>i</code></th><th><code>size</code></th><th>Vê</th><th><code>cart</code> depois</th></tr>
+    <tr><td>0</td><td>4</td><td>MUG, remove</td><td>MUG, CAP, MUG</td></tr>
+    <tr><td>1</td><td>3</td><td>CAP</td><td>MUG, CAP, MUG</td></tr>
+    <tr><td>2</td><td>3</td><td>MUG, remove</td><td>MUG, CAP</td></tr>
+    <tr><td>3</td><td>2</td><td>acaba</td><td><strong>MUG, CAP</strong></td></tr>
+  </table>
+  <p>Sobrou a segunda MUG, que andou para a posição 0 quando o <code>i</code> já ia em 1.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0034-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0034\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0034\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 8 testes da pasta <code>test</code>: 5 vermelhos e 3 verdes. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício</h2>
+<p><strong>A situação:</strong> a loja tira do carrinho um produto que saiu de venda, e limpa do stock o que esgotou. O código já existe, mas umas vezes rebenta e outras
+não. É curto: são dois methods.</p>
+<pre><code class="language-java">Cart cart = new Cart();
+cart.add(new OrderLine("MUG", 2));
+cart.add(new OrderLine("MUG", 1));
+cart.add(new OrderLine("CAP", 1));
+cart.removeSku("MUG");       // 2   lines removed
+cart.lines().size();         // 1   only CAP is left
+
+Stock stock = new Stock();
+stock.set("MUG", 0);
+stock.set("CAP", 4);
+stock.set("SOCKS", 0);
+stock.removeSoldOut();       // 2   SKUs removed
+stock.units();               // {CAP=4}</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> corrigir <code>removeSku</code> em <code>Cart.java</code> (passos 1 e 3) e <code>removeSoldOut</code> em
+  <code>Stock.java</code> (passo 2). Os outros methods já estão certos. Podes usar qualquer das formas certas da lição.</p>
+</div>
+
+<h4>Passo 1: <code>cart.removeSku(sku)</code></h4>
+<div class="quiz" data-correct="0" data-why="CAP é o penúltimo de três: o ciclo acaba antes do next() que ia rebentar. O teste está verde por sorte, com o mesmo bug que põe os outros vermelhos.">
+  <p class="q">Antes de mexeres: o teste <code>removesTheMiddleLine</code> remove CAP de MUG, CAP, HAT e já está verde. Porquê?</p>
+  <div class="opts">
+    <button>Calhou ser o penúltimo: o ciclo acaba ali</button>
+    <button>O for each aceita remover um só elemento</button>
+    <button>Remover a meio não desloca os outros</button>
+    <button>O CAP só aparece uma vez no carrinho</button>
+  </div>
+</div>
+<p>Remove todas as linhas com esse SKU e devolve <strong>quantas linhas</strong> removeu (não as unidades). As outras ficam pela mesma ordem.</p>
+<table>
+  <tr><th>Carrinho</th><th>Chamada</th><th>Devolve</th><th>Fica</th></tr>
+  <tr><td>MUG, CAP, HAT</td><td><code>removeSku("MUG")</code></td><td>1</td><td>CAP, HAT</td></tr>
+  <tr><td>MUG, CAP, HAT</td><td><code>removeSku("HAT")</code></td><td>1</td><td>MUG, CAP</td></tr>
+  <tr><td>MUG, MUG, CAP</td><td><code>removeSku("MUG")</code></td><td>2</td><td>CAP</td></tr>
+  <tr><td>MUG, CAP, MUG</td><td><code>removeSku("MUG")</code></td><td>2</td><td>CAP</td></tr>
+  <tr><td>só linhas MUG</td><td><code>removeSku("MUG")</code></td><td>todas</td><td>vazio</td></tr>
+  <tr><td>MUG, CAP</td><td><code>removeSku("HAT")</code> ou <code>removeSku("mug")</code></td><td>0</td><td>MUG, CAP</td></tr>
+  <tr><td>vazio</td><td><code>removeSku("MUG")</code></td><td>0</td><td>vazio</td></tr>
+</table>
+<p>Depois, o carrinho continua a aceitar <code>add</code>. <strong>Testes que ficam verdes:</strong> <code>removesTheFirstLine</code>,
+<code>removesTheLastLine</code>, <code>removesTwoLinesInARow</code>.</p>
+
+<h4>Passo 2: <code>stock.removeSoldOut()</code></h4>
+<p>Remove os SKUs com 0 unidades e devolve quantos SKUs removeu.</p>
+<table>
+  <tr><th>Stock</th><th>Devolve</th><th>Fica</th></tr>
+  <tr><td>MUG 0, CAP 4, SOCKS 0</td><td>2</td><td>CAP 4 (uma 2.ª chamada devolve 0)</td></tr>
+  <tr><td>CAP 4</td><td>0</td><td>CAP 4</td></tr>
+  <tr><td>MUG 0, CAP 0</td><td>2</td><td>vazio</td></tr>
+  <tr><td>vazio</td><td>0</td><td>vazio</td></tr>
+</table>
+<p>As unidades nunca são negativas nem <code>null</code>. <strong>Teste que fica verde:</strong> <code>removesEverySoldOutSku</code>.</p>
+
+<h4>Passo 3: recusar valores inválidos</h4>
+<table>
+  <tr><th>Method</th><th>Valor inválido</th><th>Resultado</th></tr>
+  <tr><td><code>removeSku</code></td><td><code>sku</code> é <code>null</code>, mesmo com o carrinho vazio</td><td><code>IllegalArgumentException</code>: <code>SKU is required</code></td></tr>
+</table>
+<p><strong>Teste que fica verde:</strong> <code>rejectsNullSku</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Lines removed: 2
+Lines left: 1
+Sold out: 2
+In stock: {CAP=4}</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0034-done">
+  <li><label><input type="checkbox"><span>Os 8 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli o enunciado: o meu código trata cada linha das tabelas.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="O iterator guardou o modCount quando nasceu. A remoção pela lista mudou-o, e o next() dá pela diferença. Não é preciso uma segunda thread.">
+  <p class="q">1. Num programa com uma só thread, porque é que pode sair uma <code>ConcurrentModificationException</code>?</p>
+  <div class="opts">
+    <button>A lista mudou sem o iterator saber</button>
+    <button>O for each cria outra thread por trás</button>
+    <button>O garbage collector mexeu na lista</button>
+    <button>Dois iterators leram a mesma lista</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A remoção é pedida ao iterator, que acerta a sua posição e o seu contador. O for each não te dá acesso a ele.">
+  <p class="q">2. Num ciclo com <code>Iterator&lt;String&gt; it</code>, como removes o elemento atual de <code>cart</code>?</p>
+  <div class="opts">
+    <button>it.remove(), depois do it.next()</button>
+    <button>it.remove(), antes do it.next()</button>
+    <button>cart.remove(it), depois do it.next()</button>
+    <button>cart.remove(it.next()), sem variável</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Só não rebenta quando a remoção calha no penúltimo. É best-effort: a falta de exception não prova que o ciclo está certo.">
+  <p class="q">3. Um for each com <code>cart.remove(sku)</code> passa no único teste que existe. O que concluis?</p>
+  <div class="opts">
+    <button>Pode ter calhado: noutros dados rebenta</button>
+    <button>Está certo: se não, haveria exception</button>
+    <button>Está certo, desde que haja uma só thread</button>
+    <button>Está certo para List, mas não para Map</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Ao remover, os da direita andam uma casa para a esquerda. O vizinho fica na posição i, e o i++ passa-lhe à frente.">
+  <p class="q">4. Um <code>for</code> com <code>i++</code> chama <code>cart.remove(i)</code> em cada MUG. Quando é que falha?</p>
+  <div class="opts">
+    <button>Quando há duas MUG seguidas</button>
+    <button>Quando a MUG é a primeira</button>
+    <button>Quando a MUG é a última</button>
+    <button>Quando não há nenhuma MUG</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): a Rita tem uma caneca no carrinho e a caneca esgota. A loja deve tirá-la do carrinho sem dizer
+nada?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/collection.html">The Collection Interface</a>, a parte
+  <em>Traversing Collections</em> (salta as <em>Aggregate Operations</em>, que são da fase 5). Resumo para consulta:
+  <a href="../reference/java-basico.html#iterator">Referência: Java básico → Iterator</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no caderno, na
+  classificação (1.ª verificação) e no quiz final. Eu corro os testes e os casos das tabelas. A seguir vem o teste da fase 4.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0033-colecoes-immutable-e-defensive-copies.html">← Lição 33: Coleções immutable</a>
+    <a href="../reference/java-basico.html#iterator">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

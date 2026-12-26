@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 38 · Optional: dizer "não há" sem null</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 38 · ~30 min · Fase 5: Java moderno · 4/8</p>
+  <h1>Optional: dizer "não há" sem <code>null</code></h1>
+  <p class="subtitle">Um method pode não encontrar nada. No fim desta lição, a assinatura diz isso, e o javac não deixa ninguém esquecer-se.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em Spring</strong>: procuras uma encomenda pelo id, e o Spring Data devolve um <code>Optional</code>, porque ela pode não existir
+    (<a href="https://docs.spring.io/spring-data/jpa/reference/repositories/null-handling.html">Spring Data JPA</a>).</li>
+    <li><strong>Em entrevista</strong>: "porque é que o <code>orElse</code> pode correr código a mais?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O return do finally substitui tudo o que ia a sair do try, incluindo uma exception. Ela desaparece, e ninguém sabe que o cartão foi recusado. Por isso, nunca se põe um return no finally (Lição 35).">
+  <p class="q">1. O <code>charge</code> lança <code>CardDeclinedException</code>. O que recebe quem chamou o <code>isPaid</code>?</p>
+<pre><code class="language-java">boolean isPaid(String customerId) {
+    try {
+        gateway.charge(customerId);
+        return true;
+    } finally {
+        return false;
+    }
+}</code></pre>
+  <div class="opts">
+    <button>Recebe false, e a exception desaparece</button>
+    <button>Recebe a exception, e o false desaparece</button>
+    <button>Recebe a exception, e logo depois false</button>
+    <button>Nada disto compila: falta o catch</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Só uma exception pode subir. Com o finally à mão, a do close toma o lugar da primeira, que se perde. O try-with-resources deixa subir a do save, e agarra-lhe a do close como Suppressed (Lição 37).">
+  <p class="q">2. O <code>save</code> lança "Order without id" e, a seguir, o <code>close</code> lança "Connection lost". Em que versão é que o log mostra "Order without id"?</p>
+<pre><code class="language-java">// A
+Connection connection = open();
+try { connection.save(id); } finally { connection.close(); }
+
+// B
+try (Connection connection = open()) { connection.save(id); }</code></pre>
+  <div class="opts">
+    <button>Só na versão B</button>
+    <button>Só na versão A</button>
+    <button>Nas duas versões</button>
+    <button>Em nenhuma delas</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O method recebe uma cópia da reference. Reatribuir o parâmetro muda só essa cópia: a variável de fora continua null (Lição 24).">
+  <p class="q">3. O que imprime?</p>
+<pre><code class="language-java">void applyDefault(String address) {
+    if (address == null) {
+        address = "Store pickup";
+    }
+}
+
+void main() {
+    String address = null;
+    applyDefault(address);
+    IO.println(address);
+}</code></pre>
+  <div class="opts">
+    <button>Imprime null</button>
+    <button>Imprime Store pickup</button>
+    <button>Lança uma NullPointerException</button>
+    <button>Imprime uma linha vazia</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um switch expression sobre um enum tem de cobrir todas as constantes. Sem default, a constante nova faz o javac parar e apontar o sítio. Com default ou com ifs, ela passa em silêncio (Lição 12).">
+  <p class="q">4. Acrescentas a constante <code>FRAUD</code> ao enum dos motivos de recusa. Que código deixa de compilar, e te avisa que falta tratá-la?</p>
+  <div class="opts">
+    <button>Um switch expression sem default</button>
+    <button>Um switch expression com default</button>
+    <button>Dois if seguidos sobre o enum</button>
+    <button>Um if e else sobre o enum</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="null">1. Provoca a falha (5 min)</h2>
+<p>O apoio ao cliente procura encomendas pelo número. A <code>A-9</code> não existe:</p>
+<pre><code class="language-java">Order findById(String id) {
+    return orders.get(id);              // null when there is no such order
+}
+
+void main() {
+    IO.println(findById("A-1").status());
+    IO.println(findById("A-9").status());
+}</code></pre>
+<p>Na pasta <code>exercicios\0038\lab</code>, corre <code>java Support.java</code>. A segunda linha rebenta com uma <code>NullPointerException</code>.</p>
+<p>Agora olha só para a assinatura: <code>Order findById(String id)</code>. Promete uma <code>Order</code>. Nada avisa que pode vir <code>null</code>, e o javac também não.</p>
+
+<h4>Experiência A: muda a promessa</h4>
+<p>Muda só o <code>findById</code>. Prevê: o <code>main</code> ainda compila?</p>
+<pre><code class="language-java">Optional&lt;Order&gt; findById(String id) {
+    return Optional.ofNullable(orders.get(id));
+}</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>Support.java:13: error: cannot find symbol
+    IO.println(findById("A-9").status());
+                              ^
+  symbol:   method status()
+  location: class Optional&lt;Order&gt;</code></pre>
+  <p>Não compila, nem aqui nem na linha da <code>A-1</code>. Um <code>Optional&lt;Order&gt;</code> não é uma <code>Order</code>: primeiro tens de decidir o que fazes se não houver nenhuma. O erro passou de
+  runtime para compile time.</p>
+</details>
+
+<h4>Experiência B: decide o que fazes</h4>
+<p>Troca o <code>main</code> por isto, e corre outra vez:</p>
+<pre><code class="language-java">void main() {
+    show("A-1");
+    show("A-9");
+}
+
+void show(String id) {
+    Optional&lt;Order&gt; found = findById(id);
+    if (found.isEmpty()) {
+        IO.println("Order " + id + " not found");
+        return;
+    }
+    IO.println(found.get().status());
+}</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="out"><code>SHIPPED
+Order A-9 not found</code></pre>
+</details>
+
+<h2>2. Uma caixa com um valor, ou vazia</h2>
+<p>O <strong><code>Optional&lt;T&gt;</code></strong> (opcional) é uma class genérica normal, como as que escreveste na Lição 30. Lá dentro tem um só field: o valor, ou nada.</p>
+
+<h4>Criar</h4>
+<table>
+  <tr><th>Escreves</th><th>Quando</th><th>Se o valor for <code>null</code></th></tr>
+  <tr><td><code>Optional.of(order)</code></td><td>tens a certeza de que há valor</td><td><code>NullPointerException</code>, logo ali</td></tr>
+  <tr><td><code>Optional.ofNullable(order)</code></td><td>pode ser <code>null</code></td><td>fica vazio</td></tr>
+  <tr><td><code>Optional.empty()</code></td><td>sabes que não há</td><td>—</td></tr>
+</table>
+
+<h4>Abrir</h4>
+<table>
+  <tr><th>Escreves</th><th>Com valor</th><th>Vazio</th></tr>
+  <tr><td><code>found.isEmpty()</code></td><td><code>false</code></td><td><code>true</code></td></tr>
+  <tr><td><code>found.isPresent()</code></td><td><code>true</code></td><td><code>false</code></td></tr>
+  <tr><td><code>found.orElse(other)</code></td><td>o valor</td><td><code>other</code></td></tr>
+  <tr><td><code>found.get()</code></td><td>o valor</td><td><code>NoSuchElementException</code></td></tr>
+  <tr><td><code>found.orElseThrow()</code></td><td>o valor</td><td><code>NoSuchElementException</code></td></tr>
+</table>
+<p>O <code>get()</code> e o <code>orElseThrow()</code> fazem o mesmo. O segundo diz no nome que pode rebentar, e é o que o Javadoc recomenda
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html">Javadoc</a>). Um <code>get()</code> sem perguntar antes é o erro do
+<code>null</code> com outro nome.</p>
+<p>Vais ver outros, como <code>map</code>, <code>orElseGet</code> e <code>ifPresent</code>. Precisam de lambdas, que são a próxima lição.</p>
+
+<h2 id="orelse">3. A armadilha do <code>orElse</code></h2>
+<p>A Rita já tem um carrinho com 2 artigos. O código procura-o e, se não houver, cria um. Antes de cada clique, prevê a linha seguinte da consola.</p>
+<div class="stack-sim code-wide">
+<pre><code class="language-java">Cart createCart(String customerId) {
+    IO.println("New cart saved");
+    return new Cart(customerId, 0);
+}
+
+void main() {
+    Optional&lt;Cart&gt; found = findCart("C-101");
+    Cart cart = found.orElse(createCart("C-101"));
+    IO.println(cart.items() + " items");
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 7, "say": "A Rita tem carrinho: o <code>Optional</code> vem com valor. Prevê: o <code>createCart</code> vai correr?",
+    "stack": [ { "name": "main", "vars": [["found", "Cart, 2 items"]] } ] },
+  { "line": 8, "say": "Para chamar o <code>orElse</code>, o Java precisa primeiro do argumento. E o argumento é uma chamada.",
+    "stack": [ { "name": "main", "at": 8, "vars": [["found", "Cart, 2 items"]] } ] },
+  { "line": 2, "say": "O <code>createCart</code> corre, mesmo havendo carrinho. Numa loja a sério, ficou um carrinho a mais na base de dados.",
+    "stack": [ { "name": "main", "at": 8, "vars": [["found", "Cart, 2 items"]] }, { "name": "createCart", "vars": [["customerId", "C-101"]] } ],
+    "out": "New cart saved" },
+  { "line": 3, "say": "Devolve um carrinho novo, vazio.",
+    "stack": [ { "name": "main", "at": 8, "vars": [["found", "Cart, 2 items"]] }, { "name": "createCart", "vars": [["customerId", "C-101"]] } ],
+    "ret": "Cart, 0 items" },
+  { "line": 8, "say": "Só agora corre o <code>orElse</code>. Há valor, por isso devolve o da Rita, e deita fora o novo.",
+    "stack": [ { "name": "main", "vars": [["found", "Cart, 2 items"], ["cart", "Cart, 2 items"]] } ] },
+  { "line": 9, "say": "O resultado está certo. Por isso é que este bug passa nos testes que só olham para o resultado.",
+    "stack": [ { "name": "main", "vars": [["found", "Cart, 2 items"], ["cart", "Cart, 2 items"]] } ],
+    "out": "2 items" }
+]
+</script>
+</div>
+<p>A regra: <strong>no <code>orElse</code>, põe só um valor que já tens</strong>, como <code>"pending"</code> ou <code>0</code>. Se for preciso criar, gravar ou ir buscar
+alguma coisa, usa um <code>if</code> com <code>isEmpty()</code>. Na próxima lição, o <code>orElseGet</code> faz isso numa linha.</p>
+
+<h2 id="quando">4. Quando devolver um <code>Optional</code></h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  Q["O que pode este method devolver?"]
+  Q -->|"um ou nenhum"| N["não haver<br/>é normal?"]
+  Q -->|"vários"| L["List, vazia<br/>se não houver"]
+  N -->|"sim"| O["Optional"]
+  N -->|"não, é um erro"| E["exception"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class O focus;
+</pre>
+<figcaption>O Javadoc define-o assim: um tipo de retorno, para quando é preciso representar "não há resultado".</figcaption>
+</figure>
+<p>Três hábitos que evitam problemas:</p>
+<ul>
+  <li><strong>Nunca devolvas <code>null</code></strong> num method que promete um <code>Optional</code>. Quem chama confia que pode fazer <code>isEmpty()</code>.</li>
+  <li><strong>Não o uses em fields nem em parâmetros.</strong> Foi feito para o retorno. O field guarda o valor ou <code>null</code>, e o accessor devolve o <code>Optional</code>: é o que
+  vais fazer no passo 1.</li>
+  <li><strong>Não o ponhas à volta de uma <code>List</code>.</strong> A lista vazia já diz "não há".</li>
+</ul>
+
+<div class="sort-drop" data-prompt="O que deve devolver, ou fazer, cada method quando não há nada para dar?">
+  <div class="sd-bucket" data-key="optional"><code>Optional</code> vazio</div>
+  <div class="sd-bucket" data-key="list"><code>List</code> vazia</div>
+  <div class="sd-bucket" data-key="exception">Lançar uma exception</div>
+  <div class="sd-item" data-key="optional" data-why="Um ou nenhum, e não haver é normal: muita gente ainda não tem conta.">Procurar um cliente pelo email, no registo, para saber se já tem conta</div>
+  <div class="sd-item" data-key="optional" data-why="Um ou nenhum: antes do envio, ainda não há código, e isso é normal.">O código de envio de uma encomenda acabada de pagar</div>
+  <div class="sd-item" data-key="optional" data-why="Um ou nenhum: um cliente novo ainda não comprou nada.">A última encomenda de um cliente</div>
+  <div class="sd-item" data-key="list" data-why="Podem ser várias. A lista vazia já diz que não há nenhuma.">As encomendas da Rita este mês</div>
+  <div class="sd-item" data-key="list" data-why="Podem ser vários resultados: zero resultados é uma lista vazia.">Os produtos que correspondem a uma pesquisa</div>
+  <div class="sd-item" data-key="exception" data-why="Todas as encomendas pagas têm fatura. Se falta, algo correu mal, e tem de se notar.">A fatura de uma encomenda paga, que a lei obriga a existir</div>
+  <div class="sd-item" data-key="exception" data-why="Sem a morada da base de dados, a aplicação não pode funcionar. É um erro de configuração.">A morada da base de dados, na configuração, ao arrancar</div>
+</div>
+
+<h2>No caderno: o que imprime?</h2>
+<p>São 5 linhas de código com <code>println</code>. Uma delas não chega a imprimir.</p>
+<pre><code class="language-java">void main() {
+    Optional&lt;String&gt; code = Optional.of("CTT-77");
+    Optional&lt;String&gt; none = Optional.empty();
+    IO.println(code.orElse("pending"));
+    IO.println(none.orElse("pending"));
+    IO.println("Tracking: " + code);
+    IO.println(none.isEmpty());
+    IO.println(none.get());
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+<pre class="out"><code>CTT-77
+pending
+Tracking: Optional[CTT-77]
+true
+Exception in thread "main" java.util.NoSuchElementException: No value present</code></pre>
+  <p>A terceira linha é um erro que chega mesmo aos clientes: um email com <code>Optional[CTT-77]</code>. Juntaste a caixa ao texto, e não o que está lá dentro.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0038-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0038\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0038\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 9 testes da pasta <code>test</code>: 8 vermelhos e 1 verde. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> a Rita escreve ao apoio: "onde está a minha encomenda?". A loja responde sozinha, com o estado da última. Mas a encomenda pode ainda não ter saído, e
+há clientes que nunca compraram nada.</p>
+<pre><code class="language-java">// from the oldest to the most recent
+// A-1, of C-101, tracking code CTT-70
+// A-2, of C-102, tracking code CTT-77
+// A-3, of C-101, still in the warehouse
+desk.reply("C-102");    // "Order A-2: CTT-77"
+desk.reply("C-101");    // "Order A-3: not shipped yet"
+desk.reply("C-103");    // "No orders yet"</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> um method por passo, em <code>Order</code>, <code>OrderBook</code> e <code>SupportDesk</code>. As assinaturas já estão certas: não as mudes.</p>
+</div>
+
+<h4>Passo 1: <code>order.tracking()</code></h4>
+<p><strong>Objetivo:</strong> perguntar pelo código de envio nunca rebenta. O method já existe, mas falha quando a encomenda ainda está no armazém.</p>
+<table>
+  <tr><th>O <code>trackingCode</code></th><th>Hoje</th><th>Como tem de ficar</th></tr>
+  <tr><td><code>"CTT-77"</code></td><td><code>Optional</code> com <code>"CTT-77"</code></td><td>igual</td></tr>
+  <tr><td><code>null</code></td><td><code>NullPointerException</code></td><td><code>Optional</code> vazio</td></tr>
+</table>
+<p><strong>Teste que fica verde:</strong> <code>anOrderInTheWarehouseHasNoTracking</code>. O <code>aShippedOrderHasTracking</code> já está verde, e tem de continuar.</p>
+
+<h4>Passo 2: <code>orders.latestOf(customerId)</code></h4>
+<p><strong>Objetivo:</strong> devolver a encomenda mais recente de um cliente. Este está por escrever.</p>
+<p>A lista vem da mais antiga para a mais recente: conta a posição na lista, e não o id. Com as três encomendas do exemplo:</p>
+<table>
+  <tr><th>Chamada</th><th>Devolve</th></tr>
+  <tr><td><code>latestOf("C-101")</code></td><td><code>Optional</code> com a <code>A-3</code></td></tr>
+  <tr><td><code>latestOf("C-102")</code></td><td><code>Optional</code> com a <code>A-2</code></td></tr>
+  <tr><td><code>latestOf("C-103")</code>, ou uma loja ainda sem encomendas</td><td><code>Optional</code> vazio</td></tr>
+  <tr><td>uma <code>String</code> criada noutro sítio, com o texto <code>C-102</code></td><td><code>Optional</code> com a <code>A-2</code></td></tr>
+</table>
+<p>O <code>customerId</code> nunca é <code>null</code>: não precisas de verificar. <strong>Testes que ficam verdes:</strong> os 4 do <code>OrderBookTest</code> e o
+<code>aShippedOrderShowsTheTrackingCode</code>.</p>
+
+<h4>Passo 3: <code>desk.reply(customerId)</code></h4>
+<p><strong>Objetivo:</strong> todos os clientes recebem uma resposta. O method já existe, mas só sabe responder quando há encomenda e código de envio.</p>
+<table>
+  <tr><th>A última encomenda do cliente</th><th>Hoje (com os passos 1 e 2 feitos)</th><th>Como tem de ficar</th></tr>
+  <tr><td>já saiu</td><td><code>Order A-2: CTT-77</code></td><td>igual</td></tr>
+  <tr><td>está no armazém</td><td><code>NoSuchElementException</code></td><td><code>Order A-3: not shipped yet</code></td></tr>
+  <tr><td>não existe</td><td><code>NoSuchElementException</code></td><td><code>No orders yet</code></td></tr>
+</table>
+<p>Só conta a última: se a <code>A-3</code> ainda está no armazém, a resposta não fala da <code>A-1</code>, que já saiu. <strong>Testes que ficam verdes:</strong>
+<code>anOrderInTheWarehouseIsNotShippedYet</code>, <code>aCustomerWithoutOrdersGetsAnAnswerToo</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>C-101 -> Order A-3: not shipped yet
+C-102 -> Order A-2: CTT-77
+C-103 -> No orders yet</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0038-done">
+  <li><label><input type="checkbox"><span>Os 9 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli o enunciado: o meu código trata cada linha das tabelas.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="O tipo de retorno diz que pode não haver resultado, e o javac não deixa usar a caixa como se fosse a encomenda. O get() sem perguntar continua a rebentar em runtime.">
+  <p class="q">1. O que ganhas ao trocar <code>Order findById(…)</code> por <code>Optional&lt;Order&gt; findById(…)</code>?</p>
+  <div class="opts">
+    <button>A assinatura avisa que pode não haver</button>
+    <button>Deixa de haver exceptions em runtime</button>
+    <button>A procura da encomenda fica mais rápida</button>
+    <button>O valor guardado passa a ser immutable</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Os argumentos são calculados antes de o method correr. O createCart corre sempre, haja ou não valor na caixa. Só o resultado é que é deitado fora.">
+  <p class="q">2. Em <code>found.orElse(createCart(id))</code>, quando é que o <code>createCart</code> corre?</p>
+  <div class="opts">
+    <button>Sempre, haja valor ou não</button>
+    <button>Só quando a caixa está vazia</button>
+    <button>Só quando a caixa tem valor</button>
+    <button>Nunca, até usares o resultado</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O of exige um valor: com null, lança NullPointerException no próprio sítio. Para um valor que pode ser null, usa ofNullable.">
+  <p class="q">3. O <code>phone</code> é <code>null</code>. O que faz <code>Optional.of(phone)</code>?</p>
+  <div class="opts">
+    <button>Lança logo uma NullPointerException</button>
+    <button>Devolve um Optional que está vazio</button>
+    <button>Devolve um Optional com null dentro</button>
+    <button>Devolve null, em vez do Optional</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Podem ser várias, e uma lista vazia já diz que não há nenhuma. Quem chama faz o for each na mesma, sem perguntar nada.">
+  <p class="q">4. Um method devolve as devoluções de um cliente, que podem ser várias. O João não tem nenhuma. O que devolve?</p>
+  <div class="opts">
+    <button>Uma List vazia</button>
+    <button>Um Optional vazio</button>
+    <button>Um valor null</button>
+    <button>Uma exception nova</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): no site, a Rita escreve o número de uma encomenda que existe, mas que é do João. Respondes "esta encomenda não é tua" ou
+"não encontrámos essa encomenda"? Porquê?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Javadoc: <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Optional.html">Optional (JDK 25)</a>. Lê a introdução e o <em>API Note</em>, e depois só os
+  methods das duas tabelas. Para a história, Tony Hoare, que inventou o <code>null</code>, chama-lhe
+  <a href="https://www.infoq.com/presentations/Null-References-The-Billion-Dollar-Mistake-Tony-Hoare/">o erro de mil milhões de dólares</a>. Resumo para consulta:
+  <a href="../reference/java-basico.html#optional">Referência: Java básico → Optional</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no drag and drop, no caderno e no quiz final. Eu
+  corro os testes e os casos das tabelas. A seguir: <em>lambdas</em>, para passar código como argumento.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0037-try-with-resources.html">← Lição 37: try-with-resources</a>
+    <a href="../reference/java-basico.html#optional">Referência: Java básico</a>
+    <a href="0039-lambdas-passar-codigo-como-argumento.html">Lição 39: lambdas →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

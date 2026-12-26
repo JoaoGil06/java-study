@@ -12,7 +12,7 @@
 <main>
 
 <header class="lesson">
-  <p class="kicker">Referência · atualizada na lição 19</p>
+  <p class="kicker">Referência · atualizada na lição 44</p>
   <h1>Ferramentas</h1>
   <p class="subtitle">Folha de consulta rápida das ferramentas da ponte: debugger, JUnit e Git. IntelliJ IDEA com o keymap por omissão do Windows, JDK 25.</p>
 </header>
@@ -178,6 +178,29 @@ flowchart LR
     <tr><td>Terminal "preso" depois de um <code>log</code></td><td>É o pager: <kbd>q</kbd> sai, <kbd>Espaço</kbd> avança, <kbd>/</kbd> procura</td></tr>
   </tbody>
 </table>
+
+<h2 id="git-equipa">Git em equipa</h2>
+<p>Lição: <a href="../lessons/0044-git-em-equipa.html">44</a>. Fonte: <em>Pro Git</em>, <a href="https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging">3.2</a> e
+<a href="https://git-scm.com/book/en/v2/Git-Branching-Rebasing">3.6</a>. Uma branch é uma etiqueta que aponta para um commit.</p>
+<table>
+  <thead><tr><th>Comando</th><th>O que faz</th></tr></thead>
+  <tbody>
+    <tr><td><code>git switch -c feature</code></td><td>Cria a branch e muda para ela. Sem <code>-c</code>, só muda</td></tr>
+    <tr><td><code>git push -u origin feature</code></td><td>Envia a branch pela 1.ª vez; depois basta <code>git push</code></td></tr>
+    <tr><td><code>git fetch</code></td><td>Atualiza a <code>origin/main</code>; não mexe nos teus ficheiros</td></tr>
+    <tr><td><code>git pull</code></td><td><code>fetch</code> + merge na branch atual</td></tr>
+    <tr><td><code>git merge x</code></td><td>Traz a <code>x</code> para a branch atual: commit com dois parents, ou fast-forward se não houver nada divergente</td></tr>
+    <tr><td><code>git rebase x</code></td><td>Refaz os teus commits em cima da <code>x</code>: linha reta, ids novos</td></tr>
+    <tr><td><code>git merge --abort</code> · <code>git rebase --abort</code></td><td>Desiste e volta ao que estava antes</td></tr>
+    <tr><td><code>git log --oneline --graph --all</code></td><td>O grafo, com todas as branches</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>Conflito:</strong> edita, apaga as marcas, <code>git add</code>, e depois <code>git commit</code> (merge) ou <code>git rebase --continue</code> (rebase).</li>
+  <li><strong>Sem conflito não quer dizer certo:</strong> o Git compara texto. Corre os testes depois do merge.</li>
+  <li><strong>Regra de ouro:</strong> rebase só de commits que ainda não enviaste. Depois do push, merge.</li>
+  <li><strong>Pull request:</strong> branch → push → PR → review e testes → merge na <code>main</code>. No GitHub: merge commit, squash (um só commit) ou rebase (linha reta).</li>
+</ul>
 
 <footer class="lesson">
   <nav>

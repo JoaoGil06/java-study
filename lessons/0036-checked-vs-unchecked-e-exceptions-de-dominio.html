@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 36 · Checked vs unchecked e exceptions de domínio</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 36 · ~30 min · Fase 5: Java moderno · 2/8</p>
+  <h1>Checked vs unchecked, e exceptions com o nome do teu negócio</h1>
+  <p class="subtitle">O teu job de cobranças apanha uma <code>IllegalStateException</code> e chama-lhe "cartão recusado". E se for um bug? No fim desta lição, o
+  código distingue os dois.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Com Spring</strong>: quando algo falha a meio, o que já foi gravado só é desfeito, por omissão, se a exception for unchecked. É um bug clássico.</li>
+    <li><strong>Em entrevista</strong>: "qual é a diferença entre checked e unchecked, e qual usas nas tuas?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O constructor guardou a reference que recebeu, sem copiar. O skus de fora e o field são a mesma lista. É igual numa class e num record: só há cópia se tu a escreveres, com List.copyOf (Lição 33).">
+  <p class="q">1. O que dá a última linha?</p>
+<pre><code class="language-java">public class Wishlist {
+    private final List&lt;String&gt; skus;
+
+    public Wishlist(List&lt;String&gt; skus) { this.skus = skus; }
+    public int size() { return skus.size(); }
+}
+
+List&lt;String&gt; picked = new ArrayList&lt;&gt;(List.of("MUG", "CAP"));
+Wishlist wishlist = new Wishlist(picked);
+picked.clear();
+wishlist.size();</code></pre>
+  <div class="opts">
+    <button>0: é a mesma lista nos dois lados</button>
+    <button>2: o constructor copiou os SKUs</button>
+    <button>2: o private protege a lista</button>
+    <button>2: o final impede o clear</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="São dois wrappers Long, e o == compara references. Acima de 127 a cache não ajuda, e são dois objects diferentes. Usa-se equals (Lição 27).">
+  <p class="q">2. O que imprime?</p>
+<pre><code class="language-java">Long orderCustomer = 1042L;
+Long loggedIn = 1042L;
+IO.println(orderCustomer == loggedIn);</code></pre>
+  <div class="opts">
+    <button>false: são dois objects diferentes</button>
+    <button>true: os dois valem o mesmo número</button>
+    <button>true: o == faz primeiro o unboxing</button>
+    <button>Nada: não se comparam dois Long</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O bucket diz só onde procurar. Lá dentro, o get percorre os pares e compara a key com equals. É por isso que cada par guarda a key (Lição 32).">
+  <p class="q">3. Num <code>HashMap</code>, MUG e SOCKS calham no mesmo bucket. Como é que o <code>get("SOCKS")</code> acerta no par?</p>
+  <div class="opts">
+    <button>Compara as keys do bucket com equals</button>
+    <button>Devolve o último par a entrar no bucket</button>
+    <button>Procura a SOCKS no bucket seguinte</button>
+    <button>Compara os values do bucket com equals</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O finally corre à saída do try, mesmo com um return. Só depois é que o valor chega a quem chamou (Lição 35).">
+  <p class="q">4. Um <code>try</code> faz <code>return total</code> e tem um <code>finally</code> que imprime <code>Closed</code>. O que acontece?</p>
+  <div class="opts">
+    <button>Imprime Closed e devolve total</button>
+    <button>Devolve total e não imprime nada</button>
+    <button>Imprime Closed e não devolve nada</button>
+    <button>Não compila: return dentro do try</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="uma-palavra">1. Muda uma palavra (5 min)</h2>
+<p>Todas as exceptions que lançaste até hoje são unchecked. Falta-te ver uma checked. Abre <code>exercicios\0036\lab\Checkout.java</code> e corre
+<code>java Checkout.java</code> nessa pasta:</p>
+<pre><code class="language-java">class CardDeclinedException extends RuntimeException { ... }
+
+void charge(String customerId) {
+    throw new CardDeclinedException("Card declined");
+}
+
+void checkout() {
+    charge("C-102");
+    IO.println("Order paid");
+}
+
+void main() {
+    IO.println("Start");
+    checkout();
+    IO.println("End");
+}</code></pre>
+<p>Imprime <code>Start</code> e rebenta. O javac sabia que isto podia acontecer? Não te disse nada.</p>
+
+<h4>Experiência A: troca <code>RuntimeException</code> por <code>Exception</code></h4>
+<p>Não mudes mais nada. Antes de correr, prevê: o <code>Start</code> ainda aparece?</p>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>Checkout.java:8: error: unreported exception Checkout.CardDeclinedException;
+       must be caught or declared to be thrown</code></pre>
+  <p>Não aparece. O programa nem começou: o javac recusou-se a compilar. A exception passou a ser <strong>checked</strong>.</p>
+</details>
+
+<h4>Experiência B: declara-a no <code>charge</code></h4>
+<p>Um <code>throws</code> na declaração avisa quem chama de que o method pode lançar aquela exception:</p>
+<pre><code class="language-java">void charge(String customerId) throws CardDeclinedException {</code></pre>
+<p>Prevê: o erro desaparece?</p>
+<details>
+  <summary>Ver o que acontece</summary>
+  <p>Muda de sítio. Agora está na linha 12, dentro do <code>checkout()</code>, que chama o <code>charge</code>. Se puseres <code>throws</code> também no
+  <code>checkout()</code>, passa para o <code>main</code>. Cada method tem de decidir: apanho, ou aviso quem me chama?</p>
+</details>
+
+<h4>Experiência C: põe <code>throws</code> nos três methods</h4>
+<p>Já compila. Prevê: o que imprime, comparado com a primeira vez?</p>
+<details>
+  <summary>Ver o que acontece</summary>
+  <p>Exatamente o mesmo: <code>Start</code>, e o mesmo stack trace. Ao correr, checked e unchecked são iguais.</p>
+</details>
+
+<h3>O que acabaste de ver</h3>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  W["Escreves<br/>o código"] --> J["javac<br/>só vigia as checked"]
+  J --> R["JVM<br/>trata todas por igual"]
+  classDef checked fill:#3a2a12,stroke:#ffb86c,color:#f8f8f2
+  class J checked;
+</pre>
+<figcaption>A diferença está toda na caixa do meio.</figcaption>
+</figure>
+<div class="callout">
+  <span class="label">A ideia numa frase</span>
+  <p>Checked e unchecked não são dois tipos de erro. São duas respostas à pergunta: <strong>o javac obriga quem chama a pensar nesta falha?</strong></p>
+</div>
+<p>Numa checked, a falha faz parte da declaração do method, tal como os parâmetros e o tipo de retorno
+(<a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html">Java Tutorials</a>). Numa unchecked, só a descobres se leres a documentação, ou quando
+rebenta. No teu exercício, o <code>PaymentGateway</code> tem o comentário <code>Throws CardDeclinedException when the card is refused</code>. É o único aviso que
+tens, e o javac não lê comentários.</p>
+<table>
+  <tr><th>Parece que…</th><th>Mas…</th></tr>
+  <tr><td>uma checked acontece ao compilar</td><td>acontece ao correr, como as outras; ao compilar, o javac só verifica se a trataste</td></tr>
+  <tr><td>uma unchecked não se apanha</td><td>apanha-se com o mesmo <code>catch</code>; fizeste-o na Lição 35</td></tr>
+  <tr><td>uma checked é mais grave</td><td>não tem a ver com gravidade: depende só da superclass</td></tr>
+</table>
+
+<h2>2. Duas famílias</h2>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart TD
+  T["Throwable"] --> X["Exception"]
+  T --> E["Error<br/>StackOverflowError"]
+  X --> C["IOException<br/>SQLException"]
+  X --> R["RuntimeException<br/>IllegalStateException"]
+  classDef checked fill:#3a2a12,stroke:#ffb86c,color:#f8f8f2
+  classDef free fill:#12301c,stroke:#50fa7b,color:#f8f8f2
+  class X,C checked;
+  class R,E free;
+</pre>
+<figcaption>A laranja, <strong>checked</strong> (verificadas pelo javac). A verde, <strong>unchecked</strong> (não verificadas). A fronteira é a
+<code>RuntimeException</code>: ela e as subclasses são unchecked, tal como os <code>Error</code>.</figcaption>
+</figure>
+<p>É por isso que bastou trocar a superclass: o javac olha só para ela
+(<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-11.html#jls-11.1.1">JLS §11.1.1</a>).</p>
+
+<h2>3. O que o javac te obriga a fazer</h2>
+<p>Com uma checked, tens duas saídas: apanhar, ou declarar que o method a pode lançar. Se não fizeres nenhuma, não compila:</p>
+<pre><code class="language-java">void saveInvoice() throws IOException {     // declares it
+    throw new IOException("Disk full");
+}
+
+void finishOrder() {
+    saveInvoice();                          // does not compile
+}</code></pre>
+<pre class="err"><code>error: unreported exception IOException;
+       must be caught or declared to be thrown</code></pre>
+<p>Repara nas duas palavras: <strong><code>throw</code></strong> lança uma exception; <strong><code>throws</code></strong> faz parte da declaração do method e avisa quem chama.</p>
+<p>O <code>throws</code> espalha-se: se <code>finishOrder()</code> também só declarar, quem o chama fica com o mesmo problema. E um override não pode declarar uma checked que
+o method original não tenha (<a href="https://docs.oracle.com/javase/specs/jls/se25/html/jls-8.html#jls-8.4.8.3">JLS §8.4.8.3</a>).</p>
+<p>Quando a checked não diz nada a quem está acima, troca-a por uma unchecked e guarda a causa, como na <a href="0035-exceptions-try-catch-finally.html">Lição 35</a>:</p>
+<pre><code class="language-java">void finishOrder() {
+    try {
+        saveInvoice();
+    } catch (IOException e) {
+        throw new IllegalStateException("Invoice not saved", e);
+    }
+}</code></pre>
+
+<h2>4. Qual usar nas tuas</h2>
+<p>A regra dos Java Tutorials
+(<a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html">Unchecked Exceptions: The Controversy</a>): checked se quem chama pode
+"<em>reasonably be expected to recover</em>" (é razoável esperar que recupere), unchecked se não pode.</p>
+<p>Por esta regra, a <code>CardDeclinedException</code> seria checked: o teu job recupera de um cartão recusado. No exercício é unchecked. Não te escapou nada: a regra e
+a prática não coincidem, e a própria página chama-lhe "a controvérsia".</p>
+<p><strong>Na prática, em projetos Spring, as tuas são quase sempre unchecked</strong>, mesmo quando alguém as apanha. Dois motivos:</p>
+<ul>
+  <li>Entre o sítio que falha e o que responde ao cliente há vários methods. Com checked, todos levavam <code>throws</code>, como na experiência C.</li>
+  <li>Uma <strong>transaction</strong> (transação) é um grupo de alterações à base de dados: ou ficam todas, ou nenhuma. Desfazê-las chama-se
+  <strong>rollback</strong>. O Spring faz rollback "<em>only in the case of runtime, unchecked exceptions</em>", por omissão
+  (<a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/rolling-back.html">Spring, Rolling Back</a>). Com uma checked, a encomenda a
+  meio ficava gravada.</li>
+</ul>
+<p>As checked vais sobretudo <em>recebê-las</em>: <code>SQLException</code> da base de dados, <code>IOException</code> de ficheiros e da rede.</p>
+
+<h2>5. Uma exception com o nome do problema</h2>
+<p>No exercício anterior, <code>IllegalStateException</code> queria dizer "cartão recusado". Mas é também o que muitas bibliotecas lançam quando as usas mal. O teu
+<code>catch</code> não consegue distinguir:</p>
+<table>
+  <tr><th>O que aconteceu</th><th>O que é lançado</th><th>O que o job conclui</th></tr>
+  <tr><td>o banco recusou o cartão</td><td><code>IllegalStateException</code></td><td>cartão recusado</td></tr>
+  <tr><td>bug: cobrar sem ligação aberta</td><td><code>IllegalStateException</code></td><td>cartão recusado (<strong>errado</strong>)</td></tr>
+</table>
+<p>A solução é um tipo próprio. Uma <strong>domain exception</strong> (exceção de domínio) tem o nome de um problema do negócio, e pode levar dados:</p>
+<pre><code class="language-java">public class OutOfStockException extends RuntimeException {
+    private final int available;
+
+    public OutOfStockException(String sku, int available) {
+        super("Only " + available + " left of " + sku);
+        this.available = available;
+    }
+
+    public int available() {
+        return available;
+    }
+}</code></pre>
+<p>O <code>super(...)</code> entrega o texto que o <code>getMessage()</code> devolve. Quem apanha usa os dados, e nunca tem de ler o texto:</p>
+<pre><code class="language-java">try {
+    reserve("MUG", 5);
+} catch (OutOfStockException e) {
+    offer(e.available());        // data, not the message
+}</code></pre>
+<div class="callout">
+  <span class="label">Não cries uma para tudo</span>
+  <p>Cria um tipo novo quando alguém o vai apanhar para fazer algo diferente. Para "a quantidade não pode ser 0", a <code>IllegalArgumentException</code> chega: o Item 72 do
+  <em>Effective Java</em> recomenda as exceptions standard.</p>
+</div>
+
+<h2>O javac obriga-te a tratar?</h2>
+<div class="sort-drop" data-prompt="Para cada uma, decide pela superclass.">
+  <div class="sd-bucket" data-key="checked">Checked: apanhar ou declarar</div>
+  <div class="sd-bucket" data-key="unchecked">Unchecked: o javac não obriga</div>
+  <div class="sd-bucket" data-key="error">Error: não obriga, e não se apanha</div>
+  <div class="sd-item" data-key="checked" data-why="É subclass de Exception, fora da RuntimeException."><code>IOException</code>: o disco está cheio</div>
+  <div class="sd-item" data-key="checked" data-why="Também é subclass direta de Exception. Vais encontrá-la no JDBC, na fase 7."><code>SQLException</code>: a base de dados recusou o pedido</div>
+  <div class="sd-item" data-key="checked" data-why="Estende Exception diretamente: é checked, mesmo sendo tua."><code>class CouponException extends Exception</code></div>
+  <div class="sd-item" data-key="unchecked" data-why="Estende RuntimeException: é unchecked."><code>class OutOfStockException extends RuntimeException</code></div>
+  <div class="sd-item" data-key="unchecked" data-why="É uma RuntimeException. Quase sempre é um bug: corrige-se."><code>NullPointerException</code></div>
+  <div class="sd-item" data-key="unchecked" data-why="É subclass de IllegalArgumentException, que é uma RuntimeException."><code>NumberFormatException</code></div>
+  <div class="sd-item" data-key="error" data-why="É um Error: recursão sem fim. Corrige-se a causa (Lição 22)."><code>StackOverflowError</code></div>
+  <div class="sd-item" data-key="error" data-why="É um Error: a memória acabou. Um catch não a devolve (Lição 25)."><code>OutOfMemoryError</code></div>
+</div>
+
+<h2>No caderno: compila ou não?</h2>
+<p>O <code>save()</code> está declarado como <code>void save() throws IOException</code>. Para cada method, escreve sim ou não, e porquê.</p>
+<pre><code class="language-java">void a() { throw new IOException("Disk full"); }
+
+void b() { throw new IllegalStateException("Closed"); }
+
+void c() { save(); }
+
+void d() throws IOException { save(); }
+
+void e() {
+    try { IO.println("Done"); }
+    catch (IOException e) { IO.println("Failed"); }
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+  <table>
+    <tr><th>Method</th><th>Compila?</th><th>Porquê</th></tr>
+    <tr><td><code>a</code></td><td>não</td><td>lança uma checked, sem apanhar nem declarar</td></tr>
+    <tr><td><code>b</code></td><td>sim</td><td>é unchecked</td></tr>
+    <tr><td><code>c</code></td><td>não</td><td>chama quem a declara: o problema passa para aqui</td></tr>
+    <tr><td><code>d</code></td><td>sim</td><td>declara-a, e passa-a a quem chamar</td></tr>
+    <tr><td><code>e</code></td><td>não</td><td>nada no <code>try</code> pode lançar uma <code>IOException</code>: o javac recusa um <code>catch</code> de uma checked impossível</td></tr>
+  </table>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0036-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0036\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0036\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 8 testes da pasta <code>test</code>: 7 vermelhos e 1 verde. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> é o job de cobranças da Lição 35, com a tua ideia para a Rita. Sem saldo, vale a pena repetir. Com o cartão expirado ou bloqueado, é preciso
+pedir um cartão novo.</p>
+<pre><code class="language-java">// C-102 has no funds, the card of C-103 has expired
+ChargeReport report = billing.chargeAll(customerIds);
+report.charged();          // 1
+report.toRetry();          // [C-102]
+report.needNewCard();      // [C-103]</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> mudar três ficheiros, um por passo: <code>CardDeclinedException</code>, <code>SubscriptionBilling</code> e
+  <code>ChargeReport</code>. Os outros já estão certos.</p>
+</div>
+
+<h4>Passo 1: <code>new CardDeclinedException(customerId, reason)</code></h4>
+<p>Guarda quem foi recusado e porquê, e tem uma mensagem para os logs.</p>
+<table>
+  <tr><th>Com <code>"C-102"</code> e <code>CARD_EXPIRED</code></th><th>Devolve</th></tr>
+  <tr><td><code>getMessage()</code></td><td><code>Card of C-102 declined: CARD_EXPIRED</code></td></tr>
+  <tr><td><code>customerId()</code></td><td><code>C-102</code></td></tr>
+  <tr><td><code>reason()</code></td><td><code>CARD_EXPIRED</code></td></tr>
+</table>
+<p>Os três motivos seguem o mesmo formato. Os argumentos nunca são <code>null</code>: não precisas de verificar. <strong>Testes que ficam verdes:</strong>
+<code>messageSaysWhoAndWhy</code>, <code>carriesTheCustomerAndTheReason</code>.</p>
+
+<h4>Passo 2: <code>billing.chargeAll(customerIds)</code></h4>
+<p><strong>Objetivo:</strong> um cartão recusado deixa de parar o job, e o relatório separa quem se tenta outra vez de quem precisa de um cartão novo.</p>
+<p>O method já existe, tal como ficou na Lição 35, e só trata <code>IllegalStateException</code>. Mas o <code>gateway.charge</code> passou a lançar
+<code>CardDeclinedException</code> quando recusa um cartão. Por isso, se correres o <code>Main</code> agora, o job para no C-102 e o C-103 nem chega a ser cobrado.</p>
+<p>Muda o <code>chargeAll</code> para que cada cliente tenha o resultado da última coluna:</p>
+<table>
+  <tr><th>O <code>charge</code> de um cliente</th><th>Hoje</th><th>Como tem de ficar</th></tr>
+  <tr><td>corre bem</td><td>soma 1 a <code>charged</code></td><td>igual</td></tr>
+  <tr><td>recusa com <code>NO_FUNDS</code></td><td>o job para</td><td>o id entra em <code>toRetry</code>, e o job continua</td></tr>
+  <tr><td>recusa com <code>CARD_EXPIRED</code> ou <code>CARD_BLOCKED</code></td><td>o job para</td><td>o id entra em <code>needNewCard</code>, e o job continua</td></tr>
+  <tr><td>lança <code>IllegalStateException</code> (um bug)</td><td>o id entra em <code>toRetry</code>, como se fosse uma recusa</td><td>o job para: quem chamou o
+  <code>chargeAll</code> recebe essa mesma exception</td></tr>
+  <tr><td>lança qualquer outra exception</td><td>o job para, e quem chamou recebe-a</td><td>igual</td></tr>
+</table>
+<p>Em cada lista, os ids ficam pela ordem de <code>customerIds</code>. Já está feito, e tem de continuar a funcionar: uma lista <code>null</code> é recusada com
+<code>Customers are required</code>, e o <code>disconnect</code> corre sempre depois de um <code>connect</code>, mesmo quando o job para.</p>
+<p><strong>Testes que ficam verdes:</strong> <code>noFundsMeansTryAgain</code>, <code>expiredOrBlockedNeedsANewCard</code>, <code>aBugIsNotADeclinedCard</code>.</p>
+
+<h4>Passo 3: <code>new ChargeReport(charged, toRetry, needNewCard)</code></h4>
+<p>Depois de criado, o relatório nunca muda. As duas listas seguem a mesma regra.</p>
+<table>
+  <tr><th>Alguém tenta</th><th>Resultado</th></tr>
+  <tr><td>mudar a lista que passou ao constructor</td><td>o relatório fica igual</td></tr>
+  <tr><td><code>report.toRetry().add("C-104")</code></td><td><code>UnsupportedOperationException</code></td></tr>
+</table>
+<p>As listas nunca são <code>null</code>: não precisas de verificar. <strong>Testes que ficam verdes:</strong> <code>laterChangesOutsideDoNotReachTheReport</code>,
+<code>nobodyCanChangeTheListsOfTheReport</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Card of C-102 declined: NO_FUNDS
+Charged: 1
+Try again: [C-102]
+Need a new card: [C-103]</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0036-done">
+  <li><label><input type="checkbox"><span>Os 8 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli o enunciado: o meu código trata cada linha das tabelas.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="A fronteira é a RuntimeException. Estender Exception diretamente dá uma checked, e o javac passa a obrigar quem chama a apanhar ou a declarar.">
+  <p class="q">1. Escreves <code>class PaymentException extends Exception</code>. O que acontece a quem chama um method que a declara?</p>
+  <div class="opts">
+    <button>Tem de a apanhar ou de a declarar</button>
+    <button>Pode ignorá-la: a class é do projeto</button>
+    <button>Tem de a apanhar, sem alternativa</button>
+    <button>Pode ignorá-la, com aviso do javac</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um IllegalStateException pode vir de um bug ou de uma biblioteca. Com um tipo próprio, o catch só apanha o caso de negócio, e o resto sobe.">
+  <p class="q">2. O que ganhas ao trocar <code>IllegalStateException</code> por <code>CardDeclinedException</code>?</p>
+  <div class="opts">
+    <button>O catch deixa de apanhar outros erros</button>
+    <button>O javac passa a obrigar a um catch</button>
+    <button>A exception passa a subir mais depressa</button>
+    <button>O stack trace passa a ter a causa</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Por omissão, o Spring só faz rollback com unchecked (e com Error). Com uma checked, o que já tinha sido gravado fica gravado.">
+  <p class="q">3. Com o Spring por omissão, um method grava a encomenda e depois lança uma checked exception. O que acontece à encomenda?</p>
+  <div class="opts">
+    <button>Fica gravada: não há rollback</button>
+    <button>É desfeita: há sempre rollback</button>
+    <button>É gravada outra vez no fim</button>
+    <button>Fica à espera de um catch</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O texto é para pessoas, e pode mudar numa correção de português ou de inglês. Os dados da exception têm tipo, e o javac verifica-os.">
+  <p class="q">4. Porque é que o <code>catch</code> deve usar <code>e.reason()</code>, e não procurar "EXPIRED" no <code>e.getMessage()</code>?</p>
+  <div class="opts">
+    <button>O texto pode mudar sem o javac avisar</button>
+    <button>O getMessage é lento em produção</button>
+    <button>O getMessage devolve null nas unchecked</button>
+    <button>O texto só existe durante os testes</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): o cartão do João foi bloqueado pelo banco. Que mensagem lhe mostras? E dizes-lhe o motivo exato?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/essential/exceptions/runtime.html">Unchecked Exceptions: The Controversy</a>. É uma página, e explica
+  porque é que os dois tipos existem. Resumo para consulta: <a href="../reference/java-basico.html#checked-unchecked">Referência: Java básico → Checked vs unchecked</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no caderno, na classificação
+  (1.ª verificação) e no quiz final. Eu corro os testes e os casos das tabelas. A seguir: <em>try-with-resources</em>, para nunca mais escreveres esse <code>finally</code> à
+  mão.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0035-exceptions-try-catch-finally.html">← Lição 35: try, catch, finally</a>
+    <a href="../reference/java-basico.html#checked-unchecked">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

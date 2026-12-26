@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 44 · Git em equipa: branches, pull requests, merge vs rebase</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/graph-sim.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 44 · ~30 min · Fase 6: Ferramentas e testes · 1/6</p>
+  <h1>Git em equipa: branches, pull requests, merge vs rebase</h1>
+  <p class="subtitle">No fim desta lição, trabalhas no mesmo ficheiro que uma colega, resolves o conflito sem perder o trabalho de ninguém, e sabes quando não podes fazer rebase.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Já conheces isto?</span>
+  <p>Faz primeiro o aquecimento e o <a href="#quiz-final">quiz final</a>. Se falhares no máximo uma em cada, salta para o <a href="#exercicio">exercício</a>: o <code>Check.java</code> diz-te na hora se
+  cada passo está certo.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em backend</strong>: todos os dias. Quase nenhuma equipa te deixa escrever diretamente na <code>main</code>.</li>
+    <li><strong>Em entrevista</strong>: "qual é a diferença entre merge e rebase, e quando não usas rebase?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O add copiou a versão 1 para a staging area, e o commit fotografa a staging area. A versão 2 só existe no disco, até fazeres add outra vez (Lição 19).">
+  <p class="q">1. Editas o <code>Cart.java</code> (versão 1), fazes <code>git add</code>, editas outra vez (versão 2) e fazes <code>git commit</code>. O que fica no commit?</p>
+  <div class="opts">
+    <button>A versão 1</button>
+    <button>A versão 2</button>
+    <button>As duas versões</button>
+    <button>Nenhuma versão</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Um return no finally ganha a tudo: deita fora o valor do try e também qualquer exception que viesse a subir. É por isso que não se faz (Lição 35).">
+  <p class="q">2. O <code>try</code> faz <code>return 1</code> e o <code>finally</code> faz <code>return 2</code>. O que recebe quem chamou?</p>
+  <div class="opts">
+    <button>Recebe o 2</button>
+    <button>Recebe o 1</button>
+    <button>Recebe uma exception</button>
+    <button>Não chega a compilar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A stream só faz passar os elementos: não tira nem reordena nada na lista de origem. O resultado é uma lista nova (Lição 41).">
+  <p class="q">3. A lista <code>orders</code> tem 5 encomendas, e 2 estão pagas. Quanto vale <code>orders.size()</code> depois de <code>orders.stream().filter(Order::paid).toList()</code>?</p>
+  <div class="opts">
+    <button>Cinco</button>
+    <button>Duas</button>
+    <button>Três</button>
+    <button>Zero</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Por omissão, o Spring só faz rollback com unchecked exceptions. Com uma checked, o que já foi escrito fica gravado, a não ser que o configures (Lição 36).">
+  <p class="q">4. Num method com transação do Spring, sem configuração extra, gravas a encomenda e a seguir sai de lá uma <strong>checked</strong> exception. O que acontece à encomenda?</p>
+  <div class="opts">
+    <button>Fica gravada: não há rollback</button>
+    <button>Desaparece: há sempre um rollback</button>
+    <button>Fica pendente até alguém confirmar</button>
+    <button>Nada: o código não compila</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="problema">1. O problema: todos na <code>main</code></h2>
+<p>Tu e a Rita têm, cada um, uma cópia completa do repositório. Há ainda uma no servidor (o GitHub), a que o Git chama <code>origin</code>. A Rita enviou um commit às 10:00. Às 10:05, tu envias o teu:</p>
+<pre class="err"><code>&gt; git push
+ ! [rejected]        main -&gt; main (fetch first)
+hint: Updates were rejected because the remote contains work
+hint: that you do not have locally.</code></pre>
+<p>O servidor recusa: aceitar o teu apagava o dela. Se todos trabalham na <code>main</code>, isto acontece várias vezes por dia, e o trabalho a meio de um parte o código de todos. A solução é cada tarefa ter
+a sua <strong>branch</strong> (ramo).</p>
+
+<h2 id="branch">2. Uma branch é uma etiqueta</h2>
+<p>Uma branch não é uma cópia dos ficheiros. É uma etiqueta que aponta para um commit, e que avança sozinha quando fazes outro
+(<a href="https://git-scm.com/book/en/v2/Git-Branching-Branches-in-a-Nutshell"><em>Pro Git</em> 3.1</a>). O <strong>HEAD</strong> diz em que branch estás. Há três etiquetas a não confundir:</p>
+<ul>
+  <li><code>main</code>: a tua, no teu PC.</li>
+  <li><code>feature</code>: a da tua tarefa.</li>
+  <li><code>origin/main</code>: onde estava a <code>main</code> do servidor da última vez que perguntaste. Só se mexe com <code>git fetch</code>, <code>git pull</code> ou <code>git push</code>.</li>
+</ul>
+<p>Avança com calma. Antes de cada clique, prevê <strong>que etiqueta se mexe</strong>. Quando acabares o merge, faz o rebase.</p>
+<div class="graph-sim">
+<script type="application/json">
+{ "scenes": [
+  { "name": "merge", "steps": [
+    { "say": "Acabaste de trazer o projeto: dois commits, A e B. Prevê: se criares uma branch agora, quantos commits novos aparecem?",
+      "add": [["A", 0, 0, []], ["B", 1, 0, ["A"]]], "refs": { "main": "B", "origin/main": "B" }, "head": "main" },
+    { "cmd": "git switch -c feature", "say": "Nenhum. Só há mais uma etiqueta no B, e é nela que estás agora.", "refs": { "feature": "B" }, "head": "feature" },
+    { "cmd": "git commit -m \"Raise shipping cost to 5\"", "say": "O commit C nasce a seguir ao B, e só a <code>feature</code> avança. A <code>main</code> não se mexeu.",
+      "add": [["C", 2, 1, ["B"]]], "refs": { "feature": "C" } },
+    { "cmd": "git fetch", "say": "Entretanto, a Rita pôs o R no servidor. O <code>fetch</code> traz o commit e mexe só na <code>origin/main</code>: os teus ficheiros ficam iguais. As duas histórias <strong>divergiram</strong>.",
+      "add": [["R", 2, 0, ["B"]]], "refs": { "origin/main": "R" } },
+    { "cmd": "git merge origin/main", "say": "O <strong>merge</strong> (junção) cria o commit M, com <strong>dois parents</strong>: o teu C e o R da Rita. A tua branch já tem o trabalho dos dois.",
+      "add": [["M", 3, 1, ["C", "R"]]], "refs": { "feature": "M" } },
+    { "cmd": "git switch main\ngit merge feature\ngit push", "say": "Desta vez não há commit novo. O M já está à frente do B, por isso a <code>main</code> só tem de avançar até lá: é um <strong>fast-forward</strong> (avanço rápido).",
+      "refs": { "main": "M", "origin/main": "M" }, "head": "main" } ] },
+  { "name": "rebase", "steps": [
+    { "say": "Tens dois commits só teus, C e D, e a <code>main</code> já tem o R da Rita. Prevê: como é que se põe isto numa linha reta?",
+      "add": [["A", 0, 0, []], ["B", 1, 0, ["A"]], ["R", 2, 0, ["B"]], ["C", 2, 1, ["B"]], ["D", 3, 1, ["C"]]], "refs": { "main": "R", "feature": "D" }, "head": "feature" },
+    { "cmd": "git rebase main", "say": "O <strong>rebase</strong> (mudar a base) volta a fazer os teus commits, um a um, em cima do R. O C′ e o D′ têm as mesmas mudanças, mas são <strong>commits novos, com outro id</strong>. Os antigos já não estão em branch nenhuma.",
+      "add": [["C′", 3, 0, ["R"]], ["D′", 4, 0, ["C′"]]], "ghost": ["C", "D"], "refs": { "feature": "D′" } },
+    { "cmd": "git switch main\ngit merge feature", "say": "Fast-forward outra vez. A história é uma linha reta, sem commit de junção: parece que começaste a trabalhar depois da Rita.",
+      "refs": { "main": "D′" }, "head": "main" } ] } ] }
+</script>
+</div>
+<p>Faltam dois comandos. O <code>git pull</code> é um <code>git fetch</code> seguido de um merge na branch em que estás. E o servidor não conhece a tua branch até a enviares: a primeira vez é
+<code>git push -u origin feature</code>; a partir daí, basta <code>git push</code>.</p>
+
+<h2 id="conflito">3. Conflito: o Git pede-te uma decisão</h2>
+<p>Se tu e a Rita mexerem em sítios diferentes, o Git junta tudo sozinho. Se mexerem nas mesmas linhas, ou em linhas coladas, para e pergunta. É um <strong>merge conflict</strong> (conflito), e não um erro:</p>
+<pre><code class="language-text">&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD
+    static final int GIFT_COST = 3;
+=======
+    static final int GIFT_COST = 2;
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; origin/main</code></pre>
+<p>Por cima do <code>=======</code> está a versão da tua branch. Por baixo, a que estás a trazer.</p>
+<ol class="steps">
+  <li><strong>Edita</strong> o ficheiro até ficar como deve ser, e apaga as três linhas de marcas. O resultado pode ser um dos lados, os dois, ou outra coisa.</li>
+  <li><strong><code>git add</code></strong> do ficheiro: é assim que dizes "este está resolvido".</li>
+  <li><strong><code>git commit</code></strong> fecha o merge. Num rebase, é <code>git rebase --continue</code>.</li>
+</ol>
+<p>Se te perderes, <code>git merge --abort</code> (ou <code>git rebase --abort</code>) põe tudo como estava antes
+(<a href="https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging"><em>Pro Git</em> 3.2</a>).</p>
+<p>O Git compara texto, não percebe a loja. Pode juntar duas mudanças sem conflito nenhum e o resultado não compilar. Por isso, <strong>corre os testes depois de cada merge</strong>.</p>
+
+<h2 id="pr">4. Pull request: pedir para entrar na <code>main</code></h2>
+<p>Numa equipa, não fazes tu o merge para a <code>main</code> no teu PC. Envias a branch e abres um <strong>pull request</strong> (PR, pedido de integração) no GitHub: uma página com o diff, onde a equipa comenta e os
+testes correm sozinhos.</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["Branch<br/>e commits"] --> B["git push"]
+  B --> C["Pull request"]
+  C --> D{"Review<br/>e testes"}
+  D -- "aprovado" --> E["Merge<br/>na main"]
+  D -- "corrige" --> A
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class D focus;
+</pre>
+<figcaption>Cada push novo na mesma branch atualiza o PR (<a href="https://docs.github.com/en/get-started/using-github/github-flow">GitHub flow</a>).</figcaption>
+</figure>
+<p>No fim, o GitHub dá-te três botões
+(<a href="https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges">documentação</a>):</p>
+<table>
+  <tr><th>Botão</th><th>O que fica na <code>main</code></th></tr>
+  <tr><td>Create a merge commit</td><td>os teus commits, e mais um que os junta</td></tr>
+  <tr><td>Squash and merge</td><td>um só commit, com tudo o que fizeste</td></tr>
+  <tr><td>Rebase and merge</td><td>os teus commits em linha reta, com ids novos</td></tr>
+</table>
+
+<h2 id="regra">5. A regra de ouro do rebase</h2>
+<p>O rebase troca commits por outros. Se a Rita já tem os antigos no PC dela, passa a haver duas versões do mesmo trabalho, e ela é que tem de arrumar a confusão. O <em>Pro Git</em> é direto: não faças rebase de
+commits que saíram do teu repositório e em que outras pessoas possam ter baseado trabalho
+(<a href="https://git-scm.com/book/en/v2/Git-Branching-Rebasing"><em>Pro Git</em> 3.6</a>).</p>
+<p>Na prática: <strong>rebase antes do push, merge depois do push</strong>.</p>
+<div class="sort-drop" data-prompt="Podes fazer rebase?">
+  <div class="sd-bucket" data-key="ok">Podes: é só teu</div>
+  <div class="sd-bucket" data-key="no">Não: já é de outros</div>
+  <div class="sd-item" data-key="ok" data-why="Ninguém tem estes commits: podes trocá-los por outros à vontade.">Dois commits que ainda não enviaste</div>
+  <div class="sd-item" data-key="ok" data-why="Antes do primeiro push, a história é só tua. É a melhor altura para a arrumar.">A tua branch, antes do primeiro push</div>
+  <div class="sd-item" data-key="ok" data-why="Nunca saiu do teu PC, por isso a idade não interessa.">Uma branch com três semanas, só no teu PC</div>
+  <div class="sd-item" data-key="no" data-why="A main é de todos: toda a equipa tem estes commits.">A <code>main</code>, depois do push</div>
+  <div class="sd-item" data-key="no" data-why="A Rita tem os commits antigos. Depois do rebase, a dela e a tua já não batem certo.">Uma branch em que tu e a Rita fazem commits</div>
+  <div class="sd-item" data-key="no" data-why="O João baseou trabalho neles. É o caso exato da regra.">Commits teus que o João já trouxe para a branch dele</div>
+</div>
+
+<h2>No caderno: desenha o grafo</h2>
+<p>A <code>main</code> tem os commits A e B, e tu estás nela. Desenha os círculos e as etiquetas depois disto. Quantos commits há, e para onde aponta cada branch?</p>
+<pre><code class="language-text">git switch -c feature
+git commit -m "C"
+git switch main
+git commit -m "D"
+git merge feature</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p>Há <strong>cinco</strong> commits: A, B, C, D e o de junção, M, com os parents D e C. A <code>main</code> aponta para o M, porque estavas nela quando fizeste o merge. A <code>feature</code> continua no C:
+  um merge só mexe na branch em que estás.</p>
+</details>
+
+<h2>Montar</h2>
+<p>O exercício usa um repositório de treino, fora da pasta do curso, para não misturar históricos. Na pasta <code>exercicios\0044</code>:</p>
+<ul class="checklist" data-key="0044-setup">
+  <li><label><input type="checkbox"><span>Corri <code>java Setup.java</code>. Criou a pasta <code>D:\Estudo com AI\git-equipa</code>: a <code>server.git</code> faz de GitHub, a <code>rita</code> é a cópia dela (não mexas) e a
+  <code>shop</code> é a tua.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri <code>java Check.java</code>: os quatro passos dizem <code>not yet</code>. É o ponto de partida.</span></label></li>
+  <li><label><input type="checkbox"><span>Abri outro terminal em <code>D:\Estudo com AI\git-equipa\shop</code>. É lá que faço os comandos <code>git</code>.</span></label></li>
+</ul>
+<p>Se te enganares e quiseres recomeçar, apaga a pasta <code>git-equipa</code> e corre outra vez o <code>Setup.java</code>. Aqui, um merge aceita sozinho a mensagem por omissão; noutro repositório, o Git abre um
+editor para a confirmares.</p>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> os portes estão no <code>Shipping.java</code>, em euros inteiros. Pediram-te para subir o custo de envio de 4 para 5. Enquanto trabalhas, a Rita baixa o limite dos portes grátis de 50 para
+40, e já enviou essa mudança para a <code>main</code> do servidor. Tens ainda uma branch antiga, só tua, à espera: <code>feature/gift-wrap</code>.</p>
+<pre><code class="language-java">public class Shipping {
+    static final int FREE_FROM = 50;    // Rita is changing this one
+    static final int COST = 4;          // you change this one</code></pre>
+<p>Depois de cada passo, corre o <code>java Check.java</code>.</p>
+
+<h4>Passo 1: a tua mudança, numa branch</h4>
+<p><strong>Objetivo:</strong> no servidor, há uma branch <code>feature/new-cost</code>, criada a partir da tua <code>main</code>, com um commit em que o <code>COST</code> passa a 5. Nesse commit, o
+<code>FREE_FROM</code> ainda é 50. A mensagem é tua; só te peço inglês e imperativo.</p>
+
+<h4>Passo 2: juntar o trabalho da Rita</h4>
+<p><strong>Objetivo:</strong> a <code>feature/new-cost</code>, no servidor, passa a ter também o commit da Rita, através de um <strong>merge</strong>. Vai haver um conflito. As duas mudanças são para ficar:</p>
+<table>
+  <tr><th>No <code>Shipping.java</code></th><th>Valor final</th></tr>
+  <tr><td><code>FREE_FROM</code></td><td>40</td></tr>
+  <tr><td><code>COST</code></td><td>5</td></tr>
+  <tr><td>marcas de conflito</td><td>nenhuma</td></tr>
+</table>
+
+<h4>Passo 3: entrar na <code>main</code></h4>
+<p><strong>Objetivo:</strong> a <code>main</code> do servidor e a tua <code>main</code> apontam as duas para o último commit da <code>feature/new-cost</code>, sem nenhum commit novo. Numa equipa, este passo era o botão do
+pull request.</p>
+
+<h4>Passo 4: a branch antiga, em linha reta</h4>
+<p><strong>Objetivo:</strong> a <code>feature/gift-wrap</code> tem dois commits que nunca enviaste, feitos antes de tudo isto. No fim, está no servidor, com:</p>
+<table>
+  <tr><th>O que verifico</th><th>Como tem de ficar</th></tr>
+  <tr><td>onde começa</td><td>no último commit da <code>main</code>, a do passo 3</td></tr>
+  <tr><td>o que tem a mais do que a <code>main</code></td><td>os teus dois commits, com as mesmas mensagens e pela mesma ordem</td></tr>
+  <tr><td>commits de junção</td><td>nenhum, a partir da <code>main</code></td></tr>
+  <tr><td><code>git status</code></td><td>limpo</td></tr>
+</table>
+<p>Esta branch não entra na <code>main</code>: fica à espera do PR dela.</p>
+
+<h3>No fim, o <code>Check.java</code></h3>
+<pre class="out"><code>Step 1: OK
+Step 2: OK
+Step 3: OK
+Step 4: OK</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0044-done">
+  <li><label><input type="checkbox"><span>Os quatro passos dizem <code>OK</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri <code>git log --oneline --graph --all</code> na <code>shop</code>, e sei apontar o commit de junção e a parte em linha reta.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Uma branch é só uma etiqueta para um commit. Criá-la não copia ficheiros nem cria commits, e por isso é instantânea.">
+  <p class="q">1. O projeto tem 3000 ficheiros. O que faz o Git quando crias uma branch?</p>
+  <div class="opts">
+    <button>Cria uma etiqueta para um commit</button>
+    <button>Copia os ficheiros para outra pasta</button>
+    <button>Cria um commit vazio de início</button>
+    <button>Envia uma cópia para o servidor</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Mexeram em ficheiros diferentes, por isso não há conflito de texto. Mas o Git não compila o código: só os testes te dizem se as duas mudanças funcionam juntas.">
+  <p class="q">2. A Rita mudou o nome de um method no <code>Cart.java</code>. Tu, noutro ficheiro, chamas esse method pelo nome antigo. O que faz o <code>git merge</code>?</p>
+  <div class="opts">
+    <button>Junta sem conflito, e não compila</button>
+    <button>Para com conflito, no teu ficheiro</button>
+    <button>Para com conflito, no ficheiro dela</button>
+    <button>Junta sem conflito, e corrige o nome</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O rebase volta a fazer cada commit em cima da nova base. O conteúdo da mudança é o mesmo, mas o parent é outro, por isso o id também é.">
+  <p class="q">3. Fazes <code>git rebase main</code> numa branch com 2 commits teus, sem conflitos. O que muda nesses commits?</p>
+  <div class="opts">
+    <button>Os ids: são dois commits novos</button>
+    <button>Nada: só muda a etiqueta da branch</button>
+    <button>O número: ficam juntos num só commit</button>
+    <button>O autor: passa a ser o da <code>main</code></button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A Rita já tem os teus commits. Um rebase trocava-os por outros e deixava-a com duas versões do mesmo trabalho. O merge acrescenta sem reescrever nada.">
+  <p class="q">4. Tu e a Rita trabalham na mesma branch, já enviada. A <code>main</code> avançou, e precisas do que lá está. O que fazes?</p>
+  <div class="opts">
+    <button>Merge da <code>main</code> para a branch</button>
+    <button>Rebase da branch sobre a <code>main</code></button>
+    <button>Rebase da <code>main</code> sobre a branch</button>
+    <button>Apago a branch e crio outra</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): o João abre um PR com 60 ficheiros e três funcionalidades. Está tudo certo e os testes passam. Aprovas, ou pedes para dividir? Escolhe, e diz porquê.</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p><em>Pro Git</em>, <a href="https://git-scm.com/book/en/v2/Git-Branching-Basic-Branching-and-Merging">3.2 Basic Branching and Merging</a>. São dez minutos, com os mesmos desenhos que fizeste hoje. Resumo para
+  consulta: <a href="../reference/ferramentas.html#git-equipa">Referência: ferramentas → Git em equipa</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no drag and drop, no caderno e no quiz final. Eu
+  vejo o histórico do teu repositório de treino. A seguir: Maven, e o que acontece entre o teu código e o <code>.jar</code>.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0043-datas-com-java-time.html">← Lição 43: datas</a>
+    <a href="0019-git-commit-log-e-diff.html">Lição 19: commit, log e diff</a>
+    <a href="../reference/ferramentas.html#git-equipa">Referência: ferramentas</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

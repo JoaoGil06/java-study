@@ -16,8 +16,6 @@
       <sourceFolder url="file://$MODULE_DIR$/reforcos/0026/test" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/0029/main" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/0029/test" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/0031/main" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/0031/test" isTestSource="true" />
     </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />

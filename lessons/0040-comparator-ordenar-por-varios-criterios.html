@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 40 · Comparator: ordenar por vários critérios</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 40 · ~30 min · Fase 5: Java moderno · 6/8</p>
+  <h1>Comparator: ordenar por vários critérios</h1>
+  <p class="subtitle">No fim desta lição, ordenas encomendas por prioridade e, em caso de empate, pelo total. Numa linha.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em backend</strong>: filas de trabalho, tabelas de preços, listas juntas de duas fontes. O que vem da base de dados já pode vir ordenado de lá, e o Spring Data usa a mesma ideia:
+    <code>Sort.by("firstname").ascending().and(Sort.by("lastname").descending())</code>
+    (<a href="https://docs.spring.io/spring-data/commons/reference/repositories/query-methods-details.html">documentação</a>).</li>
+    <li><strong>Em entrevista</strong>: "qual é a diferença entre <code>Comparable</code> e <code>Comparator</code>?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="Criar a lambda não a corre. Primeiro sai o C. Só o code.get() corre o corpo: imprime A e devolve B, que é impresso no fim (Lição 39).">
+  <p class="q">1. Por que ordem saem as letras?</p>
+<pre><code class="language-java">Supplier&lt;String&gt; code = () -> {
+    IO.println("A");
+    return "B";
+};
+IO.println("C");
+IO.println(code.get());</code></pre>
+  <div class="opts">
+    <button>C, depois A, depois B</button>
+    <button>A, depois C, depois B</button>
+    <button>C, depois B, depois A</button>
+    <button>A, depois B, depois C</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O argumento do orElse é calculado antes de o orElse correr, haja valor ou não. Com orElseGet(() -> createCart(…)), não se gravava nenhum (Lições 38 e 39).">
+  <p class="q">2. O João já tem um carrinho. Esta linha corre 3 vezes, e o <code>createCart</code> grava um carrinho na base de dados. Quantos ficam gravados a mais?</p>
+<pre><code class="language-java">Cart cart = findCart("C-102").orElse(createCart("C-102"));</code></pre>
+  <div class="opts">
+    <button>Três: um por cada vez</button>
+    <button>Nenhum: o carrinho já existia</button>
+    <button>Um: só na primeira vez</button>
+    <button>Nenhum: não chega a compilar</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O equals também compara a scale: 1 casa decimal contra 2. O compareTo só olha para o valor, e devolve 0 quando são iguais (Lição 10). Hoje, o 0 vai querer dizer empate.">
+  <p class="q">3. <code>a</code> é <code>new BigDecimal("5.5")</code> e <code>b</code> é <code>new BigDecimal("5.50")</code>. Quanto dão <code>a.equals(b)</code> e <code>a.compareTo(b)</code>?</p>
+  <div class="opts">
+    <button>false e 0</button>
+    <button>true e 0</button>
+    <button>false e 1</button>
+    <button>true e 1</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="É o overflow silencioso: o int dá a volta e passa para -2147483648. Não há exception nem aviso (Lição 8). Vais encontrá-lo na secção 4.">
+  <p class="q">4. O que acontece ao <code>stock</code>?</p>
+<pre><code class="language-java">int stock = Integer.MAX_VALUE;
+stock = stock + 1;</code></pre>
+  <div class="opts">
+    <button>Fica negativo, sem nenhum aviso</button>
+    <button>Lança uma exception ao somar</button>
+    <button>Fica no máximo, sem mudar</button>
+    <button>Não compila: passa o limite</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2 id="falha">1. Provoca a falha (3 min)</h2>
+<p>Na pasta <code>exercicios\0040\lab</code>, o <code>Ranking.java</code> tem três encomendas e uma linha que as ordena. Prevê por que ordem saem, e corre <code>java Ranking.java</code>.</p>
+<pre><code class="language-java">Collections.sort(orders);</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>Ranking.java:15: error: no suitable method found for sort(List&lt;Order&gt;)
+    Collections.sort(orders);
+               ^
+      ...
+        upper bounds: Comparable&lt;? super T#1&gt;</code></pre>
+  <p>Não compila. Ordenar por quê? Pelo total, pela prioridade, pelo id? O Java não adivinha. A palavra <code>Comparable</code>, na última linha, fica para a secção 5.</p>
+</details>
+
+<h2 id="compare">2. Diz ao Java quem vem primeiro</h2>
+<p>Uma ordenação só precisa de uma resposta: <strong>entre estas duas, qual vem primeiro?</strong> Um <strong><code>Comparator&lt;T&gt;</code></strong> (comparador) é uma functional interface com essa
+pergunta: <code>int compare(T a, T b)</code>.</p>
+<table>
+  <tr><th><code>compare(a, b)</code> devolve</th><th>Quer dizer</th></tr>
+  <tr><td>um número negativo</td><td><code>a</code> vem antes de <code>b</code></td></tr>
+  <tr><td>zero</td><td>empate</td></tr>
+  <tr><td>um número positivo</td><td><code>a</code> vem depois de <code>b</code></td></tr>
+</table>
+<p>É o mesmo contrato do <code>compareTo</code> do <code>BigDecimal</code>, que já usas. Por isso, uma lambda chega. Troca a linha do <code>main</code>:</p>
+<pre><code class="language-java">// smallest total first
+orders.sort((a, b) -> a.total().compareTo(b.total()));</code></pre>
+<p>Tu nunca chamas a lambda. Quem a chama é o <code>sort</code>, as vezes de que precisar. Antes de cada clique, prevê se a resposta é negativa ou positiva.</p>
+<div class="stack-sim code-wide" data-heap-title="A lista orders">
+<pre><code class="language-java">void main() {
+    orders.sort((a, b) -> a.total().compareTo(b.total()));
+    print();
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "A lista está pela ordem em que as encomendas entraram. O <code>sort</code> vai comparar a <code>A-2</code> (49.90) com a <code>A-1</code> (120.00). Prevê: negativo ou positivo?",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "orders", "type": "", "cells": ["A-1<br>120.00", "A-2<br>49.90", "A-3<br>200.00"] } ] },
+  { "line": 2, "say": "Negativo: a <code>A-2</code> vem antes da <code>A-1</code>. A seguir, compara a <code>A-3</code> (200.00) com a <code>A-2</code> (49.90). Prevê a resposta.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "sort" }, { "name": "lambda", "vars": [["a", "A-2, 49.90"], ["b", "A-1, 120.00"]] } ],
+    "heap": [ { "id": "orders", "type": "", "cells": ["A-1<br>120.00", "A-2<br>49.90", "A-3<br>200.00"], "mark": [0, 1] } ],
+    "ret": "-1" },
+  { "line": 2, "say": "Positivo: a <code>A-3</code> vem depois da <code>A-2</code>.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "sort" }, { "name": "lambda", "vars": [["a", "A-3, 200.00"], ["b", "A-2, 49.90"]] } ],
+    "heap": [ { "id": "orders", "type": "", "cells": ["A-1<br>120.00", "A-2<br>49.90", "A-3<br>200.00"], "mark": [1, 2] } ],
+    "ret": "1" },
+  { "line": 2, "say": "Agora o <code>sort</code> troca as duas primeiras de lugar. Falta comparar a <code>A-3</code> (200.00) com a <code>A-1</code> (120.00). Prevê a resposta.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "sort" } ],
+    "heap": [ { "id": "orders", "type": "", "cells": ["A-2<br>49.90", "A-1<br>120.00", "A-3<br>200.00"], "mark": [0, 1] } ] },
+  { "line": 2, "say": "Positivo: a <code>A-3</code> fica depois da <code>A-1</code>, onde já estava.",
+    "stack": [ { "name": "main", "at": 2 }, { "name": "sort" }, { "name": "lambda", "vars": [["a", "A-3, 200.00"], ["b", "A-1, 120.00"]] } ],
+    "heap": [ { "id": "orders", "type": "", "cells": ["A-2<br>49.90", "A-1<br>120.00", "A-3<br>200.00"], "mark": [1, 2] } ],
+    "ret": "1" },
+  { "line": 3, "say": "Foram três comparações, e a lista está ordenada. O <code>sort</code> mudou <strong>a própria lista</strong>; não devolveu outra.",
+    "stack": [ { "name": "main" } ],
+    "heap": [ { "id": "orders", "type": "", "cells": ["A-2<br>49.90", "A-1<br>120.00", "A-3<br>200.00"] } ],
+    "out": "A-2: priority 1, total 49.90\nA-1: priority 2, total 120.00\nA-3: priority 2, total 200.00" }
+]
+</script>
+</div>
+<p>Dois factos para guardar:</p>
+<ul>
+  <li><strong>O <code>sort</code> muda a lista.</strong> Numa lista immutable, como a que vem de <code>List.of</code> ou <code>List.copyOf</code>, lança <code>UnsupportedOperationException</code>.</li>
+  <li><strong>Os empates ficam pela ordem em que estavam.</strong> Chama-se <strong>stable sort</strong> (ordenação estável), e o
+  <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html">Javadoc</a> garante-o para o <code>List.sort</code>.</li>
+</ul>
+
+<h2 id="comparing">3. Escreve o critério, e não a comparação</h2>
+<p>Na lambda de cima, só importa uma coisa: o total. O <code>Comparator.comparing</code> recebe só isso, uma <code>Function</code> da Lição 39, e faz a comparação por ti:</p>
+<pre><code class="language-java">orders.sort(Comparator.comparing(order -> order.total()));
+orders.sort(Comparator.comparing(Order::total));             // the same</code></pre>
+<p><code>Order::total</code> é um <strong>method reference</strong> (referência a um method): uma lambda que só chama um method que já tem nome
+(<a href="https://docs.oracle.com/javase/tutorial/java/javaOO/methodreferences.html">Java Tutorials</a>).</p>
+
+<h4>Do maior para o menor</h4>
+<p>Junta <code>.reversed()</code>. Experimenta as duas formas no <code>Ranking.java</code>. Prevê: compilam as duas?</p>
+<pre><code class="language-java">orders.sort(Comparator.comparing(Order::total).reversed());
+orders.sort(Comparator.comparing(order -> order.total()).reversed());</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="err"><code>error: cannot find symbol
+    orders.sort(Comparator.comparing(order -> order.total()).reversed());
+                                                   ^
+  symbol:   method total()
+  location: variable order of type Object</code></pre>
+  <p>Só a primeira compila. Com o <code>.reversed()</code> a seguir, o javac já não consegue descobrir o tipo de <code>order</code>, e assume <code>Object</code>. O <code>Order::total</code> diz-lhe o
+  tipo. Quando encadeares, usa o method reference.</p>
+</details>
+
+<h4>Um segundo critério, para desempatar</h4>
+<pre><code class="language-java">orders.sort(Comparator.comparing(Order::priority)
+        .thenComparing(Order::total));</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  Q["prioridades<br/>iguais?"]
+  Q -->|"não"| P["decide a<br/>prioridade"]
+  Q -->|"sim"| T["decide<br/>o total"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class T focus;
+</pre>
+<figcaption>O segundo critério só é consultado quando o primeiro dá zero.</figcaption>
+</figure>
+<p>O <code>thenComparing</code> aceita também um <code>Comparator</code> inteiro. E atenção: um <code>.reversed()</code> no fim da cadeia inverte <strong>todos</strong> os critérios que estão antes dele.</p>
+
+<h2 id="overflow">4. A armadilha da subtração</h2>
+<p>Vais encontrar isto em código antigo e em respostas da Internet. Parece certo: se <code>a</code> for menor, dá negativo.</p>
+<pre><code class="language-java">orders.sort((a, b) -> a.priority() - b.priority());</code></pre>
+<p>A loja usa <code>-1</code> para "urgente" e <code>Integer.MAX_VALUE</code> para "sem prioridade". No
+<code>Ranking.java</code>, troca as três encomendas por estas duas, e o <code>sort</code> pelo de cima. O que sai?</p>
+<pre><code class="language-java">new Order("B-1", -1, new BigDecimal("1")),
+new Order("B-2", Integer.MAX_VALUE, new BigDecimal("1"))</code></pre>
+<details>
+  <summary>Ver o que acontece</summary>
+<pre class="out"><code>B-2: priority 2147483647, total 1
+B-1: priority -1, total 1</code></pre>
+  <p>A urgente ficou em último. A conta <code>2147483647 - (-1)</code> passa o limite do <code>int</code> e dá <code>-2147483648</code>: negativo, logo "vem antes". É o overflow do aquecimento, sem exception.</p>
+  <p>Pior: se a urgente estivesse em segundo na lista, o resultado saía certo. Um teste com uma só ordem de entrada pode não apanhar o erro.</p>
+</details>
+<p>A regra: <strong>nunca subtraias para comparar</strong>. O <code>Comparator.comparing(Order::priority)</code> não tem este problema.</p>
+
+<h2 id="comparable">5. <code>Comparable</code>: a ordem que já vem na class</h2>
+<p>Os <code>String</code>, <code>Integer</code> e <code>BigDecimal</code> ordenam-se sem <code>Comparator</code> nenhum, porque implementam <strong><code>Comparable</code></strong> (comparável). Têm uma
+<strong>natural ordering</strong> (ordem natural), escrita dentro da própria class, no <code>compareTo</code>. Era o que faltava à <code>Order</code> na secção 1.</p>
+<table>
+  <tr><th></th><th><code>Comparable</code></th><th><code>Comparator</code></th></tr>
+  <tr><td>Onde está</td><td>dentro da class</td><td>fora dela</td></tr>
+  <tr><td>Method</td><td><code>a.compareTo(b)</code></td><td><code>compare(a, b)</code></td></tr>
+  <tr><td>Quantas ordens</td><td>uma só</td><td>as que quiseres</td></tr>
+  <tr><td>Usa-se quando</td><td>há uma ordem óbvia, igual para todos</td><td>a ordem depende de quem pede</td></tr>
+</table>
+<p>Uma encomenda não tem ordem óbvia: o armazém quer a prioridade, as finanças querem o total. Por isso, <code>Comparator</code>.</p>
+
+<div class="sort-drop" data-prompt="Quem deve definir a ordem?">
+  <div class="sd-bucket" data-key="comparable"><code>Comparable</code>, dentro da class</div>
+  <div class="sd-bucket" data-key="comparator"><code>Comparator</code>, fora dela</div>
+  <div class="sd-item" data-key="comparable" data-why="Dez euros vêm sempre antes de vinte. Há uma só ordem óbvia.">Valores em euros (<code>Money</code>, sempre na mesma moeda)</div>
+  <div class="sd-item" data-key="comparable" data-why="A 2.9 vem sempre antes da 2.10. É a mesma ordem para toda a gente.">Versões da aplicação, como 2.9 e 2.10</div>
+  <div class="sd-item" data-key="comparable" data-why="Dezembro de 2026 vem sempre antes de janeiro de 2027.">Meses de faturação, como 2026-12 e 2027-01</div>
+  <div class="sd-item" data-key="comparator" data-why="Depende da escolha da Rita: preço, novidade, mais vendidos. São várias ordens.">Produtos, pela ordem que a Rita escolhe na página</div>
+  <div class="sd-item" data-key="comparator" data-why="É a ordem do armazém. As finanças querem outra para as mesmas encomendas.">Encomendas, por prioridade de embalamento</div>
+  <div class="sd-item" data-key="comparator" data-why="É a ordem de um relatório. O apoio ao cliente talvez os queira por nome.">Clientes, pelo total gasto, para o marketing</div>
+</div>
+
+<h2>No caderno: o que imprime?</h2>
+<p>O <code>String::length</code> dá o número de letras. São duas linhas; cuidado com os empates.</p>
+<pre><code class="language-java">void main() {
+    List&lt;String&gt; codes = new ArrayList&lt;&gt;(
+            List.of("MUG", "TSHIRT", "CAP", "PEN", "POSTER"));
+    codes.sort(Comparator.comparing(String::length));
+    IO.println(codes);
+    codes.sort(Comparator.comparing(String::length).reversed());
+    IO.println(codes);
+}</code></pre>
+<details>
+  <summary>Solução</summary>
+<pre class="out"><code>[MUG, CAP, PEN, TSHIRT, POSTER]
+[TSHIRT, POSTER, MUG, CAP, PEN]</code></pre>
+  <p>Entre códigos do mesmo tamanho, fica a ordem em que estavam. O <code>reversed()</code> inverte o critério, e não a lista: se invertesse a lista, a segunda linha começava por <code>POSTER</code>.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0040-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0040\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0040\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 7 testes da pasta <code>test</code>: estão os 7 vermelhos. É o ponto de partida.</span></label></li>
+</ul>
+
+<h2 id="exercicio">Exercício (~15 min)</h2>
+<p><strong>A situação:</strong> o armazém embala primeiro o mais urgente, e as finanças querem ver primeiro as encomendas maiores. São as mesmas encomendas, por ordens diferentes.</p>
+<pre><code class="language-java">// from the oldest to the most recent
+// A-1, of C-102, priority 2,  49.90
+// A-2, of C-101, priority 1, 120.00
+// A-3, of C-102, priority 2, 200.00
+// A-4, of C-101, priority 3, 120.00
+book.sortedBy((a, b) -> a.customerId().compareTo(b.customerId()));
+                        // A-2, A-4, A-1, A-3
+book.largestFirst();    // A-3, A-2, A-4, A-1
+book.packingQueue();    // A-2, A-3, A-1, A-4
+book.all();             // A-1, A-2, A-3, A-4</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> três methods, todos em <code>OrderBook</code>. As assinaturas já estão certas, e o <code>all()</code> já está feito: não os mudes. Se a loja não tiver
+  encomendas, os três devolvem uma lista vazia. Nenhum argumento é <code>null</code>: não precisas de verificar.</p>
+</div>
+
+<h4>Passo 1: <code>book.sortedBy(comparator)</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas pela ordem que o <code>comparator</code> diz, sem mexer na ordem da loja.</p>
+<table>
+  <tr><th>Situação</th><th>Resultado</th></tr>
+  <tr><td>o comparator dá empate</td><td>ficam pela ordem que tinham no <code>all()</code></td></tr>
+  <tr><td>chamas o <code>all()</code> depois de ordenar</td><td>continua da mais antiga para a mais recente</td></tr>
+</table>
+<p>Tanto faz se a lista devolvida é mutable ou immutable. <strong>Testes que ficam verdes:</strong> <code>sortedByUsesTheGivenOrderAndKeepsTies</code>, <code>sortingDoesNotChangeTheBook</code>.</p>
+
+<h4>Passo 2: <code>book.largestFirst()</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas do maior total para o menor, sem voltar a escrever o que já fizeste no passo 1.</p>
+<table>
+  <tr><th>Dois totais</th><th>Quem vem primeiro</th></tr>
+  <tr><td><code>200.00</code> e <code>120.00</code></td><td>a de <code>200.00</code></td></tr>
+  <tr><td><code>120.90</code> e <code>120.10</code></td><td>a de <code>120.90</code>: os cêntimos contam</td></tr>
+  <tr><td><code>120.00</code> e <code>120.00</code></td><td>empate: a mais antiga</td></tr>
+  <tr><td><code>10.0</code> e <code>10.00</code></td><td>empate: a mais antiga</td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>largestTotalComesFirstAndTiesKeepTheirOrder</code>, <code>aFewCentsAreEnoughToComeFirst</code>.</p>
+
+<h4>Passo 3: <code>book.packingQueue()</code></h4>
+<p><strong>Objetivo:</strong> devolver as encomendas pela ordem em que o armazém as embala. O número de prioridade mais baixo vem primeiro.</p>
+<table>
+  <tr><th>Duas encomendas</th><th>Quem vem primeiro</th></tr>
+  <tr><td>prioridades diferentes</td><td>a do número mais baixo, qualquer que seja o total</td></tr>
+  <tr><td>a mesma prioridade</td><td>a de maior total, mesmo que seja só por cêntimos</td></tr>
+  <tr><td>a mesma prioridade e o mesmo total</td><td>a mais antiga</td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>theQueueGoesByPriorityAndThenByLargestTotal</code>, <code>aFewCentsAlsoBreakTheTieInTheQueue</code>.</p>
+
+<h4>Passo 4: qualquer prioridade</h4>
+<p><strong>Objetivo:</strong> o <code>packingQueue()</code> funciona com qualquer <code>int</code>, de <code>Integer.MIN_VALUE</code> a <code>Integer.MAX_VALUE</code>, e seja qual for a ordem de entrada: a
+<code>-1</code> vem sempre antes da <code>Integer.MAX_VALUE</code>.</p>
+<p><strong>Teste:</strong> <code>extremePrioritiesStayInOrder</code>. Pode já estar verde desde o passo 3. Se estiver, diz-me porquê.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>By customer: A-2 A-4 A-1 A-3
+Largest first: A-3 A-2 A-4 A-1
+Packing queue: A-2 A-3 A-1 A-4
+All: A-1 A-2 A-3 A-4</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0040-done">
+  <li><label><input type="checkbox"><span>Os 7 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Só há uma chamada ao <code>sort</code> em todo o <code>OrderBook</code>.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="Só conta o sinal: negativo quer dizer que o primeiro argumento vem antes. Tanto faz ser -1 ou -7.">
+  <p class="q">1. O teu <code>compare(a, b)</code> devolve <code>-7</code>. O que faz o <code>sort</code>?</p>
+  <div class="opts">
+    <button>Põe o a antes do b</button>
+    <button>Põe o b antes do a</button>
+    <button>Deixa os dois como já estavam</button>
+    <button>Falha: só aceita -1, 0, 1</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="Com números muito afastados, a subtração passa o limite do int e muda de sinal, sem exception. Usa Comparator.comparing(Order::priority).">
+  <p class="q">2. Num code review, vês <code>(a, b) -&gt; a.priority() - b.priority()</code>. Qual é o problema?</p>
+  <div class="opts">
+    <button>Pode dar overflow e trocar a ordem</button>
+    <button>Não compila: falta chamar o method compareTo</button>
+    <button>Ordena ao contrário, do maior para menor</button>
+    <button>Perde as encomendas com a mesma prioridade</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O thenComparing é o desempate: só é consultado quando o primeiro critério dá zero.">
+  <p class="q">3. Em <code>Comparator.comparing(Order::priority).thenComparing(Order::total)</code>, quando é que o total conta?</p>
+  <div class="opts">
+    <button>Só entre encomendas com prioridade igual</button>
+    <button>Só entre encomendas com prioridade diferente</button>
+    <button>Sempre, somado à prioridade da encomenda</button>
+    <button>Nunca: só conta o primeiro critério</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O sort muda a própria lista, e a do List.of não pode mudar. O tipo é List nos dois casos, por isso o javac não o pode saber: só falha em runtime.">
+  <p class="q">4. O que acontece em <code>List.of("PEN", "CAP").sort(Comparator.comparing(String::length))</code>?</p>
+  <div class="opts">
+    <button>Lança uma exception ao correr</button>
+    <button>Não compila: List.of é immutable</button>
+    <button>Devolve uma lista nova ordenada</button>
+    <button>Ordena a lista sem erros</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): a Rita pesquisa "caneca" e aparecem 80 resultados. Por que ordem os mostras, se ela não escolher nenhuma: preço mais baixo, mais vendidas, ou
+as que dão mais margem à loja? Escolhe uma, e diz porquê.</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Java Tutorials: <a href="https://docs.oracle.com/javase/tutorial/collections/interfaces/order.html">Object Ordering</a>. Explica o <code>Comparable</code> e o <code>Comparator</code> com
+  exemplos. É anterior às lambdas: onde vires uma class inteira só para comparar, já sabes escrevê-la numa linha. Resumo para consulta:
+  <a href="../reference/java-basico.html#comparator">Referência: Java básico → Comparator</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no drag and drop, no caderno e no quiz final. Eu
+  corro os testes e os casos das tabelas. A seguir: a <em>Stream API</em>, para filtrar, transformar e agrupar encomendas sem escrever ciclos.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0039-lambdas-passar-codigo-como-argumento.html">← Lição 39: lambdas</a>
+    <a href="../reference/java-basico.html#comparator">Referência: Java básico</a>
+    <a href="0041-stream-api-e-porque-e-lazy.html">Lição 41: Stream API →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>

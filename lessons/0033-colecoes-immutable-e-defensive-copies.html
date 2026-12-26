@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lição 33 · Coleções immutable e defensive copies</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/code.js" defer></script>
+<script src="../assets/diagram.js" defer></script>
+<script src="../assets/quiz.js" defer></script>
+<script src="../assets/checklist.js" defer></script>
+<script src="../assets/sort-drop.js" defer></script>
+<script src="../assets/stack-sim.js" defer></script>
+</head>
+<body>
+<main>
+
+<header class="lesson">
+  <p class="kicker">Lição 33 · ~25 min · Fase 4: Coleções e algoritmos · 5/6</p>
+  <h1>Coleções immutable e defensive copies</h1>
+  <p class="subtitle">A Rita confirma a encomenda, o carrinho é esvaziado, e a encomenda fica sem linhas. No fim desta lição sabes porque é que isto
+  acontece e como fechar um object para que ninguém lhe mude os dados por fora.</p>
+</header>
+
+<div class="callout">
+  <span class="label">Onde vais usar isto</span>
+  <ul>
+    <li><strong>Em bugs reais</strong>: dados que mudam "sozinhos", porque outra parte do programa ainda tem a mesma lista.</li>
+    <li><strong>Em entrevista</strong>: "um <code>record</code> é immutable?" e "qual é a diferença entre <code>final</code> e immutable?".</li>
+  </ul>
+</div>
+
+<h2>Aquecimento (de memória)</h2>
+<div class="quiz" data-correct="0" data-why="O cliente ficou guardado no bucket do email antigo. O contains calcula o hash code novo, vai a outro sítio e não o encontra. Ele continua lá dentro, por isso o size é 1 (Lição 32). É a mesma ideia da última pergunta do quiz anterior, agora com um HashSet.">
+  <p class="q">1. O <code>Customer</code> usa o <code>email</code> no <code>equals</code> e no <code>hashCode</code>. A Rita está num <code>HashSet</code> e muda
+  de email. O que dão <code>set.contains(rita)</code> e <code>set.size()</code>?</p>
+  <div class="opts">
+    <button>false e 1: está no bucket antigo</button>
+    <button>true e 1: é o mesmo object</button>
+    <button>false e 0: saiu ao mudar de email</button>
+    <button>true e 2: ficou nos dois buckets</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="São dois overloads, e quem escolhe entre overloads é o javac, pelo tipo declarado da variável: Payment. O object ser um CardPayment só contaria se fosse um override chamado sobre ele (Lição 15).">
+  <p class="q">2. Há dois methods: <code>label(Payment p)</code> e <code>label(CardPayment p)</code>. Qual é chamado aqui?</p>
+<pre><code class="language-java">Payment p = new CardPayment();
+label(p);</code></pre>
+  <div class="opts">
+    <button>label(Payment), escolhido pelo javac</button>
+    <button>label(CardPayment), escolhido pela JVM</button>
+    <button>label(CardPayment), escolhido pelo javac</button>
+    <button>label(Payment), escolhido pela JVM</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A primeira linha já mudou o field para -10. A exception interrompe o method, mas não desfaz nada. Primeiro valida-se, só depois se muda o estado (Lição 14).">
+  <p class="q">3. O saldo é 20. Alguém chama <code>redeem(30)</code>, que lança a exception. Com quanto fica o saldo?</p>
+<pre><code class="language-java">void redeem(int amount) {
+    balance = balance - amount;
+    if (balance &lt; 0) {
+        throw new IllegalArgumentException("Insufficient balance");
+    }
+}</code></pre>
+  <div class="opts">
+    <button>-10: a exception não desfaz a conta</button>
+    <button>20: a exception repõe o valor antigo</button>
+    <button>0: o saldo nunca desce abaixo de zero</button>
+    <button>30: fica guardado o valor que foi pedido</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O && avalia primeiro a esquerda. Com code a null, code.length() rebenta antes de se chegar ao teste do null. A ordem certa é code != null && code.length() > 0 (Lição 20).">
+  <p class="q">4. O <code>code</code> é <code>null</code>. O que faz <code>if (code.length() &gt; 0 &amp;&amp; code != null)</code>?</p>
+  <div class="opts">
+    <button>Lança NullPointerException à esquerda</button>
+    <button>Dá false, graças ao teste do null</button>
+    <button>Dá false, porque o length é zero</button>
+    <button>Não compila com os testes trocados</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<h2>1. O problema: duas mãos na mesma lista</h2>
+<p>A tua <code>Page</code> da <a href="0030-generics-type-erasure-e-var.html">Lição 30</a> guarda a lista que recebe. Com ela, isto acontece:</p>
+<pre><code class="language-java">List&lt;String&gt; catalog = new ArrayList&lt;&gt;(List.of("MUG", "CAP"));
+Page&lt;String&gt; page = new Page&lt;&gt;(catalog, 0, 10);
+page.items();              // [MUG, CAP]
+
+catalog.remove("CAP");     // nobody touched the page...
+page.items();              // [MUG]</code></pre>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  C["catalog"] --> L["ArrayList no heap"]
+  P["page.allItems"] --> L
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class L focus;
+</pre>
+<figcaption>O constructor copiou a reference, não a lista (<a href="0024-pass-by-value-e-object-lifecycle.html">Lição 24</a>). Há dois caminhos para o mesmo object.</figcaption>
+</figure>
+<p>Pôr <code>final</code> no field não resolve. O <code>final</code> impede que <code>allItems</code> passe a apontar para outra lista; a lista continua a
+aceitar <code>add</code> e <code>remove</code>.</p>
+<p>E um <code>record</code>? O mesmo. O Javadoc diz que um record é "<em>shallowly immutable</em>" (imutável só à superfície): os fields são
+<code>final</code>, mas o que está para lá da reference pode mudar
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Record.html">Record</a>).</p>
+
+<h2>2. Três formas de entregar uma lista</h2>
+<p>Uma lista <strong>unmodifiable</strong> (não modificável) recusa <code>add</code>, <code>remove</code>, <code>set</code> e <code>clear</code>, com uma
+<code>UnsupportedOperationException</code>. Há duas maneiras de a obter, e a diferença é importante. Prevê cada passo:</p>
+<div class="stack-sim code-wide" data-heap-title="Heap">
+<pre><code class="language-java">void main() {
+    List&lt;String&gt; cart = new ArrayList&lt;&gt;(List.of("MUG", "CAP"));
+    List&lt;String&gt; same = cart;
+    List&lt;String&gt; view = Collections.unmodifiableList(cart);
+    List&lt;String&gt; copy = List.copyOf(cart);
+    cart.remove("CAP");
+    System.out.println(same.size() + " " + view.size()
+            + " " + copy.size());
+    copy.add("HAT");
+}</code></pre>
+<script type="application/json">
+[
+  { "line": 2, "say": "O carrinho tem duas linhas. Prevê: quantas listas haverá no heap depois da linha 3?",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "cells": ["MUG", "CAP"] } ] },
+  { "line": 3, "say": "Uma só. <code>same</code> é outra reference para a mesma lista. É o que a tua <code>Page</code> faz.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["same", "→ #1"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "cells": ["MUG", "CAP"] } ] },
+  { "line": 4, "say": "A <code>view</code> é um object novo, mas não tem elementos seus: aponta para a lista #1. É uma <strong>janela</strong>: dá para ver, não dá para mexer.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["same", "→ #1"], ["view", "→ #2"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "cells": ["MUG", "CAP"] }, { "id": "#2", "type": "unmodifiable view", "fields": [["list", "→ #1"]], "mark": [0] } ] },
+  { "line": 5, "say": "O <code>List.copyOf</code> copia os elementos para uma lista nova e fechada. É uma <strong>fotografia</strong>.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["same", "→ #1"], ["view", "→ #2"], ["copy", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "cells": ["MUG", "CAP"] }, { "id": "#2", "type": "unmodifiable view", "fields": [["list", "→ #1"]] }, { "id": "#3", "type": "unmodifiable List", "cells": ["MUG", "CAP"], "mark": [0, 1] } ] },
+  { "line": 6, "say": "O <code>CAP</code> sai da lista #1. Prevê os três números da linha 7.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["same", "→ #1"], ["view", "→ #2"], ["copy", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "cells": ["MUG"], "mark": [0] }, { "id": "#2", "type": "unmodifiable view", "fields": [["list", "→ #1"]] }, { "id": "#3", "type": "unmodifiable List", "cells": ["MUG", "CAP"] } ] },
+  { "line": 7, "say": "<code>same</code> e <code>view</code> mostram a mudança. Só a fotografia ficou igual.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["same", "→ #1"], ["view", "→ #2"], ["copy", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "cells": ["MUG"] }, { "id": "#2", "type": "unmodifiable view", "fields": [["list", "→ #1"]] }, { "id": "#3", "type": "unmodifiable List", "cells": ["MUG", "CAP"] } ],
+    "out": "1 1 2" },
+  { "line": 9, "say": "A fotografia está fechada: o <code>add</code> lança a exception e não entra nada. Repara que compila: o tipo é <code>List</code>, e <code>List</code> tem <code>add</code>. Só se descobre a correr.",
+    "stack": [ { "name": "main", "vars": [["cart", "→ #1"], ["same", "→ #1"], ["view", "→ #2"], ["copy", "→ #3"]] } ],
+    "heap": [ { "id": "#1", "type": "ArrayList", "cells": ["MUG"] }, { "id": "#2", "type": "unmodifiable view", "fields": [["list", "→ #1"]] }, { "id": "#3", "type": "unmodifiable List", "cells": ["MUG", "CAP"] } ],
+    "out": "java.lang.UnsupportedOperationException" }
+]
+</script>
+</div>
+<table>
+  <tr><th></th><th>O original muda. Vê-se aqui?</th><th>Aceita <code>add</code>?</th></tr>
+  <tr><td><code>Collections.unmodifiableList(cart)</code></td><td><strong>sim</strong></td><td>não</td></tr>
+  <tr><td><code>new ArrayList&lt;&gt;(cart)</code></td><td>não</td><td><strong>sim</strong></td></tr>
+  <tr><td><code>List.copyOf(cart)</code></td><td>não</td><td>não</td></tr>
+</table>
+<p>O Javadoc diz o mesmo: na view, as leituras "<em>read through to the specified list</em>"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/Collections.html">Collections</a>); no <code>copyOf</code>, se o original mudar,
+"<em>the returned List will not reflect such modifications</em>"
+(<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/List.html">List</a>).</p>
+<p>Existem também <code>Set.copyOf</code> e <code>Map.copyOf</code>, com as mesmas regras. Nenhum dos três aceita <code>null</code> lá dentro (lança
+<code>NullPointerException</code>), e o <code>Map.copyOf</code> não promete manter a ordem.</p>
+
+<h2>3. <strong>Defensive copy</strong> (cópia defensiva): as duas portas</h2>
+<p>Um object que guarda uma coleção tem duas portas por onde alguém de fora lhe pode mexer:</p>
+<figure class="diagram">
+<pre class="mermaid">
+flowchart LR
+  A["quem chama"] -->|"1. entrada: constructor"| O["object com a lista"]
+  O -->|"2. saída: accessor"| B["quem lê"]
+  classDef focus fill:#2e2540,stroke:#bd93f9,color:#f8f8f2
+  class O focus;
+</pre>
+<figcaption>Na entrada, alguém pode ficar com a lista que te deu. Na saída, podes estar a entregar a tua.</figcaption>
+</figure>
+<p>Fechar as portas numa class cuja lista muda com o tempo:</p>
+<pre><code class="language-java">public class Newsletter {
+    private final List&lt;String&gt; emails;
+
+    public Newsletter(List&lt;String&gt; emails) {
+        this.emails = new ArrayList&lt;&gt;(emails);   // entry: my own list
+    }
+
+    public void subscribe(String email) {
+        emails.add(email);
+    }
+
+    public List&lt;String&gt; emails() {
+        return List.copyOf(emails);             // exit: a snapshot
+    }
+}</code></pre>
+<p>Se a lista nunca muda depois de o object nascer, basta fechá-la à entrada: a que guardas já pode sair, porque ninguém lhe consegue mexer.</p>
+<p>Num <code>record</code>, a porta de entrada é o compact constructor. Lá dentro podes trocar o valor do parâmetro, e é o valor final que vai para o field:</p>
+<pre><code class="language-java">public record Subscriber(String email) {
+    public Subscriber {
+        email = email.toLowerCase();    // goes into the field
+    }
+}
+new Subscriber("Rita@Shop.pt").email(); // rita@shop.pt</code></pre>
+
+<h2>4. Dois limites</h2>
+<p><strong>A cópia é superficial.</strong> O <code>copyOf</code> copia as references, não os objects. Se os elementos puderem mudar, a mudança vê-se na cópia:</p>
+<pre><code class="language-java">List&lt;GiftCard&gt; cards = List.copyOf(wallet);
+wallet.get(0).redeem(new BigDecimal("10.00"));
+cards.get(0).getBalance();   // 10.00 less: same GiftCard in both lists</code></pre>
+<p>Por isso, uma lista fechada só é mesmo <strong>immutable</strong> (imutável) se os elementos também o forem: <code>String</code>, <code>BigDecimal</code>, enums e
+records com fields imutáveis.</p>
+<p><strong>Mudar passa a ser criar outro.</strong> É o que já fazes com o <code>BigDecimal</code>: <code>total.add(x)</code> não muda o <code>total</code>, devolve
+um novo.</p>
+
+<h2>O que acontece a <code>x</code>?</h2>
+<div class="sort-drop" data-prompt="Depois de cada linha, o original (cart ou prices) muda. O que se pode dizer de x?">
+  <div class="sd-bucket" data-key="live">Mostra a mudança do original</div>
+  <div class="sd-bucket" data-key="open">Não a mostra, mas x aceita alterações</div>
+  <div class="sd-bucket" data-key="closed">Não a mostra, e x recusa alterações</div>
+  <div class="sd-item" data-key="live" data-why="Só copia a reference: é a mesma lista."><code>List&lt;OrderLine&gt; x = cart;</code></div>
+  <div class="sd-item" data-key="live" data-why="O final impede x de apontar para outra lista. A lista é a mesma e continua a mudar."><code>final List&lt;OrderLine&gt; x = cart;</code></div>
+  <div class="sd-item" data-key="live" data-why="É uma janela: recusa o add por x, mas lê do original."><code>x = Collections.unmodifiableList(cart);</code></div>
+  <div class="sd-item" data-key="live" data-why="A mesma janela, agora para um Map."><code>x = Collections.unmodifiableMap(prices);</code></div>
+  <div class="sd-item" data-key="open" data-why="Lista nova com os mesmos elementos, e um ArrayList aceita add."><code>x = new ArrayList&lt;&gt;(cart);</code></div>
+  <div class="sd-item" data-key="open" data-why="Map novo com os mesmos pares, e um HashMap aceita put."><code>x = new HashMap&lt;&gt;(prices);</code></div>
+  <div class="sd-item" data-key="closed" data-why="Fotografia fechada: elementos copiados e add recusado."><code>x = List.copyOf(cart);</code></div>
+  <div class="sd-item" data-key="closed" data-why="O mesmo para um Map: pares copiados e put recusado."><code>x = Map.copyOf(prices);</code></div>
+</div>
+
+<h2>No caderno: quantos elementos?</h2>
+<p>Desenha a stack e o heap, linha a linha. No fim, qual é o <code>size()</code> de <code>a</code>, de <code>b</code> e de <code>c</code>?</p>
+<pre><code class="language-java">List&lt;String&gt; a = new ArrayList&lt;&gt;(List.of("MUG"));
+List&lt;String&gt; b = List.copyOf(a);
+List&lt;String&gt; c = Collections.unmodifiableList(a);
+a.add("CAP");
+a = new ArrayList&lt;&gt;();
+a.add("HAT");</code></pre>
+<details>
+  <summary>Solução</summary>
+  <p><strong><code>a</code> 1, <code>b</code> 1, <code>c</code> 2.</strong> A fotografia <code>b</code> ficou com MUG. A janela <code>c</code> viu entrar o CAP. Depois
+  <code>a</code> passou a apontar para outra lista, mas a janela continua virada para a antiga: não vê o HAT.</p>
+</details>
+
+<h2>Montar no IntelliJ</h2>
+<ul class="checklist" data-key="0033-setup">
+  <li><label><input type="checkbox"><span>A pasta <code>exercicios\0033\main</code> está azul (<em>Sources Root</em>) e a <code>exercicios\0033\test</code> está verde
+  (<em>Test Sources Root</em>). Já as marquei no projeto; se não estiverem, botão direito → <em>Mark Directory as</em>.</span></label></li>
+  <li><label><input type="checkbox"><span>Corri os 12 testes da pasta <code>test</code>: 10 vermelhos e 2 verdes. É o ponto de partida.</span></label></li>
+</ul>
+<p>O exercício da Lição 32 passou para <code>exercicios-passados\0032</code>.</p>
+
+<h2 id="exercicio">Exercício</h2>
+<p><strong>A situação:</strong> a Rita confirma a encomenda e o site esvazia-lhe o carrinho. A encomenda fica sem linhas. Noutra página, o preço que ela estava a ver
+muda a meio da compra. É o mesmo problema, duas vezes.</p>
+<pre><code class="language-java">List&lt;OrderLine&gt; cart = new ArrayList&lt;&gt;();
+cart.add(new OrderLine("MUG", 2));
+cart.add(new OrderLine("CAP", 1));
+
+Order order = new Order("A-1", cart);
+cart.clear();
+order.lines().size();              // 2
+order.lines().clear();             // UnsupportedOperationException
+
+Order bigger = order.withLine(new OrderLine("SOCKS", 3));
+bigger.lines().size();             // 3
+order.lines().size();              // 2   unchanged
+
+PriceList priceList = new PriceList();
+priceList.setPrice("MUG", new BigDecimal("8.90"));
+Map&lt;String, BigDecimal&gt; seen = priceList.prices();
+priceList.setPrice("MUG", new BigDecimal("9.90"));
+seen.get("MUG");                   // 8.90
+priceList.prices().get("MUG");     // 9.90</code></pre>
+<div class="callout">
+  <p><strong>O que tens de fazer:</strong> completar <code>Order.java</code> (passos 1, 2, 3 e 5) e <code>PriceList.java</code> (passo 4). O <code>Order</code> continua a ser
+  um <code>record</code> com os mesmos dois fields.</p>
+</div>
+
+<h4>Passo 1: a encomenda tem as suas próprias linhas</h4>
+<div class="quiz" data-correct="0" data-why="A view é uma janela para o carrinho: impede o add por quem lê a encomenda, mas o cart.clear() continua a esvaziar o que ela mostra.">
+  <p class="q">Antes de mexeres: um colega propõe guardar <code>Collections.unmodifiableList(lines)</code> no <code>Order</code>. O que acontece depois do
+  <code>cart.clear()</code>?</p>
+  <div class="opts">
+    <button>A encomenda fica vazia na mesma</button>
+    <button>A encomenda mantém as duas linhas</button>
+    <button>O clear lança uma exception no carrinho</button>
+    <button>O clear só apaga a primeira linha</button>
+  </div>
+</div>
+<p>Depois de a encomenda ser criada, nada do que se faz ao carrinho a altera. E o carrinho continua a funcionar.</p>
+<table>
+  <tr><th>Encomenda criada com o carrinho</th><th>Depois, no carrinho</th><th><code>order.lines()</code></th></tr>
+  <tr><td>MUG, CAP</td><td><code>clear()</code></td><td>MUG, CAP</td></tr>
+  <tr><td>MUG</td><td><code>add</code> de CAP</td><td>MUG (o carrinho tem os dois)</td></tr>
+  <tr><td>MUG, CAP</td><td><code>set(0, SOCKS)</code></td><td>MUG, CAP</td></tr>
+  <tr><td>vazio</td><td>nada</td><td>vazia: uma encomenda sem linhas é aceite</td></tr>
+</table>
+<p><strong>Testes que ficam verdes:</strong> <code>keepsItsLinesWhenTheCartIsCleared</code>, <code>laterCartLinesDoNotEnterTheOrder</code>.</p>
+
+<h4>Passo 2: ninguém muda as linhas por fora</h4>
+<p><code>add</code>, <code>remove</code>, <code>set</code> e <code>clear</code> em <code>order.lines()</code> lançam <code>UnsupportedOperationException</code>. A mensagem não
+interessa. <strong>Teste que fica verde:</strong> <code>linesCannotBeChangedFromOutside</code> (pode já ter ficado no passo 1).</p>
+
+<h4>Passo 3: <code>withLine(line)</code></h4>
+<p>Devolve uma encomenda nova, com o mesmo <code>id</code> e com a linha acrescentada no fim. A encomenda original não muda.</p>
+<table>
+  <tr><th>Linhas da original</th><th>Chamada</th><th>Linhas da nova</th></tr>
+  <tr><td>MUG, CAP</td><td><code>withLine(SOCKS)</code></td><td>MUG, CAP, SOCKS</td></tr>
+  <tr><td>vazia</td><td><code>withLine(MUG)</code></td><td>MUG</td></tr>
+  <tr><td>MUG</td><td><code>withLine(CAP).withLine(SOCKS)</code></td><td>MUG, CAP, SOCKS</td></tr>
+  <tr><td>MUG</td><td><code>withLine(MUG)</code></td><td>MUG, MUG: as linhas não se juntam</td></tr>
+</table>
+<p>A nova cumpre também os passos 1 e 2. <strong>Testes que ficam verdes:</strong> <code>withLineReturnsAnOrderWithTheNewLineAtTheEnd</code>,
+<code>withLineDoesNotChangeTheOriginal</code>.</p>
+
+<h4>Passo 4: <code>PriceList.prices()</code></h4>
+<p>Devolve os preços tal como estão nesse momento. O que já foi lido não muda depois, e quem lê não consegue alterar a tabela de preços.</p>
+<table>
+  <tr><th>Situação</th><th>Resultado</th></tr>
+  <tr><td>MUG a 8.90, lê <code>seen</code>, MUG passa a 9.90</td><td><code>seen.get("MUG")</code> dá 8.90</td></tr>
+  <tr><td>o mesmo caso, com uma nova chamada a <code>prices()</code></td><td>MUG a 9.90</td></tr>
+  <tr><td>lê <code>seen</code> com 1 SKU, e entra um SKU novo</td><td><code>seen.size()</code> dá 1</td></tr>
+  <tr><td><code>prices().put(…)</code> ou <code>prices().remove(…)</code></td><td><code>UnsupportedOperationException</code></td></tr>
+  <tr><td>ainda sem preços</td><td><code>prices()</code> vazio</td></tr>
+</table>
+<p>A ordem dos SKUs não interessa. O <code>setPrice</code> já está feito e não valida nada. <strong>Testes que ficam verdes:</strong>
+<code>pricesAlreadyReadDoNotChange</code>, <code>pricesCannotBeChangedFromOutside</code>.</p>
+
+<h4>Passo 5: recusar valores inválidos no <code>Order</code></h4>
+<p>Nestes casos, lança <code>IllegalArgumentException</code> com a mensagem exata:</p>
+<table>
+  <tr><th>Onde</th><th>Valor inválido</th><th>Mensagem</th></tr>
+  <tr><td><code>new Order(…)</code></td><td>a lista <code>lines</code> é <code>null</code></td><td><code>Lines are required</code></td></tr>
+  <tr><td><code>new Order(…)</code></td><td>há um <code>null</code> dentro da lista, em qualquer posição</td><td><code>Line is required</code></td></tr>
+  <tr><td><code>withLine</code></td><td>a linha é <code>null</code></td><td><code>Line is required</code></td></tr>
+</table>
+<p>O <code>id</code> não é validado. A lista recebida pode ser um <code>ArrayList</code> ou vir de <code>List.of</code>: as duas têm de funcionar.
+<strong>Testes que ficam verdes:</strong> <code>rejectsNullLines</code>, <code>rejectsANullLineInsideTheList</code>, <code>withLineRejectsNull</code>.</p>
+
+<h3>No fim, corre o <code>Main</code></h3>
+<pre class="out"><code>Cart lines: 0
+Order lines: 2
+Price Rita saw: 8.90
+Price now: 9.90
+Original order lines: 2
+New order lines: 3</code></pre>
+
+<h3>Antes de me dizeres que acabaste</h3>
+<ul class="checklist" data-key="0033-done">
+  <li><label><input type="checkbox"><span>Os 12 testes estão verdes.</span></label></li>
+  <li><label><input type="checkbox"><span>A saída do <code>Main</code> é igual à de cima.</span></label></li>
+  <li><label><input type="checkbox"><span>Reli o enunciado: o meu código trata cada linha das tabelas e cumpre as restrições.</span></label></li>
+  <li><label><input type="checkbox"><span>Fiz <code>git commit</code> do exercício.</span></label></li>
+</ul>
+
+<h2 id="quiz-final">Quiz final</h2>
+<div class="quiz" data-correct="0" data-why="O final fixa a reference: o field nunca aponta para outra lista. O conteúdo da lista é outra questão.">
+  <p class="q">1. Um field é <code>private final List&lt;String&gt; skus</code>. O que é que o <code>final</code> garante?</p>
+  <div class="opts">
+    <button>O field aponta sempre para a mesma lista</button>
+    <button>A lista tem sempre os mesmos elementos</button>
+    <button>A lista recusa add, mas aceita remove</button>
+    <button>O field guarda uma cópia da lista recebida</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O copyOf copia os elementos: é uma fotografia. O unmodifiableList é uma janela que lê do original. O add é recusado nos dois.">
+  <p class="q">2. O que distingue <code>List.copyOf(cart)</code> de <code>Collections.unmodifiableList(cart)</code>?</p>
+  <div class="opts">
+    <button>Só o copyOf fica igual se o cart mudar</button>
+    <button>Só o copyOf recusa um add com uma exception</button>
+    <button>Só o copyOf deixa acrescentar elementos</button>
+    <button>Só o copyOf mostra as mudanças do cart</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="O record só garante que o field não muda de lista. Quem deu a lista, ou quem a lê pelo accessor, ainda lhe pode mexer. Falta a cópia no compact constructor.">
+  <p class="q">3. O <code>record Cart(List&lt;String&gt; skus) {}</code> é immutable?</p>
+  <div class="opts">
+    <button>Não: a lista lá dentro ainda pode mudar</button>
+    <button>Sim: todos os fields de um record são final</button>
+    <button>Sim: um record copia as listas que recebe</button>
+    <button>Não: um record tem setters para os fields</button>
+  </div>
+</div>
+<div class="quiz" data-correct="0" data-why="A cópia tem as mesmas references: o cartão da lista nova é o mesmo object. Mudou o object, por isso a mudança vê-se nas duas listas.">
+  <p class="q">4. Fazes <code>List.copyOf(cards)</code> e depois um dos <code>GiftCard</code> perde 10 € de saldo. O que mostra a cópia?</p>
+  <div class="opts">
+    <button>O saldo novo: é o mesmo GiftCard</button>
+    <button>O saldo antigo: o cartão foi copiado</button>
+    <button>Uma exception, porque a lista está fechada</button>
+    <button>Um null no lugar do cartão que mudou</button>
+  </div>
+</div>
+<p class="quiz-score"></p>
+
+<p><strong>Pergunta de Produto</strong> (1 ou 2 frases, opcional): a Rita já pagou e pede ao apoio ao cliente para trocar a T-shirt M por uma L. Alteravas as linhas da
+encomenda, ou guardavas a troca de outra forma? Porquê?</p>
+
+<div class="callout">
+  <span class="label">Fonte principal para ler</span>
+  <p>Oracle, <em>Core Libraries</em>:
+  <a href="https://docs.oracle.com/en/java/javase/25/core/creating-immutable-lists-sets-and-maps.html">Creating Unmodifiable Lists, Sets, and Maps</a>. Lê a parte das
+  cópias e "<em>About Unmodifiable Collections</em>"; salta a dos streams, que é da fase 5. Resumo para consulta:
+  <a href="../reference/java-basico.html#immutable-collections">Referência: Java básico → Coleções immutable</a>.</p>
+</div>
+
+<div class="callout">
+  <span class="label">Dúvidas?</span>
+  <p>Pergunta ao teu professor (o agente) tudo o que não tiver ficado claro. Quando acabares, diz-me o que falhaste no aquecimento, no caderno, na
+  classificação (1.ª verificação) e no quiz final. Eu corro os testes e os casos das tabelas.</p>
+</div>
+
+<footer class="lesson">
+  <nav>
+    <a href="0032-hashmap-por-dentro.html">← Lição 32: HashMap por dentro</a>
+    <a href="../reference/java-basico.html#immutable-collections">Referência: Java básico</a>
+    <a href="../reference/progresso.html">Progresso →</a>
+  </nav>
+</footer>
+
+</main>
+</body>
+</html>
